@@ -39,6 +39,7 @@ private val keyMap: Map<Key, ShortcutKey> = mapOf(
     Key.X to ShortcutKey.X,
     Key.Y to ShortcutKey.Y,
     Key.Z to ShortcutKey.Z,
+    Key.Zero to ShortcutKey.Digit0,
     Key.One to ShortcutKey.Digit1,
     Key.Two to ShortcutKey.Digit2,
     Key.Three to ShortcutKey.Digit3,
@@ -52,6 +53,7 @@ private val keyMap: Map<Key, ShortcutKey> = mapOf(
     Key.Period to ShortcutKey.Period,
     Key.Slash to ShortcutKey.Slash,
     Key.Backslash to ShortcutKey.Backslash,
+    Key.Grave to ShortcutKey.Backtick,
     Key.Equals to ShortcutKey.Equals,
     Key.NumPadEquals to ShortcutKey.Equals,
     Key.Minus to ShortcutKey.Minus,
@@ -66,10 +68,18 @@ private val keyMap: Map<Key, ShortcutKey> = mapOf(
     Key.Spacebar to ShortcutKey.Space,
     Key.F2 to ShortcutKey.F2,
     Key.F3 to ShortcutKey.F3,
+    Key.F11 to ShortcutKey.F11,
     Key.DirectionUp to ShortcutKey.ArrowUp,
     Key.DirectionDown to ShortcutKey.ArrowDown,
     Key.DirectionLeft to ShortcutKey.ArrowLeft,
     Key.DirectionRight to ShortcutKey.ArrowRight,
+)
+
+private val standaloneKeys: Set<ShortcutKey> = setOf(
+    ShortcutKey.Escape,
+    ShortcutKey.F2,
+    ShortcutKey.F3,
+    ShortcutKey.F11,
 )
 
 fun KeyEvent.toBinding(): KeyBinding? {
@@ -88,7 +98,7 @@ fun Modifier.commandShortcuts(
     onCommand: (CommandId) -> Boolean,
 ): Modifier = onPreviewKeyEvent { event ->
     val binding = event.toBinding() ?: return@onPreviewKeyEvent false
-    if (!binding.control && !binding.alt && binding.key != ShortcutKey.Escape) {
+    if (!binding.control && !binding.alt && binding.key !in standaloneKeys) {
         return@onPreviewKeyEvent false
     }
     val commandId = registry.resolve(binding) ?: return@onPreviewKeyEvent false

@@ -1,13 +1,32 @@
 package com.github.adibfara.verse.feature.settings.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,9 +35,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.github.adibfara.verse.core.command.Command
 import com.github.adibfara.verse.core.command.CommandId
 import com.github.adibfara.verse.core.command.Commands
@@ -26,11 +50,22 @@ import com.github.adibfara.verse.core.command.KeyBinding
 import com.github.adibfara.verse.core.command.ShortcutKey
 import com.github.adibfara.verse.core.command.toBinding
 import com.github.adibfara.verse.core.designsystem.component.VerseButton
-import com.github.adibfara.verse.core.designsystem.component.VerseDialog
+import com.github.adibfara.verse.core.designsystem.component.VerseDivider
+import com.github.adibfara.verse.core.designsystem.component.VerseIcon
+import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
+import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseKeycap
+import com.github.adibfara.verse.core.designsystem.component.VerseSegmentedControl
 import com.github.adibfara.verse.core.designsystem.component.VerseStepper
+import com.github.adibfara.verse.core.designsystem.component.VerseSwitch
 import com.github.adibfara.verse.core.designsystem.component.VerseText
-import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.designsystem.component.VerseTextField
+import com.github.adibfara.verse.core.designsystem.component.VerseVerticalScrollbar
+import com.github.adibfara.verse.core.designsystem.theme.BuiltInThemes
+import com.github.adibfara.verse.core.designsystem.theme.ThemeDefinition
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
+import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.designsystem.theme.resolveTheme
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.SortOrder
 import com.github.adibfara.verse.core.persistence.AppSettings
@@ -41,6 +76,59 @@ import com.github.adibfara.verse.core.persistence.MinEditorFontSize
 import com.github.adibfara.verse.core.persistence.StartupBehavior
 import com.github.adibfara.verse.core.persistence.formatEditorFontSize
 import com.github.adibfara.verse.core.persistence.withAdjustedEditorFontSize
+import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentPlatformKind
+
+private enum class SettingsCategory(val label: String, val icon: ImageVector) {
+    Appearance("Appearance", VerseIcons.Sun),
+    Editing("Editing", VerseIcons.Pencil),
+    Files("Files", VerseIcons.Folder),
+    Keybindings("Keybindings", VerseIcons.Sliders),
+    Spaces("Spaces", VerseIcons.Layers),
+}
+
+private val RecordableStandaloneKeys = setOf(
+    ShortcutKey.F2,
+    ShortcutKey.F3,
+    ShortcutKey.F11,
+)
+
+private val ThemeModesOrder = listOf(
+    ThemeMode.System to "System",
+    ThemeMode.Light to "Light",
+    ThemeMode.Dark to "Dark",
+)
+
+private val EditorModesOrder = listOf(
+    EditorMode.Preview to "Preview",
+    EditorMode.Live to "Live",
+    EditorMode.Raw to "Raw",
+)
+
+private val AutoSaveDelaysOrder = listOf(
+    300L to "Fast",
+    800L to "Normal",
+    2000L to "Relaxed",
+)
+
+private val LockBehaviorsOrder = listOf(
+    LockBehavior.AlwaysUnlocked to "Unlocked",
+    LockBehavior.Remember to "Remember last",
+    LockBehavior.RememberPerFile to "Per file",
+)
+
+private val SortOrdersDisplay = listOf(
+    SortOrder.NameAscending to "A to Z",
+    SortOrder.NameDescending to "Z to A",
+    SortOrder.ModifiedNewest to "Newest",
+    SortOrder.ModifiedOldest to "Oldest",
+)
+
+private val StartupBehaviorsDisplay = listOf(
+    StartupBehavior.RestoreSession to "Restore session",
+    StartupBehavior.OpenSpecificFile to "Specific file",
+    StartupBehavior.EmptyWorkspace to "Empty",
+)
 
 @Composable
 fun SettingsPanel(
@@ -54,11 +142,26 @@ fun SettingsPanel(
     onCloseSpace: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isMobile = currentPlatformKind() == PlatformKind.Mobile
+    val colors = VerseTheme.colors
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    val shapes = VerseTheme.shapes
+    val activeTheme = resolveTheme(settings.themeMode, settings.themeId)
+
+    var selectedCategory by remember { mutableStateOf(SettingsCategory.Appearance) }
+    var keybindingQuery by remember { mutableStateOf("") }
     var recording by remember { mutableStateOf<CommandId?>(null) }
     val recorderFocus = remember { FocusRequester() }
+    val contentScrollState = rememberScrollState()
 
     LaunchedEffect(recording) {
         if (recording != null) recorderFocus.requestFocus()
+    }
+
+    LaunchedEffect(selectedCategory) {
+        recording = null
+        contentScrollState.scrollTo(0)
     }
 
     val overrides = settings.keyBindingOverrides
@@ -85,145 +188,192 @@ fun SettingsPanel(
         recording = null
     }
 
-    VerseDialog(
-        title = "Options",
-        onDismiss = onDismiss,
-        actions = { VerseButton(label = "Done", onClick = onDismiss, primary = true) },
-    ) {
-        Column(
-            modifier = Modifier
-                .focusRequester(recorderFocus)
-                .focusable()
-                .onPreviewKeyEvent { event ->
-                    val target = recording ?: return@onPreviewKeyEvent false
-                    val binding = event.toBinding() ?: return@onPreviewKeyEvent true
-                    when {
-                        binding.key == ShortcutKey.Escape -> recording = null
-                        binding.control || binding.alt -> Commands.all
-                            .firstOrNull { it.id == target }
-                            ?.let { command -> assignBinding(command, binding) }
+    fun clearBinding(command: Command) {
+        onSettingsChange { current ->
+            val updated = current.keyBindingOverrides.toMutableMap()
+            updated[command.id.value] = null
+            current.copy(keyBindingOverrides = updated)
+        }
+        recording = null
+    }
+
+    val keyCaptureModifier = Modifier
+        .focusRequester(recorderFocus)
+        .focusable()
+        .onPreviewKeyEvent { event ->
+            val target = recording ?: return@onPreviewKeyEvent false
+            val binding = event.toBinding() ?: return@onPreviewKeyEvent true
+            when {
+                binding.key == ShortcutKey.Escape -> recording = null
+                !binding.control && !binding.alt && !binding.shift &&
+                        (binding.key == ShortcutKey.Backspace || binding.key == ShortcutKey.Delete) ->
+                    Commands.all.firstOrNull { it.id == target }?.let(::clearBinding)
+
+                binding.control || binding.alt || binding.key in RecordableStandaloneKeys ->
+                    Commands.all.firstOrNull { it.id == target }?.let { command ->
+                        assignBinding(command, binding)
                     }
-                    true
-                },
-            verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.lg),
+            }
+            true
+        }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        val dialogModifier = if (isMobile) {
+            Modifier
+                .safeDrawingPadding()
+                .padding(spacing.md)
+                .fillMaxWidth()
+                .heightIn(min = sizes.dialogMaxListHeight, max = sizes.searchPanelWidth)
+        } else {
+            Modifier
+                .safeDrawingPadding()
+                .padding(spacing.lg)
+                .widthIn(min = sizes.dialogMaxWidth, max = sizes.searchPanelWidth)
+                .heightIn(min = sizes.dialogMaxListHeight, max = sizes.pickerMaxWidth)
+        }
+
+        Box(
+            modifier = dialogModifier
+                .then(keyCaptureModifier)
+                .shadow(
+                    elevation = VerseTheme.elevation.dialog,
+                    shape = shapes.large,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
+                )
+                .clip(shapes.large)
+                .background(colors.surfaceRaised)
+                .border(sizes.borderWidth, colors.border, shapes.large),
         ) {
-            SettingsSection(title = "Appearance") {
-                OptionRow(
-                    label = "Theme",
-                    options = ThemeMode.entries.map { it to it.label },
-                    selected = settings.themeMode,
-                    onSelect = { mode -> onSettingsChange { it.copy(themeMode = mode) } },
-                )
-                FontSizeRow(
-                    value = settings.editorFontSize,
-                    onAdjust = { delta ->
-                        onSettingsChange { it.withAdjustedEditorFontSize(delta) }
-                    },
-                )
-                OptionRow(
-                    label = "Status bar",
-                    options = listOf(true to "Shown", false to "Hidden"),
-                    selected = settings.showStatusBar,
-                    onSelect = { shown -> onSettingsChange { it.copy(showStatusBar = shown) } },
-                )
-                OptionRow(
-                    label = "Formatting toolbar",
-                    options = listOf(true to "Shown", false to "Hidden"),
-                    selected = settings.showFormattingToolbar,
-                    onSelect = { shown ->
-                        onSettingsChange { it.copy(showFormattingToolbar = shown) }
-                    },
-                )
-            }
-
-            SettingsSection(title = "Editing") {
-                OptionRow(
-                    label = "Default mode",
-                    options = listOf(
-                        EditorMode.Preview to "Rendered",
-                        EditorMode.Live to "Markers on cursor line",
-                        EditorMode.Raw to "Raw markdown",
-                    ),
-                    selected = settings.defaultEditorMode,
-                    onSelect = { mode -> onSettingsChange { it.copy(defaultEditorMode = mode) } },
-                )
-                OptionRow(
-                    label = "Autosave delay",
-                    options = listOf(300L to "Fast", 800L to "Normal", 2000L to "Relaxed"),
-                    selected = settings.autoSaveDelayMillis,
-                    onSelect = { delay -> onSettingsChange { it.copy(autoSaveDelayMillis = delay) } },
-                )
-                OptionRow(
-                    label = "Locked documents",
-                    options = LockBehavior.entries.map { it to it.label },
-                    selected = settings.lockBehavior,
-                    onSelect = { behavior -> onSettingsChange { it.copy(lockBehavior = behavior) } },
-                )
-            }
-
-            SettingsSection(title = "Files") {
-                OptionRow(
-                    label = "Sort by",
-                    options = SortOrder.entries.map { it to it.label },
-                    selected = sortOrder,
-                    onSelect = onSortOrderChange,
-                )
-                OptionRow(
-                    label = "Follow active file",
-                    options = listOf(true to "On", false to "Off"),
-                    selected = followEnabled,
-                    onSelect = { enabled -> if (enabled != followEnabled) onToggleFollow() },
-                )
-            }
-
-            SettingsSection(title = "On startup") {
-                OptionRow(
-                    label = "When MDs opens",
-                    options = StartupBehavior.entries.map { it to it.label },
-                    selected = settings.startupBehavior,
-                    onSelect = { behavior ->
-                        onSettingsChange { it.copy(startupBehavior = behavior) }
-                    },
-                )
-            }
-
-            SettingsSection(title = "Keybindings") {
-                VerseText(
-                    text = "Click a shortcut, then press the keys you want. Esc cancels.",
-                    style = VerseTheme.typography.uiSmall,
-                    color = VerseTheme.colors.textMuted,
-                )
-                Commands.all.groupBy { it.category }.forEach { (category, categoryCommands) ->
-                    VerseText(
-                        text = category.label,
-                        modifier = Modifier.padding(top = VerseTheme.spacing.xs),
-                        style = VerseTheme.typography.uiLabel,
-                        color = VerseTheme.colors.textMuted,
+            if (isMobile) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SettingsDialogHeader(
+                        title = "Settings",
+                        onClose = onDismiss,
                     )
-                    categoryCommands.forEach { command ->
-                        KeybindingRow(
-                            title = command.title,
-                            binding = effectiveBinding(command),
-                            isRecording = recording == command.id,
-                            isOverridden = overrides.containsKey(command.id.value),
-                            onStartRecording = { recording = command.id },
-                            onReset = {
-                                onSettingsChange { current ->
-                                    current.copy(
-                                        keyBindingOverrides =
-                                            current.keyBindingOverrides - command.id.value,
-                                    )
-                                }
-                            },
+                    MobileCategoryBar(
+                        selected = selectedCategory,
+                        onSelect = { selectedCategory = it },
+                    )
+                    VerseDivider()
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(contentScrollState)
+                                .padding(spacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(spacing.lg),
+                        ) {
+                            SettingsCategoryContent(
+                                category = selectedCategory,
+                                settings = settings,
+                                activeTheme = activeTheme,
+                                sortOrder = sortOrder,
+                                followEnabled = followEnabled,
+                                isMobile = true,
+                                keybindingQuery = keybindingQuery,
+                                onKeybindingQueryChange = {
+                                    recording = null
+                                    keybindingQuery = it
+                                },
+                                recording = recording,
+                                overrides = overrides,
+                                effectiveBinding = effectiveBinding,
+                                onSettingsChange = onSettingsChange,
+                                onSortOrderChange = onSortOrderChange,
+                                onToggleFollow = onToggleFollow,
+                                onStartRecording = { recording = it },
+                                onClearBinding = ::clearBinding,
+                                onResetBinding = { command ->
+                                    onSettingsChange { current ->
+                                        current.copy(
+                                            keyBindingOverrides = current.keyBindingOverrides - command.id.value,
+                                        )
+                                    }
+                                },
+                                onResetAllBindings = {
+                                    recording = null
+                                    onSettingsChange { it.copy(keyBindingOverrides = emptyMap()) }
+                                },
+                                onAddSpace = onAddSpace,
+                                onCloseSpace = onCloseSpace,
+                            )
+                        }
+                        VerseVerticalScrollbar(
+                            scrollState = contentScrollState,
+                            modifier = Modifier.align(Alignment.CenterEnd),
                         )
                     }
+                    VerseDivider()
+                    SettingsDialogFooter(onDismiss = onDismiss)
                 }
-            }
-
-            SettingsSection(title = "Spaces") {
-                Row(horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm)) {
-                    VerseButton(label = "Add a space...", onClick = onAddSpace)
-                    VerseButton(label = "Close this space", onClick = onCloseSpace)
+            } else {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    DesktopCategorySidebar(
+                        selected = selectedCategory,
+                        onSelect = { selectedCategory = it },
+                    )
+                    VerseDivider(vertical = true)
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        SettingsDialogHeader(
+                            title = selectedCategory.label,
+                            onClose = onDismiss,
+                        )
+                        VerseDivider()
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(contentScrollState)
+                                    .padding(horizontal = spacing.xl, vertical = spacing.lg),
+                                verticalArrangement = Arrangement.spacedBy(spacing.lg),
+                            ) {
+                                SettingsCategoryContent(
+                                    category = selectedCategory,
+                                    settings = settings,
+                                    activeTheme = activeTheme,
+                                    sortOrder = sortOrder,
+                                    followEnabled = followEnabled,
+                                    isMobile = false,
+                                    keybindingQuery = keybindingQuery,
+                                    onKeybindingQueryChange = {
+                                        recording = null
+                                        keybindingQuery = it
+                                    },
+                                    recording = recording,
+                                    overrides = overrides,
+                                    effectiveBinding = effectiveBinding,
+                                    onSettingsChange = onSettingsChange,
+                                    onSortOrderChange = onSortOrderChange,
+                                    onToggleFollow = onToggleFollow,
+                                    onStartRecording = { recording = it },
+                                    onClearBinding = ::clearBinding,
+                                    onResetBinding = { command ->
+                                        onSettingsChange { current ->
+                                            current.copy(
+                                                keyBindingOverrides = current.keyBindingOverrides - command.id.value,
+                                            )
+                                        }
+                                    },
+                                    onResetAllBindings = {
+                                        recording = null
+                                        onSettingsChange { it.copy(keyBindingOverrides = emptyMap()) }
+                                    },
+                                    onAddSpace = onAddSpace,
+                                    onCloseSpace = onCloseSpace,
+                                )
+                            }
+                            VerseVerticalScrollbar(
+                                scrollState = contentScrollState,
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                            )
+                        }
+                        VerseDivider()
+                        SettingsDialogFooter(onDismiss = onDismiss)
+                    }
                 }
             }
         }
@@ -231,8 +381,700 @@ fun SettingsPanel(
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm)) {
+private fun DesktopCategorySidebar(
+    selected: SettingsCategory,
+    onSelect: (SettingsCategory) -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    Column(
+        modifier = Modifier
+            .width(sizes.sidebarMinWidth + spacing.md)
+            .fillMaxHeight()
+            .background(colors.sidebar)
+            .padding(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        VerseText(
+            text = "Settings",
+            modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xs),
+            style = VerseTheme.typography.uiTitle,
+            color = colors.textPrimary,
+        )
+        Spacer(modifier = Modifier.height(spacing.xs))
+        SettingsCategory.entries.forEach { category ->
+            SidebarCategoryItem(
+                category = category,
+                selected = category == selected,
+                onClick = { onSelect(category) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SidebarCategoryItem(
+    category: SettingsCategory,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val shapes = VerseTheme.shapes
+    val motion = VerseTheme.motion
+
+    val background by animateColorAsState(
+        targetValue = when {
+            selected -> colors.surfaceSelected
+            pressed -> colors.surfaceSelected
+            hovered -> colors.surfaceHover
+            else -> colors.surfaceHover.copy(alpha = 0f)
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val textColor by animateColorAsState(
+        targetValue = when {
+            selected -> colors.textPrimary
+            hovered -> colors.textPrimary
+            else -> colors.textSecondary
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val iconTint by animateColorAsState(
+        targetValue = when {
+            selected -> colors.accent
+            hovered -> colors.textPrimary
+            else -> colors.textMuted
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(background, shapes.small)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = spacing.sm, vertical = spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        VerseIcon(
+            icon = category.icon,
+            contentDescription = null,
+            tint = iconTint,
+            size = VerseTheme.sizes.iconSmall,
+        )
+        VerseText(
+            text = category.label,
+            style = VerseTheme.typography.uiLabel,
+            color = textColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MobileCategoryBar(
+    selected: SettingsCategory,
+    onSelect: (SettingsCategory) -> Unit,
+) {
+    val spacing = VerseTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = spacing.lg, vertical = spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsCategory.entries.forEach { category ->
+            val isSelected = category == selected
+            val interactionSource = remember { MutableInteractionSource() }
+            val hovered by interactionSource.collectIsHoveredAsState()
+            val pressed by interactionSource.collectIsPressedAsState()
+            val colors = VerseTheme.colors
+            val shapes = VerseTheme.shapes
+            val motion = VerseTheme.motion
+
+            val background by animateColorAsState(
+                targetValue = when {
+                    isSelected -> colors.surfaceSelected
+                    pressed -> colors.surfaceSelected
+                    hovered -> colors.surfaceHover
+                    else -> colors.sidebar
+                },
+                animationSpec = tween(motion.fastMillis),
+            )
+            val borderColor by animateColorAsState(
+                targetValue = if (isSelected) colors.borderStrong else colors.border,
+                animationSpec = tween(motion.fastMillis),
+            )
+            val textColor by animateColorAsState(
+                targetValue = if (isSelected) colors.textPrimary else colors.textSecondary,
+                animationSpec = tween(motion.fastMillis),
+            )
+
+            Row(
+                modifier = Modifier
+                    .background(background, shapes.round)
+                    .border(VerseTheme.sizes.borderWidth, borderColor, shapes.round)
+                    .hoverable(interactionSource)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onSelect(category) },
+                    )
+                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                VerseIcon(
+                    icon = category.icon,
+                    contentDescription = null,
+                    tint = if (isSelected) colors.accent else colors.textMuted,
+                    size = VerseTheme.sizes.iconSmall,
+                )
+                VerseText(
+                    text = category.label,
+                    style = VerseTheme.typography.uiLabel,
+                    color = textColor,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsDialogHeader(
+    title: String,
+    onClose: () -> Unit,
+) {
+    val spacing = VerseTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.xl, vertical = spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VerseText(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = VerseTheme.typography.uiTitle,
+            color = VerseTheme.colors.textPrimary,
+            maxLines = 1,
+        )
+        VerseIconButton(
+            icon = VerseIcons.Close,
+            contentDescription = "Close settings",
+            onClick = onClose,
+            iconSize = VerseTheme.sizes.iconSmall,
+        )
+    }
+}
+
+@Composable
+private fun SettingsDialogFooter(onDismiss: () -> Unit) {
+    val spacing = VerseTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.xl, vertical = spacing.md),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VerseButton(label = "Done", onClick = onDismiss, primary = true)
+    }
+}
+
+@Composable
+private fun SettingsCategoryContent(
+    category: SettingsCategory,
+    settings: AppSettings,
+    activeTheme: ThemeDefinition,
+    sortOrder: SortOrder,
+    followEnabled: Boolean,
+    isMobile: Boolean,
+    keybindingQuery: String,
+    onKeybindingQueryChange: (String) -> Unit,
+    recording: CommandId?,
+    overrides: Map<String, KeyBinding?>,
+    effectiveBinding: (Command) -> KeyBinding?,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    onSortOrderChange: (SortOrder) -> Unit,
+    onToggleFollow: () -> Unit,
+    onStartRecording: (CommandId) -> Unit,
+    onClearBinding: (Command) -> Unit,
+    onResetBinding: (Command) -> Unit,
+    onResetAllBindings: () -> Unit,
+    onAddSpace: () -> Unit,
+    onCloseSpace: () -> Unit,
+) {
+    when (category) {
+        SettingsCategory.Appearance -> AppearanceSettings(
+            settings = settings,
+            activeTheme = activeTheme,
+            isMobile = isMobile,
+            onSettingsChange = onSettingsChange,
+        )
+
+        SettingsCategory.Editing -> EditingSettings(
+            settings = settings,
+            isMobile = isMobile,
+            onSettingsChange = onSettingsChange,
+        )
+
+        SettingsCategory.Files -> FilesSettings(
+            sortOrder = sortOrder,
+            followEnabled = followEnabled,
+            onSortOrderChange = onSortOrderChange,
+            onToggleFollow = onToggleFollow,
+        )
+
+        SettingsCategory.Keybindings -> KeybindingsSettings(
+            query = keybindingQuery,
+            onQueryChange = onKeybindingQueryChange,
+            recording = recording,
+            overrides = overrides,
+            effectiveBinding = effectiveBinding,
+            onStartRecording = onStartRecording,
+            onClearBinding = onClearBinding,
+            onResetBinding = onResetBinding,
+            onResetAll = onResetAllBindings,
+        )
+
+        SettingsCategory.Spaces -> SpacesSettings(
+            settings = settings,
+            onSettingsChange = onSettingsChange,
+            onAddSpace = onAddSpace,
+            onCloseSpace = onCloseSpace,
+        )
+    }
+}
+
+@Composable
+private fun AppearanceSettings(
+    settings: AppSettings,
+    activeTheme: ThemeDefinition,
+    isMobile: Boolean,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    val spacing = VerseTheme.spacing
+    SettingsGroup(title = "Theme") {
+        SegmentedSettingRow(
+            label = "Appearance mode",
+            options = ThemeModesOrder,
+            selected = settings.themeMode,
+            stacked = isMobile,
+            onSelect = { mode ->
+                onSettingsChange { current ->
+                    when (mode) {
+                        ThemeMode.System -> current.copy(themeMode = ThemeMode.System, themeId = null)
+                        ThemeMode.Light -> {
+                            val keepId = BuiltInThemes.byId(current.themeId)?.takeIf { !it.isDark }?.id
+                            current.copy(themeMode = ThemeMode.Light, themeId = keepId)
+                        }
+
+                        ThemeMode.Dark -> {
+                            val keepId = BuiltInThemes.byId(current.themeId)?.takeIf { it.isDark }?.id
+                            current.copy(themeMode = ThemeMode.Dark, themeId = keepId)
+                        }
+                    }
+                }
+            },
+        )
+        ThemeSwatchPicker(
+            themes = BuiltInThemes.all,
+            activeThemeId = activeTheme.id,
+            scrollable = isMobile,
+            onSelect = { theme ->
+                onSettingsChange { current ->
+                    current.copy(
+                        themeId = theme.id,
+                        themeMode = if (theme.isDark) ThemeMode.Dark else ThemeMode.Light,
+                    )
+                }
+            },
+        )
+    }
+
+    VerseDivider()
+
+    SettingsGroup(title = "Typography & chrome") {
+        FontSizeRow(
+            value = settings.editorFontSize,
+            onAdjust = { delta ->
+                onSettingsChange { it.withAdjustedEditorFontSize(delta) }
+            },
+        )
+        Spacer(modifier = Modifier.height(spacing.xxs))
+        SwitchSettingRow(
+            label = "Status bar",
+            description = "Show word count and save state below the editor",
+            checked = settings.showStatusBar,
+            onCheckedChange = { shown -> onSettingsChange { it.copy(showStatusBar = shown) } },
+        )
+        SwitchSettingRow(
+            label = "Formatting toolbar",
+            description = "Show quick formatting actions above the editor",
+            checked = settings.showFormattingToolbar,
+            onCheckedChange = { shown ->
+                onSettingsChange { it.copy(showFormattingToolbar = shown) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ThemeSwatchPicker(
+    themes: List<ThemeDefinition>,
+    activeThemeId: String,
+    scrollable: Boolean,
+    onSelect: (ThemeDefinition) -> Unit,
+) {
+    val spacing = VerseTheme.spacing
+    val rowModifier = if (scrollable) {
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+    } else {
+        Modifier.fillMaxWidth()
+    }
+    Row(
+        modifier = rowModifier,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        themes.forEach { theme ->
+            ThemeSwatchCard(
+                theme = theme,
+                selected = theme.id == activeThemeId,
+                onClick = { onSelect(theme) },
+                modifier = if (scrollable) {
+                    Modifier.width(VerseTheme.sizes.tabMinWidth)
+                } else {
+                    Modifier.weight(1f)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeSwatchCard(
+    theme: ThemeDefinition,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val colors = VerseTheme.colors
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    val shapes = VerseTheme.shapes
+    val motion = VerseTheme.motion
+
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            selected -> colors.accent
+            hovered -> colors.borderStrong
+            else -> colors.border
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val cardBackground by animateColorAsState(
+        targetValue = when {
+            pressed -> colors.surfaceSelected
+            hovered -> colors.surfaceHover
+            else -> colors.sidebar
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val borderWidth = if (selected) sizes.splitterActiveWidth else sizes.borderWidth
+    val swatchColors = theme.colors
+
+    Column(
+        modifier = modifier
+            .background(cardBackground, shapes.medium)
+            .border(borderWidth, borderColor, shapes.medium)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(sizes.floatingBarHeight)
+                .clip(shapes.small)
+                .background(swatchColors.window)
+                .border(sizes.borderWidth, swatchColors.border, shapes.small)
+                .padding(spacing.xxs),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(spacing.md)
+                        .fillMaxHeight()
+                        .background(swatchColors.sidebar, shapes.small),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(swatchColors.surface, shapes.small)
+                        .padding(spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(spacing.xs)
+                            .background(swatchColors.accent, shapes.round),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.9f)
+                            .height(spacing.xxs)
+                            .background(swatchColors.textPrimary.copy(alpha = 0.7f), shapes.round),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.68f)
+                            .height(spacing.xxs)
+                            .background(swatchColors.textMuted.copy(alpha = 0.55f), shapes.round),
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            VerseText(
+                text = theme.name,
+                style = VerseTheme.typography.uiSmall,
+                color = if (selected) colors.textPrimary else colors.textSecondary,
+                maxLines = 1,
+            )
+            if (selected) {
+                VerseIcon(
+                    icon = VerseIcons.Check,
+                    contentDescription = "Selected theme",
+                    tint = colors.accent,
+                    size = sizes.iconSmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditingSettings(
+    settings: AppSettings,
+    isMobile: Boolean,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    SettingsGroup(title = "Editor behavior") {
+        SegmentedSettingRow(
+            label = "Default mode",
+            options = EditorModesOrder,
+            selected = settings.defaultEditorMode,
+            stacked = isMobile,
+            onSelect = { mode -> onSettingsChange { it.copy(defaultEditorMode = mode) } },
+        )
+        SegmentedSettingRow(
+            label = "Autosave delay",
+            options = AutoSaveDelaysOrder,
+            selected = settings.autoSaveDelayMillis,
+            stacked = isMobile,
+            onSelect = { delay -> onSettingsChange { it.copy(autoSaveDelayMillis = delay) } },
+        )
+        SegmentedSettingRow(
+            label = "Locked documents",
+            options = LockBehaviorsOrder,
+            selected = settings.lockBehavior,
+            stacked = true,
+            onSelect = { behavior -> onSettingsChange { it.copy(lockBehavior = behavior) } },
+        )
+    }
+}
+
+@Composable
+private fun FilesSettings(
+    sortOrder: SortOrder,
+    followEnabled: Boolean,
+    onSortOrderChange: (SortOrder) -> Unit,
+    onToggleFollow: () -> Unit,
+) {
+    SettingsGroup(title = "Explorer") {
+        SegmentedSettingRow(
+            label = "Sort by",
+            options = SortOrdersDisplay,
+            selected = sortOrder,
+            stacked = true,
+            onSelect = onSortOrderChange,
+        )
+        SwitchSettingRow(
+            label = "Follow active file",
+            description = "Automatically reveal and highlight the active tab in the file tree",
+            checked = followEnabled,
+            onCheckedChange = { enabled -> if (enabled != followEnabled) onToggleFollow() },
+        )
+    }
+}
+
+@Composable
+private fun KeybindingsSettings(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    recording: CommandId?,
+    overrides: Map<String, KeyBinding?>,
+    effectiveBinding: (Command) -> KeyBinding?,
+    onStartRecording: (CommandId) -> Unit,
+    onClearBinding: (Command) -> Unit,
+    onResetBinding: (Command) -> Unit,
+    onResetAll: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val trimmed = query.trim().lowercase()
+
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            VerseTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = "Search commands or shortcuts...",
+                modifier = Modifier.weight(1f),
+                trailing = if (query.isNotEmpty()) {
+                    {
+                        CompactTextAction(
+                            label = "Clear",
+                            onClick = { onQueryChange("") },
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
+            if (overrides.isNotEmpty()) {
+                VerseButton(label = "Reset all", onClick = onResetAll)
+            }
+        }
+
+        VerseText(
+            text = "Click a shortcut to rebind. Supports modifier combos and F2, F3, F11. Backspace clears, Esc cancels.",
+            style = VerseTheme.typography.uiSmall,
+            color = colors.textMuted,
+        )
+
+        val filteredCommands = remember(trimmed, overrides) {
+            if (trimmed.isEmpty()) {
+                Commands.all
+            } else {
+                Commands.all.filter { command ->
+                    command.title.lowercase().contains(trimmed) ||
+                            command.category.label.lowercase().contains(trimmed) ||
+                            effectiveBinding(command)?.label?.lowercase()?.contains(trimmed) == true
+                }
+            }
+        }
+
+        if (filteredCommands.isEmpty()) {
+            VerseText(
+                text = "No commands match \"$query\".",
+                style = VerseTheme.typography.uiBody,
+                color = colors.textMuted,
+            )
+        } else {
+            filteredCommands.groupBy { it.category }.forEach { (category, categoryCommands) ->
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    VerseText(
+                        text = category.label,
+                        modifier = Modifier.padding(top = spacing.xs),
+                        style = VerseTheme.typography.uiLabel,
+                        color = colors.textMuted,
+                    )
+                    categoryCommands.forEach { command ->
+                        KeybindingRow(
+                            title = command.title,
+                            binding = effectiveBinding(command),
+                            isRecording = recording == command.id,
+                            isOverridden = overrides.containsKey(command.id.value),
+                            onStartRecording = { onStartRecording(command.id) },
+                            onClear = { onClearBinding(command) },
+                            onReset = { onResetBinding(command) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpacesSettings(
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    onAddSpace: () -> Unit,
+    onCloseSpace: () -> Unit,
+) {
+    val spacing = VerseTheme.spacing
+    SettingsGroup(title = "Startup") {
+        SegmentedSettingRow(
+            label = "When Verse opens",
+            options = StartupBehaviorsDisplay,
+            selected = settings.startupBehavior,
+            stacked = true,
+            onSelect = { behavior ->
+                onSettingsChange { it.copy(startupBehavior = behavior) }
+            },
+        )
+    }
+
+    VerseDivider()
+
+    SettingsGroup(title = "Current space") {
+        VerseText(
+            text = "Add another folder as a space or close the current one to return to the picker.",
+            style = VerseTheme.typography.uiSmall,
+            color = VerseTheme.colors.textMuted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            VerseButton(label = "Add a space...", onClick = onAddSpace, primary = true)
+            VerseButton(label = "Close this space", onClick = onCloseSpace)
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+    val spacing = VerseTheme.spacing
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
         VerseText(
             text = title,
             style = VerseTheme.typography.uiLabel,
@@ -253,7 +1095,7 @@ private fun FontSizeRow(value: Float, onAdjust: (Float) -> Unit) {
             text = "Editor text size",
             modifier = Modifier.weight(1f),
             style = VerseTheme.typography.uiBody,
-            color = VerseTheme.colors.textSecondary,
+            color = VerseTheme.colors.textPrimary,
         )
         VerseStepper(
             value = formatEditorFontSize(value),
@@ -266,40 +1108,135 @@ private fun FontSizeRow(value: Float, onAdjust: (Float) -> Unit) {
 }
 
 @Composable
-private fun <T> OptionRow(
+private fun SwitchSettingRow(
     label: String,
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
 ) {
+    val spacing = VerseTheme.spacing
     val colors = VerseTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+        ) {
+            VerseText(
+                text = label,
+                style = VerseTheme.typography.uiBody,
+                color = colors.textPrimary,
+            )
+            VerseText(
+                text = description,
+                style = VerseTheme.typography.uiSmall,
+                color = colors.textMuted,
+            )
+        }
+        VerseSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
+    }
+}
+
+@Composable
+private fun <T> SegmentedSettingRow(
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    stacked: Boolean,
+    onSelect: (T) -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val selectedIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val labels = remember(options) { options.map { it.second } }
+
+    if (stacked) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            VerseText(
+                text = label,
+                style = VerseTheme.typography.uiBody,
+                color = colors.textPrimary,
+            )
+            VerseSegmentedControl(
+                options = labels,
+                selectedIndex = selectedIndex,
+                onSelect = { index -> onSelect(options[index].first) },
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            VerseText(
+                text = label,
+                modifier = Modifier.weight(1f),
+                style = VerseTheme.typography.uiBody,
+                color = colors.textPrimary,
+            )
+            VerseSegmentedControl(
+                options = labels,
+                selectedIndex = selectedIndex,
+                onSelect = { index -> onSelect(options[index].first) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactTextAction(
+    label: String,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val shapes = VerseTheme.shapes
+    val motion = VerseTheme.motion
+
+    val background by animateColorAsState(
+        targetValue = when {
+            pressed -> colors.surfaceSelected
+            hovered -> colors.surfaceHover
+            else -> colors.surfaceHover.copy(alpha = 0f)
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (hovered) colors.textPrimary else colors.textMuted,
+        animationSpec = tween(motion.fastMillis),
+    )
+
+    Box(
+        modifier = Modifier
+            .background(background, shapes.small)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+        contentAlignment = Alignment.Center,
     ) {
         VerseText(
             text = label,
-            modifier = Modifier.weight(1f),
-            style = VerseTheme.typography.uiBody,
-            color = colors.textSecondary,
+            style = VerseTheme.typography.uiSmall,
+            color = textColor,
+            maxLines = 1,
         )
-        options.forEach { (value, optionLabel) ->
-            val isSelected = value == selected
-            VerseText(
-                text = optionLabel,
-                modifier = Modifier
-                    .background(
-                        if (isSelected) colors.surfaceSelected else colors.surfaceHover,
-                        VerseTheme.shapes.small,
-                    )
-                    .clickable { onSelect(value) }
-                    .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
-                style = VerseTheme.typography.uiSmall,
-                color = if (isSelected) colors.textPrimary else colors.textMuted,
-                maxLines = 1,
-            )
-        }
     }
 }
 
@@ -310,48 +1247,102 @@ private fun KeybindingRow(
     isRecording: Boolean,
     isOverridden: Boolean,
     onStartRecording: () -> Unit,
+    onClear: () -> Unit,
     onReset: () -> Unit,
 ) {
+    val rowInteractionSource = remember { MutableInteractionSource() }
+    val rowHovered by rowInteractionSource.collectIsHoveredAsState()
+    val badgeInteractionSource = remember { MutableInteractionSource() }
+    val badgeHovered by badgeInteractionSource.collectIsHoveredAsState()
     val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val shapes = VerseTheme.shapes
+    val sizes = VerseTheme.sizes
+    val motion = VerseTheme.motion
+
+    val rowBackground by animateColorAsState(
+        targetValue = if (rowHovered || isRecording) colors.sidebar else colors.sidebar.copy(alpha = 0f),
+        animationSpec = tween(motion.fastMillis),
+    )
+
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(rowBackground, shapes.small)
+            .hoverable(rowInteractionSource)
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         VerseText(
             text = title,
             modifier = Modifier.weight(1f),
             style = VerseTheme.typography.uiBody,
-            color = colors.textSecondary,
+            color = colors.textPrimary,
             maxLines = 1,
         )
-        if (isOverridden) {
-            VerseText(
-                text = "Reset",
-                modifier = Modifier
-                    .clickable(onClick = onReset)
-                    .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
-                style = VerseTheme.typography.uiSmall,
-                color = colors.textMuted,
-                maxLines = 1,
-            )
+        if (isRecording) {
+            CompactTextAction(label = "Clear", onClick = onClear)
+        } else if (isOverridden) {
+            CompactTextAction(label = "Reset", onClick = onReset)
         }
-        VerseText(
-            text = when {
-                isRecording -> "Press keys..."
-                binding == null -> "Unassigned"
-                else -> binding.label
-            },
+
+        Box(
             modifier = Modifier
-                .background(
-                    if (isRecording) colors.surfaceSelected else colors.surfaceHover,
-                    VerseTheme.shapes.small,
-                )
-                .clickable(onClick = onStartRecording)
-                .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
-            style = VerseTheme.typography.uiSmall,
-            color = if (isRecording) colors.accent else colors.textPrimary,
-            maxLines = 1,
-        )
+                .hoverable(badgeInteractionSource)
+                .clickable(
+                    interactionSource = badgeInteractionSource,
+                    indication = null,
+                    onClick = onStartRecording,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                isRecording -> Box(
+                    modifier = Modifier
+                        .background(colors.accentSubtle, shapes.small)
+                        .border(sizes.borderWidth, colors.accent, shapes.small)
+                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                ) {
+                    VerseText(
+                        text = "Press keys...",
+                        style = VerseTheme.typography.uiSmall,
+                        color = colors.accent,
+                        maxLines = 1,
+                    )
+                }
+
+                binding != null -> {
+                    val keycapBorder by animateColorAsState(
+                        targetValue = if (badgeHovered) colors.borderStrong else colors.borderStrong.copy(alpha = 0f),
+                        animationSpec = tween(motion.fastMillis),
+                    )
+                    VerseKeycap(
+                        text = binding.label,
+                        modifier = Modifier.border(sizes.borderWidth, keycapBorder, shapes.small),
+                    )
+                }
+
+                else -> {
+                    val unassignedBg by animateColorAsState(
+                        targetValue = if (badgeHovered) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
+                        animationSpec = tween(motion.fastMillis),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .background(unassignedBg, shapes.small)
+                            .border(sizes.borderWidth, colors.border, shapes.small)
+                            .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                    ) {
+                        VerseText(
+                            text = "Unassigned",
+                            style = VerseTheme.typography.uiSmall,
+                            color = colors.textMuted,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

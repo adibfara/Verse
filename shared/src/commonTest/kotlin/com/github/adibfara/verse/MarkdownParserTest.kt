@@ -5,8 +5,11 @@ import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.MdBlock
 import com.github.adibfara.verse.core.markdown.MdInline
 import com.github.adibfara.verse.core.markdown.StyleKind
+import com.github.adibfara.verse.core.markdown.buildMaskedText
+import com.github.adibfara.verse.core.markdown.maskEditsFor
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -115,5 +118,84 @@ class MarkdownParserTest {
         val document = parser.parse("")
         assertTrue(document.blocks.isEmpty())
         assertTrue(document.markers.isEmpty())
+    }
+
+    @Test
+    fun includeBlocksFalseSkipsAstWhilePreservingEditorMetadata() {
+        val text = "# Heading\n\n- [ ] task with **bold** and [[Wiki]]\n\n```kotlin\nval x = 1\n```\n"
+        val full = parser.parse(text, includeBlocks = true)
+        val fast = parser.parse(text, includeBlocks = false)
+
+        assertTrue(full.blocks.isNotEmpty())
+        assertTrue(fast.blocks.isEmpty())
+        assertEquals(full.styles, fast.styles)
+        assertEquals(full.markers, fast.markers)
+        assertEquals(full.decorations, fast.decorations)
+        assertEquals(full.tasks, fast.tasks)
+        assertEquals(full.links, fast.links)
+        assertEquals(full.codeBlocks, fast.codeBlocks)
+        assertEquals(full.stats, fast.stats)
+    }
+
+    @Test
+    fun fencedCodeEmitsSyntaxHighlightingSpansStrictlyInsideCodeBody() {
+        val slash = "/"
+        val code = "```kotlin\nval count = 42 $slash$slash total\nval msg = \"hello\"\n/* note */\n```\n"
+        val document = parser.parse(code)
+        val block = document.codeBlocks.single()
+        val syntaxKinds = setOf(
+            StyleKind.CodeKeyword,
+            StyleKind.CodeNumber,
+            StyleKind.CodeString,
+            StyleKind.CodeComment,
+        )
+        val syntaxSpans = document.styles.filter { it.kind in syntaxKinds }
+        assertTrue(syntaxSpans.isNotEmpty())
+        syntaxSpans.forEach { span ->
+            assertTrue(span.range.start >= block.contentRange.start)
+            assertTrue(span.range.end <= block.contentRange.end)
+        }
+        syntaxSpans.zipWithNext().forEach { (a, b) ->
+            assertTrue(a.range.end <= b.range.start, "overlapping syntax spans $a and $b")
+        }
+        val textsByKind = syntaxSpans.groupBy({ it.kind }) { code.substring(it.range.start, it.range.end) }
+        assertEquals(listOf("val", "val"), textsByKind[StyleKind.CodeKeyword])
+        assertEquals(listOf("42"), textsByKind[StyleKind.CodeNumber])
+        assertEquals(listOf("\"hello\""), textsByKind[StyleKind.CodeString])
+        assertEquals(listOf("$slash$slash total", "/* note */"), textsByKind[StyleKind.CodeComment])
+    }
+
+    @Test
+    fun fencedCodeSupportsHashCommentsAndSqlKeywords() {
+        val py = "```python\ndef greet():\n    # say hi\n    return 'ok'\n```\n"
+        val pyDoc = parser.parse(py)
+        val pyComments = pyDoc.styles.filter { it.kind == StyleKind.CodeComment }
+            .map { py.substring(it.range.start, it.range.end) }
+        assertEquals(listOf("# say hi"), pyComments)
+
+        val sql = "```sql\nSELECT id FROM notes WHERE id = 1\n```\n"
+        val sqlDoc = parser.parse(sql)
+        val sqlKeywords = sqlDoc.styles.filter { it.kind == StyleKind.CodeKeyword }
+            .map { sql.substring(it.range.start, it.range.end) }
+        assertEquals(listOf("SELECT", "FROM", "WHERE"), sqlKeywords)
+    }
+
+    @Test
+    fun imagesAreStyledAsImageAltRatherThanLink() {
+        val document = parser.parse("![diagram](pic.png)")
+        assertTrue(document.styles.any { it.kind == StyleKind.ImageAlt })
+        assertFalse(document.styles.any { it.kind == StyleKind.Link })
+        assertTrue(document.links.isEmpty())
+    }
+
+    @Test
+    fun setextHeadingUnderlineMarkersAreHiddenInPreview() {
+        val text = "Main Title\n==========\n\nSub Title\n---------\n"
+        val document = parser.parse(text)
+        val masked = buildMaskedText(text, maskEditsFor(document), null).transformedText
+        assertFalse(masked.contains("===="))
+        assertFalse(masked.contains("----"))
+        assertTrue(masked.contains("Main Title"))
+        assertTrue(masked.contains("Sub Title"))
     }
 }

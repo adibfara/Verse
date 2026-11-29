@@ -5,25 +5,32 @@ import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import java.io.IOException
 import java.nio.charset.StandardCharsets
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.ClosedWatchServiceException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardWatchEventKinds
-import java.nio.file.WatchEvent
+import java.nio.file.WatchKey
+import java.nio.file.WatchService
 import java.nio.file.attribute.BasicFileAttributes
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.name
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal const val VerseMetadataDirectory = ".verse"
@@ -33,6 +40,23 @@ open class JvmSpaceFileSystem(
 ) : SpaceFileSystem {
 
     override val rootLocation: String = root.absolutePathString()
+
+    private val writeMutexes = ConcurrentHashMap<Path, Mutex>()
+    private val tempFileCounter = AtomicLong(0L)
+
+    private val watchLock = Any()
+    private var watchService: WatchService? = null
+    private var watchThread: Thread? = null
+    private val registrationsByPath = ConcurrentHashMap<Path, WatchRegistration>()
+    private val registrationsByKey = ConcurrentHashMap<WatchKey, WatchRegistration>()
+
+    private class WatchRegistration(
+        val directory: Path,
+        val relativePath: FilePath,
+        val key: WatchKey,
+    ) {
+        val subscribers = CopyOnWriteArraySet<SendChannel<FileChange>>()
+    }
 
     protected fun resolve(path: FilePath): Path {
         val resolved = if (path.isRoot) root else root.resolve(path.value).normalize()
@@ -69,11 +93,40 @@ open class JvmSpaceFileSystem(
     override suspend fun listChildren(path: FilePath): List<FileNode> = withContext(Dispatchers.IO) {
         val directory = resolve(path)
         if (!Files.isDirectory(directory)) return@withContext emptyList()
-        Files.newDirectoryStream(directory).use { stream ->
-            stream.mapNotNull { child ->
-                if (isHidden(child.name)) null else readNode(child)
-            }
-        }
+        val children = ArrayList<FileNode>()
+        Files.walkFileTree(
+            directory,
+            emptySet(),
+            1,
+            object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(
+                    dir: Path,
+                    attributes: BasicFileAttributes,
+                ): FileVisitResult {
+                    if (dir != directory) {
+                        if (!isHidden(dir.name)) {
+                            children.add(toNode(dir, attributes))
+                        }
+                        return FileVisitResult.SKIP_SUBTREE
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(
+                    file: Path,
+                    attributes: BasicFileAttributes,
+                ): FileVisitResult {
+                    if (file != directory && !isHidden(file.name)) {
+                        children.add(toNode(file, attributes))
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFileFailed(file: Path, failure: IOException): FileVisitResult =
+                    FileVisitResult.CONTINUE
+            },
+        )
+        children
     }
 
     override suspend fun readText(path: FilePath): String = withContext(Dispatchers.IO) {
@@ -86,25 +139,40 @@ open class JvmSpaceFileSystem(
         Files.readAllBytes(resolve(path))
     }
 
-    override suspend fun writeText(path: FilePath, content: String) = withContext(Dispatchers.IO) {
+    override suspend fun writeText(path: FilePath, content: String) {
+        writeBytes(path, content.toByteArray(StandardCharsets.UTF_8))
+    }
+
+    override suspend fun writeBytes(path: FilePath, content: ByteArray) {
         val file = resolve(path)
-        Files.createDirectories(file.parent)
-        val temporary = file.parent.resolve("${file.name}.verse-tmp")
-        Files.write(temporary, content.toByteArray(StandardCharsets.UTF_8))
-        runCatching {
-            Files.move(
-                temporary,
-                file,
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        }.recoverCatching {
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING)
-        }.onFailure {
-            Files.deleteIfExists(temporary)
-            throw FileSystemException("Could not write ${path.value}", it)
+        val mutex = writeMutexes.computeIfAbsent(file) { Mutex() }
+        mutex.withLock {
+            withContext(Dispatchers.IO) {
+                val parent = file.parent
+                if (parent != null) {
+                    Files.createDirectories(parent)
+                }
+                val tempName = ".${file.name}.${tempFileCounter.incrementAndGet()}.verse-tmp"
+                val temporary = if (parent != null) parent.resolve(tempName) else file.resolveSibling(tempName)
+                try {
+                    Files.write(temporary, content)
+                    try {
+                        Files.move(
+                            temporary,
+                            file,
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE,
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING)
+                    }
+                } catch (failure: Throwable) {
+                    runCatching { Files.deleteIfExists(temporary) }
+                    if (failure is FileSystemException) throw failure
+                    throw FileSystemException("Could not write ${path.value}", failure)
+                }
+            }
         }
-        Unit
     }
 
     private fun takenNames(directory: Path): Set<String> =
@@ -134,10 +202,31 @@ open class JvmSpaceFileSystem(
 
     override suspend fun rename(path: FilePath, newName: String): FilePath =
         withContext(Dispatchers.IO) {
+            if (path.isRoot) throw FileSystemException("Cannot rename root")
             val source = resolve(path)
-            val target = source.parent.resolve(newName)
-            if (Files.exists(target)) throw FileSystemException("Already exists: $newName")
-            Files.move(source, target)
+            val parent = source.parent ?: throw FileSystemException("Cannot rename root")
+            val target = parent.resolve(newName).normalize()
+            if (!target.startsWith(root) || target.parent != parent) {
+                throw FileSystemException("Path escapes the space: $newName")
+            }
+            if (source.name == target.name) return@withContext relativize(target)
+            val targetExists = Files.exists(target)
+            val isSameFile = targetExists && runCatching { Files.isSameFile(source, target) }.getOrDefault(false)
+            if (targetExists && !isSameFile) {
+                throw FileSystemException("Already exists: $newName")
+            }
+            if (isSameFile) {
+                val temporary = parent.resolve(".${source.name}.${tempFileCounter.incrementAndGet()}.verse-rename-tmp")
+                Files.move(source, temporary)
+                try {
+                    Files.move(temporary, target)
+                } catch (failure: Throwable) {
+                    runCatching { Files.move(temporary, source) }
+                    throw FileSystemException("Could not rename ${path.value}", failure)
+                }
+            } else {
+                Files.move(source, target)
+            }
             relativize(target)
         }
 
@@ -159,9 +248,13 @@ open class JvmSpaceFileSystem(
         withContext(Dispatchers.IO) {
             val source = resolve(path)
             val destination = resolve(newParent)
+            if (Files.isDirectory(source) && destination.startsWith(source)) {
+                throw IllegalArgumentException("Cannot copy a directory into itself: ${path.value}")
+            }
             Files.createDirectories(destination)
             val finalName = uniqueName(takenNames(destination), source.name)
             val target = destination.resolve(finalName)
+            val context = currentCoroutineContext()
             if (Files.isDirectory(source)) {
                 Files.walkFileTree(
                     source,
@@ -170,6 +263,7 @@ open class JvmSpaceFileSystem(
                             directory: Path,
                             attributes: BasicFileAttributes,
                         ): FileVisitResult {
+                            context.ensureActive()
                             Files.createDirectories(target.resolve(source.relativize(directory).toString()))
                             return FileVisitResult.CONTINUE
                         }
@@ -178,6 +272,7 @@ open class JvmSpaceFileSystem(
                             file: Path,
                             attributes: BasicFileAttributes,
                         ): FileVisitResult {
+                            context.ensureActive()
                             Files.copy(file, target.resolve(source.relativize(file).toString()))
                             return FileVisitResult.CONTINUE
                         }
@@ -192,6 +287,7 @@ open class JvmSpaceFileSystem(
     override suspend fun delete(path: FilePath) = withContext(Dispatchers.IO) {
         val target = resolve(path)
         if (!Files.exists(target)) return@withContext
+        val context = currentCoroutineContext()
         if (Files.isDirectory(target)) {
             Files.walkFileTree(
                 target,
@@ -200,6 +296,7 @@ open class JvmSpaceFileSystem(
                         file: Path,
                         attributes: BasicFileAttributes,
                     ): FileVisitResult {
+                        context.ensureActive()
                         Files.delete(file)
                         return FileVisitResult.CONTINUE
                     }
@@ -208,6 +305,7 @@ open class JvmSpaceFileSystem(
                         directory: Path,
                         failure: IOException?,
                     ): FileVisitResult {
+                        context.ensureActive()
                         Files.delete(directory)
                         return FileVisitResult.CONTINUE
                     }
@@ -229,6 +327,7 @@ open class JvmSpaceFileSystem(
     private suspend fun walk(limit: Int, directories: Boolean): List<FileNode> =
         withContext(Dispatchers.IO) {
             val collected = ArrayList<FileNode>()
+            val context = currentCoroutineContext()
             Files.walkFileTree(
                 root,
                 object : SimpleFileVisitor<Path>() {
@@ -236,6 +335,7 @@ open class JvmSpaceFileSystem(
                         directory: Path,
                         attributes: BasicFileAttributes,
                     ): FileVisitResult {
+                        context.ensureActive()
                         if (directory != root && isHidden(directory.name)) {
                             return FileVisitResult.SKIP_SUBTREE
                         }
@@ -253,6 +353,7 @@ open class JvmSpaceFileSystem(
                         file: Path,
                         attributes: BasicFileAttributes,
                     ): FileVisitResult {
+                        context.ensureActive()
                         if (!directories && !isHidden(file.name)) {
                             collected.add(toNode(file, attributes))
                         }
@@ -284,36 +385,113 @@ open class JvmSpaceFileSystem(
             close()
             return@callbackFlow
         }
-        val service = directory.fileSystem.newWatchService()
-        directory.register(
-            service,
-            StandardWatchEventKinds.ENTRY_CREATE,
-            StandardWatchEventKinds.ENTRY_DELETE,
-            StandardWatchEventKinds.ENTRY_MODIFY,
-        )
-        val job = CoroutineScope(Dispatchers.IO).launch {
-            while (isActive) {
-                val key = service.poll(300, TimeUnit.MILLISECONDS) ?: continue
-                key.pollEvents().forEach { event ->
-                    @Suppress("UNCHECKED_CAST")
-                    val typed = event as WatchEvent<Path>
-                    val changed = directory.resolve(typed.context())
-                    if (!isHidden(changed.name)) {
-                        val relative = relativize(changed)
-                        val change = when (typed.kind()) {
-                            StandardWatchEventKinds.ENTRY_CREATE -> FileChange.Created(relative)
-                            StandardWatchEventKinds.ENTRY_DELETE -> FileChange.Deleted(relative)
-                            else -> FileChange.Modified(relative)
-                        }
-                        trySend(change)
-                    }
-                }
-                if (!key.reset()) break
-            }
+        val registration = subscribeDirectory(directory, path, channel)
+        if (registration == null) {
+            close()
+            return@callbackFlow
         }
         awaitClose {
-            job.cancel()
-            runCatching { service.close() }
+            unsubscribeDirectory(registration, channel)
         }
     }.flowOn(Dispatchers.IO)
+
+    private fun ensureWatchService(directory: Path): WatchService {
+        watchService?.let { return it }
+        val service = directory.fileSystem.newWatchService()
+        watchService = service
+        watchThread = Thread(
+            { runWatchLoop(service) },
+            "verse-file-watcher",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+        return service
+    }
+
+    private fun subscribeDirectory(
+        directory: Path,
+        relativePath: FilePath,
+        subscriber: SendChannel<FileChange>,
+    ): WatchRegistration? = synchronized(watchLock) {
+        val service = runCatching { ensureWatchService(directory) }.getOrNull() ?: return null
+        val existing = registrationsByPath[directory]
+        if (existing != null) {
+            if (existing.key.isValid) {
+                existing.subscribers.add(subscriber)
+                return existing
+            }
+            registrationsByPath.remove(directory, existing)
+            registrationsByKey.remove(existing.key, existing)
+        }
+        val key = runCatching {
+            directory.register(
+                service,
+                StandardWatchEventKinds.ENTRY_CREATE,
+                StandardWatchEventKinds.ENTRY_DELETE,
+                StandardWatchEventKinds.ENTRY_MODIFY,
+            )
+        }.getOrNull() ?: return null
+        val registration = WatchRegistration(directory, relativePath, key)
+        registration.subscribers.add(subscriber)
+        registrationsByPath[directory] = registration
+        registrationsByKey[key] = registration
+        registration
+    }
+
+    private fun unsubscribeDirectory(
+        registration: WatchRegistration,
+        subscriber: SendChannel<FileChange>,
+    ) = synchronized(watchLock) {
+        registration.subscribers.remove(subscriber)
+        if (registration.subscribers.isEmpty()) {
+            registrationsByPath.remove(registration.directory, registration)
+            registrationsByKey.remove(registration.key, registration)
+            runCatching { registration.key.cancel() }
+        }
+    }
+
+    private fun runWatchLoop(service: WatchService) {
+        while (!Thread.currentThread().isInterrupted) {
+            val key = try {
+                service.take()
+            } catch (_: ClosedWatchServiceException) {
+                break
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
+            val registration = registrationsByKey[key]
+            if (registration == null) {
+                key.pollEvents()
+                key.reset()
+                continue
+            }
+            for (event in key.pollEvents()) {
+                val kind = event.kind()
+                if (kind == StandardWatchEventKinds.OVERFLOW) {
+                    val change = FileChange.Modified(registration.relativePath)
+                    registration.subscribers.forEach { it.trySend(change) }
+                    continue
+                }
+                val context = event.context() as? Path ?: continue
+                val changed = registration.directory.resolve(context)
+                if (!isHidden(changed.name)) {
+                    val relative = relativize(changed)
+                    val change = when (kind) {
+                        StandardWatchEventKinds.ENTRY_CREATE -> FileChange.Created(relative)
+                        StandardWatchEventKinds.ENTRY_DELETE -> FileChange.Deleted(relative)
+                        else -> FileChange.Modified(relative)
+                    }
+                    registration.subscribers.forEach { it.trySend(change) }
+                }
+            }
+            if (!key.reset()) {
+                synchronized(watchLock) {
+                    registrationsByKey.remove(key, registration)
+                    registrationsByPath.remove(registration.directory, registration)
+                }
+            }
+        }
+    }
 }

@@ -1,13 +1,23 @@
 package com.github.adibfara.verse.feature.editor.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -20,25 +30,44 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseFloatingBar
+import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseMorphMenu
 import com.github.adibfara.verse.core.designsystem.component.VerseText
-import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.markdown.isRtlLine
 import com.github.adibfara.verse.core.model.EditorMode
+import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentPlatformKind
+import com.github.adibfara.verse.feature.icons.ui.NodeIcon
+
+data class AttachActions(
+    val onNewNote: () -> Unit,
+    val onPickImage: () -> Unit,
+    val onLinkNote: () -> Unit,
+    val onTakePhoto: (() -> Unit)? = null,
+)
 
 @Composable
 fun EditorHeader(
@@ -67,6 +96,8 @@ fun EditorHeader(
     onOpenSettings: (() -> Unit)? = null,
     fontSize: Float? = null,
     onAdjustFontSize: ((Float) -> Unit)? = null,
+    attachActions: AttachActions? = null,
+    showShare: Boolean = true,
 ) {
     Row(
         modifier = modifier
@@ -109,13 +140,18 @@ fun EditorHeader(
                 onOverflowAction = onOverflowAction,
                 fontSize = fontSize,
                 onAdjustFontSize = onAdjustFontSize,
+                showShare = showShare,
             )
         } else {
+            attachActions?.let { actions ->
+                EditorAttachButton(actions = actions)
+            }
             onVoiceInput?.let {
                 VerseIconButton(
                     icon = VerseIcons.Mic,
                     contentDescription = "Dictate text",
                     onClick = it,
+                    tooltip = "Dictate text",
                 )
             }
             VerseIconButton(
@@ -124,6 +160,7 @@ fun EditorHeader(
                 onClick = onToggleLock,
                 selected = isLocked,
                 selectedIcon = VerseIcons.Lock,
+                tooltip = if (isLocked) "Unlock document" else "Lock document",
             )
             VerseIconButton(
                 icon = VerseIcons.Heart,
@@ -131,30 +168,18 @@ fun EditorHeader(
                 onClick = onToggleFavorite,
                 selected = isFavorite,
                 selectedIcon = VerseIcons.HeartFilled,
+                tooltip = if (isFavorite) "Remove from favorites" else "Add to favorites",
             )
-            VerseIconButton(
-                icon = VerseIcons.Eye,
-                contentDescription = "Rendered editing mode",
-                onClick = { onModeChange(EditorMode.Preview) },
-                selected = mode == EditorMode.Preview,
-            )
-            VerseIconButton(
-                icon = VerseIcons.Pencil,
-                contentDescription = "Live editing mode",
-                onClick = { onModeChange(EditorMode.Live) },
-                selected = mode == EditorMode.Live,
-            )
-            VerseIconButton(
-                icon = VerseIcons.Code,
-                contentDescription = "Raw markdown mode",
-                onClick = { onModeChange(EditorMode.Raw) },
-                selected = mode == EditorMode.Raw,
+            EditorModePill(
+                mode = mode,
+                onModeChange = onModeChange,
             )
             if (showRevealAction) {
                 VerseIconButton(
                     icon = VerseIcons.ExternalLink,
                     contentDescription = "Show in system explorer",
                     onClick = onRevealInFileManager,
+                    tooltip = "Show in system explorer",
                 )
             }
             onToggleTheme?.let {
@@ -162,15 +187,139 @@ fun EditorHeader(
                     icon = if (isDarkTheme) VerseIcons.Sun else VerseIcons.Moon,
                     contentDescription = "Toggle theme",
                     onClick = it,
+                    tooltip = "Toggle theme",
                 )
             }
             EditorOverflowButton(
                 onAction = onOverflowAction,
                 fontSize = fontSize,
                 onAdjustFontSize = onAdjustFontSize,
+                showShare = showShare,
             )
         }
     }
+}
+
+@Composable
+internal fun EditorAttachButton(actions: AttachActions) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        VerseIconButton(
+            icon = VerseIcons.Paperclip,
+            contentDescription = "Attach to note",
+            tooltip = "Attach note, image, or link",
+            selected = open,
+            onClick = { open = true },
+        )
+        if (open) {
+            VerseMorphMenu(
+                entries = listOf(
+                    MenuEntry.Action(
+                        label = "New linked note",
+                        icon = VerseIcons.FilePlus,
+                        onClick = actions.onNewNote,
+                    ),
+                    MenuEntry.Action(
+                        label = "Insert image...",
+                        icon = VerseIcons.Image,
+                        onClick = actions.onPickImage,
+                    ),
+                    MenuEntry.Action(
+                        label = "Link note or URL...",
+                        icon = VerseIcons.Link,
+                        onClick = actions.onLinkNote,
+                    ),
+                ),
+                triggerIcon = VerseIcons.Paperclip,
+                onDismiss = { open = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorModePill(
+    mode: EditorMode,
+    onModeChange: (EditorMode) -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val shapes = VerseTheme.shapes
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    Row(
+        modifier = Modifier
+            .background(colors.surfaceHover, shapes.medium)
+            .border(sizes.borderWidth, colors.border, shapes.medium)
+            .padding(spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+    ) {
+        ModePillButton(
+            icon = VerseIcons.Eye,
+            contentDescription = "Rendered editing mode",
+            tooltip = "Preview mode",
+            shortcut = "Ctrl+E",
+            selected = mode == EditorMode.Preview,
+            onClick = { onModeChange(EditorMode.Preview) },
+        )
+        ModePillButton(
+            icon = VerseIcons.Pencil,
+            contentDescription = "Live editing mode",
+            tooltip = "Live mode",
+            shortcut = "Ctrl+E",
+            selected = mode == EditorMode.Live,
+            onClick = { onModeChange(EditorMode.Live) },
+        )
+        ModePillButton(
+            icon = VerseIcons.Code,
+            contentDescription = "Raw markdown mode",
+            tooltip = "Raw mode",
+            shortcut = "Ctrl+Shift+E",
+            selected = mode == EditorMode.Raw,
+            onClick = { onModeChange(EditorMode.Raw) },
+        )
+    }
+}
+
+@Composable
+private fun ModePillButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tooltip: String,
+    shortcut: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val shapes = VerseTheme.shapes
+    val motion = VerseTheme.motion
+    val pillBackground by animateColorAsState(
+        targetValue = if (selected) colors.surfaceRaised else colors.surfaceRaised.copy(alpha = 0f),
+        animationSpec = tween(motion.fastMillis),
+    )
+    val pillBorder by animateColorAsState(
+        targetValue = if (selected) colors.border else colors.border.copy(alpha = 0f),
+        animationSpec = tween(motion.fastMillis),
+    )
+    val elevation = if (selected) VerseTheme.elevation.subtle else VerseTheme.elevation.none
+    VerseIconButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        selected = selected,
+        iconSize = VerseTheme.sizes.iconSmall,
+        tooltip = tooltip,
+        shortcut = shortcut,
+        modifier = Modifier
+            .shadow(
+                elevation = elevation,
+                shape = shapes.small,
+                ambientColor = colors.shadow,
+                spotColor = colors.shadow,
+            )
+            .background(pillBackground, shapes.small)
+            .border(VerseTheme.sizes.borderWidth, pillBorder, shapes.small),
+    )
 }
 
 @Composable
@@ -190,6 +339,7 @@ private fun CompactHeaderActions(
     onOverflowAction: (EditorOverflowAction) -> Unit,
     fontSize: Float?,
     onAdjustFontSize: ((Float) -> Unit)?,
+    showShare: Boolean = true,
 ) {
     val isRaw = mode == EditorMode.Raw
     val extraEntries = buildList {
@@ -248,6 +398,7 @@ private fun CompactHeaderActions(
             leadingEntries = extraEntries,
             fontSize = fontSize,
             onAdjustFontSize = onAdjustFontSize,
+            showShare = showShare,
         )
     }
 }
@@ -291,23 +442,119 @@ fun EditorTitleBar(
     onStartNoteBody: (() -> Unit)? = null,
     focusRequestId: Int? = null,
     highlightOf: () -> Float = { 0f },
+    readOnly: Boolean = false,
+    icon: String? = null,
+    onPickIcon: (() -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val shapes = VerseTheme.shapes
     val titleFocusRequester = remember { FocusRequester() }
+    val titleHoverSource = remember { MutableInteractionSource() }
+    val isTitleHovered by titleHoverSource.collectIsHoveredAsState()
+    val isDesktop = currentPlatformKind() != PlatformKind.Mobile
+    val dirtyAlpha by animateFloatAsState(
+        targetValue = if (isDirty) 1f else 0f,
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = VerseTheme.spacing.sm),
+            .hoverable(titleHoverSource)
+            .padding(top = spacing.none, bottom = spacing.xs),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .widthIn(max = VerseTheme.sizes.editorMaxWidth)
+                .widthIn(max = sizes.editorMaxWidth)
                 .fillMaxWidth()
                 .padding(horizontal = horizontalPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
         ) {
+            if (icon != null) {
+                val iconInteraction = remember { MutableInteractionSource() }
+                val iconHovered by iconInteraction.collectIsHoveredAsState()
+                val iconBg by animateColorAsState(
+                    targetValue = if (iconHovered && !readOnly && onPickIcon != null) {
+                        colors.surfaceHover
+                    } else {
+                        colors.surfaceHover.copy(alpha = 0f)
+                    },
+                    animationSpec = tween(VerseTheme.motion.fastMillis),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = -(sizes.iconLarge + spacing.md))
+                        .background(iconBg, shapes.medium)
+                        .hoverable(iconInteraction)
+                        .then(
+                            if (!readOnly && onPickIcon != null) {
+                                Modifier
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable(
+                                        interactionSource = iconInteraction,
+                                        indication = null,
+                                        onClick = onPickIcon,
+                                    )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(spacing.xxs),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    NodeIcon(
+                        customIcon = icon,
+                        isDirectory = false,
+                        size = sizes.iconLarge + spacing.xs,
+                        tint = colors.textPrimary,
+                    )
+                }
+            } else if (!readOnly && onPickIcon != null && isDesktop) {
+                val pillInteraction = remember { MutableInteractionSource() }
+                val pillHovered by pillInteraction.collectIsHoveredAsState()
+                val pillAlpha by animateFloatAsState(
+                    targetValue = if (isTitleHovered || pillHovered) 1f else 0f,
+                    animationSpec = tween(VerseTheme.motion.fastMillis),
+                )
+                val pillBg by animateColorAsState(
+                    targetValue = if (pillHovered) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
+                    animationSpec = tween(VerseTheme.motion.fastMillis),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = -(sizes.iconButton + spacing.xs))
+                        .size(sizes.iconButton)
+                        .graphicsLayer { alpha = pillAlpha }
+                        .background(pillBg, shapes.small)
+                        .hoverable(pillInteraction)
+                        .then(
+                            if (isTitleHovered || pillHovered) {
+                                Modifier
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable(
+                                        interactionSource = pillInteraction,
+                                        indication = null,
+                                        onClick = onPickIcon,
+                                    )
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VerseIcon(
+                        icon = VerseIcons.Smile,
+                        contentDescription = "Add icon",
+                        tint = colors.textMuted,
+                        size = sizes.icon,
+                    )
+                }
+            }
+
             EditableTitle(
                 title = title,
                 onRename = onRename,
@@ -315,16 +562,18 @@ fun EditorTitleBar(
                 focusRequester = titleFocusRequester,
                 focusRequestId = focusRequestId,
                 highlightOf = highlightOf,
+                readOnly = readOnly,
                 style = VerseTheme.typography.noteTitle,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
-            if (isDirty) {
-                VerseText(
-                    text = "•",
-                    style = VerseTheme.typography.noteTitle,
-                    color = colors.accent,
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = spacing.xs, y = spacing.xs)
+                    .size(sizes.dirtyDotSize)
+                    .graphicsLayer { alpha = dirtyAlpha }
+                    .background(colors.accent, shapes.round),
+            )
         }
     }
 }
@@ -339,6 +588,7 @@ private fun EditableTitle(
     onStartNoteBody: (() -> Unit)? = null,
     focusRequestId: Int? = null,
     highlightOf: () -> Float = { 0f },
+    readOnly: Boolean = false,
 ) {
     val colors = VerseTheme.colors
     val focusManager = LocalFocusManager.current
@@ -350,7 +600,7 @@ private fun EditableTitle(
     }
 
     LaunchedEffect(focusRequestId) {
-        if (focusRequestId == null) return@LaunchedEffect
+        if (focusRequestId == null || readOnly) return@LaunchedEffect
         value = value.copy(selection = TextRange(value.text.length))
         focusRequester.requestFocus()
     }
@@ -358,23 +608,28 @@ private fun EditableTitle(
     BasicTextField(
         value = value,
         onValueChange = { updated ->
+            if (readOnly) return@BasicTextField
             if (updated.text.contains('\n')) {
                 startBody()
             } else {
                 value = updated
             }
         },
+        readOnly = readOnly,
         singleLine = false,
-        textStyle = style.copy(color = lerp(colors.textPrimary, colors.accent, highlightOf())),
+        textStyle = style.copy(
+            color = lerp(colors.textPrimary, colors.accent, highlightOf()),
+            textDirection = if (isRtlLine(value.text)) TextDirection.Rtl else TextDirection.Ltr,
+        ),
         cursorBrush = SolidColor(colors.caret),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { startBody() }, onDone = { startBody() }),
         modifier = modifier
             .widthIn(min = VerseTheme.sizes.badgeMinWidth)
-            .padding(vertical = VerseTheme.spacing.sm)
+            .padding(vertical = VerseTheme.spacing.xxs)
             .focusRequester(focusRequester)
             .onFocusChanged { state ->
-                if (focused && !state.isFocused) {
+                if (!readOnly && focused && !state.isFocused) {
                     val trimmed = value.text.trim()
                     if (trimmed.isNotEmpty() && trimmed != title) {
                         onRename(trimmed)

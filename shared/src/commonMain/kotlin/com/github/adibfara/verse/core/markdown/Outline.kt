@@ -3,21 +3,22 @@ package com.github.adibfara.verse.core.markdown
 data class OutlineEntry(val level: Int, val title: String, val offset: Int)
 
 fun outlineOf(document: MdDocument): List<OutlineEntry> {
-    val text = document.text
-    return document.styles
+    val headings = document.styles
         .filter { it.kind.isHeading }
         .sortedBy { it.range.start }
-        .mapNotNull { styled ->
-            val visible = headingVisibleOffsets(document, styled.range)
-            val title = visible.map(text::get).joinToString("").trim()
-            if (title.isEmpty()) {
-                null
-            } else {
+    val entries = ArrayList<OutlineEntry>(headings.size)
+    headings.forEach { styled ->
+        val visible = visibleHeadingOf(document, styled.range)
+        val title = visible.text.trim()
+        if (title.isNotEmpty()) {
+            entries.add(
                 OutlineEntry(
                     level = styled.kind.headingLevel,
                     title = title,
-                    offset = visible.firstOrNull { !text[it].isWhitespace() } ?: styled.range.start,
-                )
-            }
+                    offset = visible.firstVisibleOffset,
+                ),
+            )
         }
+    }
+    return entries
 }

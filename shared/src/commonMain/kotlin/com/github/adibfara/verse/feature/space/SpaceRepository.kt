@@ -10,6 +10,7 @@ import com.github.adibfara.verse.core.persistence.SettingsStore
 import com.github.adibfara.verse.core.platform.LocationResolver
 import com.github.adibfara.verse.feature.favorites.FavoritesRepository
 import com.github.adibfara.verse.feature.favorites.ReferenceTrackingFileSystem
+import com.github.adibfara.verse.feature.icons.IconsRepository
 import com.github.adibfara.verse.feature.locks.LockedRepository
 import com.github.adibfara.verse.feature.references.ReferencesStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ data class OpenedSpace(
     val fileSystem: SpaceFileSystem,
     val favorites: FavoritesRepository,
     val locked: LockedRepository,
+    val icons: IconsRepository,
     val initialFile: FilePath? = null,
 )
 
@@ -41,43 +43,47 @@ class SpaceRepository(
         isEphemeral = ephemeral,
     )
 
-    fun open(space: Space): OpenedSpace {
+    fun createSpace(space: Space, initialFile: FilePath? = null): OpenedSpace {
         val raw = fileSystemFactory.create(space)
         val references = ReferencesStore(raw)
         val favorites = FavoritesRepository(raw, references)
         val locked = LockedRepository(raw, references)
-        val fileSystem = ReferenceTrackingFileSystem(raw, favorites, locked, references)
-        val opened = OpenedSpace(
+        val icons = IconsRepository(raw, references)
+        val fileSystem = ReferenceTrackingFileSystem(raw, favorites, locked, references, icons)
+        return OpenedSpace(
             space = space,
             fileSystem = fileSystem,
             favorites = favorites,
             locked = locked,
+            icons = icons,
+            initialFile = initialFile,
         )
+    }
+
+    fun createFolderSpace(location: String): OpenedSpace = createSpace(spaceAt(location))
+
+    fun createSingleFileSpace(filePath: String): OpenedSpace? {
+        val parent = locationResolver.parentOf(filePath) ?: return null
+        val space = spaceAt(parent, ephemeral = true)
+        val relative = locationResolver.relativize(parent, filePath) ?: return null
+        return createSpace(space, initialFile = FilePath(relative))
+    }
+
+    fun activate(opened: OpenedSpace, remember: Boolean = true): OpenedSpace {
         openedSpace.value = opened
-        settingsStore.rememberSpace(space, currentTimeMillis())
+        if (remember && !opened.space.isEphemeral) {
+            settingsStore.rememberSpace(opened.space, currentTimeMillis())
+        }
         return opened
     }
 
-    fun openFolder(location: String): OpenedSpace = open(spaceAt(location))
+    fun open(space: Space): OpenedSpace = activate(createSpace(space), remember = true)
+
+    fun openFolder(location: String): OpenedSpace = activate(createFolderSpace(location), remember = true)
 
     fun openSingleFile(filePath: String): OpenedSpace? {
-        val parent = locationResolver.parentOf(filePath) ?: return null
-        val space = spaceAt(parent, ephemeral = true)
-        val raw = fileSystemFactory.create(space)
-        val references = ReferencesStore(raw)
-        val favorites = FavoritesRepository(raw, references)
-        val locked = LockedRepository(raw, references)
-        val fileSystem = ReferenceTrackingFileSystem(raw, favorites, locked, references)
-        val relative = locationResolver.relativize(parent, filePath) ?: return null
-        val opened = OpenedSpace(
-            space = space,
-            fileSystem = fileSystem,
-            favorites = favorites,
-            locked = locked,
-            initialFile = FilePath(relative),
-        )
-        openedSpace.value = opened
-        return opened
+        val opened = createSingleFileSpace(filePath) ?: return null
+        return activate(opened, remember = false)
     }
 
     fun close() {

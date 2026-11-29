@@ -26,14 +26,15 @@ enum class CommandCategory {
 enum class ShortcutKey {
     A, B, C, D, E, F, G, H, I, J, K, L, M,
     N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
-    Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
-    Comma, Period, Slash, Backslash, Equals, Minus, Plus,
+    Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
+    Comma, Period, Slash, Backslash, Backtick, Equals, Minus, Plus,
     Tab, Escape, Enter, Delete, Backspace, Space,
-    F2, F3,
+    F2, F3, F11,
     ArrowUp, ArrowDown, ArrowLeft, ArrowRight;
 
     val label: String
         get() = when (this) {
+            Digit0 -> "0"
             Digit1 -> "1"
             Digit2 -> "2"
             Digit3 -> "3"
@@ -47,6 +48,7 @@ enum class ShortcutKey {
             Period -> "."
             Slash -> "/"
             Backslash -> "\\"
+            Backtick -> "`"
             Equals -> "="
             Minus -> "-"
             Plus -> "+"
@@ -107,6 +109,136 @@ object Commands {
         binding = KeyBinding(ShortcutKey.S, control = true),
     )
 
+    val OpenDailyNote = Command(
+        id = CommandId("file.dailyNote"),
+        title = "Open today's daily note",
+        category = CommandCategory.File,
+        binding = KeyBinding(ShortcutKey.D, control = true, alt = true),
+    )
+
+    val ExportMarkdown = Command(
+        id = CommandId("file.exportMarkdown"),
+        title = "Export as Markdown (.md)",
+        category = CommandCategory.File,
+    )
+
+    val ExportPdf = Command(
+        id = CommandId("file.exportPdf"),
+        title = "Export as PDF (.pdf)",
+        category = CommandCategory.File,
+    )
+
+    val Find = Command(
+        id = CommandId("edit.find"),
+        title = "Find in file",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.F, control = true),
+    )
+
+    val Replace = Command(
+        id = CommandId("edit.replace"),
+        title = "Find and replace",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.H, control = true),
+    )
+
+    val ToggleBold = Command(
+        id = CommandId("edit.bold"),
+        title = "Bold",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.B, control = true),
+    )
+
+    val ToggleItalic = Command(
+        id = CommandId("edit.italic"),
+        title = "Italic",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.I, control = true),
+    )
+
+    val ToggleStrikethrough = Command(
+        id = CommandId("edit.strikethrough"),
+        title = "Strikethrough",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.X, control = true, shift = true),
+    )
+
+    val ToggleInlineCode = Command(
+        id = CommandId("edit.inlineCode"),
+        title = "Inline code",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.Backtick, control = true),
+    )
+
+    val ToggleHighlight = Command(
+        id = CommandId("edit.highlight"),
+        title = "Highlight",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.H, control = true, shift = true),
+    )
+
+    val InsertLink = Command(
+        id = CommandId("edit.link"),
+        title = "Insert link",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.K, control = true),
+    )
+
+    val LinkNote = Command(
+        id = CommandId("edit.linkNote"),
+        title = "Link note or file",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.L, control = true),
+    )
+
+    val InsertImage = Command(
+        id = CommandId("edit.insertImage"),
+        title = "Insert image",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.I, control = true, shift = true),
+    )
+
+    val AttachNewNote = Command(
+        id = CommandId("edit.attachNewNote"),
+        title = "Create and link new note",
+        category = CommandCategory.Edit,
+    )
+
+    val ToggleTask = Command(
+        id = CommandId("edit.toggleTask"),
+        title = "Toggle task checkbox",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.Enter, control = true),
+    )
+
+    val DuplicateLine = Command(
+        id = CommandId("edit.duplicateLine"),
+        title = "Duplicate line",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.D, control = true, shift = true),
+    )
+
+    val MoveLineUp = Command(
+        id = CommandId("edit.moveLineUp"),
+        title = "Move line up",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.ArrowUp, alt = true),
+    )
+
+    val MoveLineDown = Command(
+        id = CommandId("edit.moveLineDown"),
+        title = "Move line down",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(ShortcutKey.ArrowDown, alt = true),
+    )
+
+    val Heading1 = headingCommand(1, ShortcutKey.Digit1)
+    val Heading2 = headingCommand(2, ShortcutKey.Digit2)
+    val Heading3 = headingCommand(3, ShortcutKey.Digit3)
+    val Heading4 = headingCommand(4, ShortcutKey.Digit4)
+    val Heading5 = headingCommand(5, ShortcutKey.Digit5)
+    val Heading6 = headingCommand(6, ShortcutKey.Digit6)
+
     val QuickOpen = Command(
         id = CommandId("navigation.quickOpen"),
         title = "Quick open by file name",
@@ -133,6 +265,18 @@ object Commands {
         title = "Close current tab",
         category = CommandCategory.Workspace,
         binding = KeyBinding(ShortcutKey.W, control = true),
+    )
+
+    val CloseOtherTabs = Command(
+        id = CommandId("workspace.closeOtherTabs"),
+        title = "Close other tabs",
+        category = CommandCategory.Workspace,
+    )
+
+    val CloseAllTabs = Command(
+        id = CommandId("workspace.closeAllTabs"),
+        title = "Close all tabs",
+        category = CommandCategory.Workspace,
     )
 
     val NextTab = Command(
@@ -167,7 +311,7 @@ object Commands {
         id = CommandId("view.toggleSidebar"),
         title = "Toggle sidebar",
         category = CommandCategory.View,
-        binding = KeyBinding(ShortcutKey.B, control = true),
+        binding = KeyBinding(ShortcutKey.Backslash, control = true),
     )
 
     val ToggleTheme = Command(
@@ -180,6 +324,13 @@ object Commands {
         id = CommandId("view.toggleFormattingToolbar"),
         title = "Toggle formatting toolbar",
         category = CommandCategory.View,
+    )
+
+    val ToggleFocusMode = Command(
+        id = CommandId("view.toggleFocusMode"),
+        title = "Toggle focus mode",
+        category = CommandCategory.View,
+        binding = KeyBinding(ShortcutKey.F11),
     )
 
     val IncreaseFontSize = Command(
@@ -204,6 +355,13 @@ object Commands {
         ),
     )
 
+    val ResetFontSize = Command(
+        id = CommandId("view.resetFontSize"),
+        title = "Reset editor font size",
+        category = CommandCategory.View,
+        binding = KeyBinding(ShortcutKey.Digit0, control = true),
+    )
+
     val OpenSettings = Command(
         id = CommandId("workspace.openSettings"),
         title = "Open settings",
@@ -215,6 +373,15 @@ object Commands {
         id = CommandId("workspace.closeSpace"),
         title = "Close this space",
         category = CommandCategory.Workspace,
+    )
+
+    private val headings: List<Command> = listOf(
+        Heading1,
+        Heading2,
+        Heading3,
+        Heading4,
+        Heading5,
+        Heading6,
     )
 
     private val jumpToTab: List<Command> = listOf(
@@ -236,6 +403,21 @@ object Commands {
         )
     }
 
+    private fun headingCommand(level: Int, key: ShortcutKey): Command = Command(
+        id = headingId(level),
+        title = "Heading $level",
+        category = CommandCategory.Edit,
+        binding = KeyBinding(key, control = true, shift = true),
+    )
+
+    fun headingId(level: Int) = CommandId("edit.heading.$level")
+
+    fun headingLevelOf(id: CommandId): Int? = id.value
+        .removePrefix("edit.heading.")
+        .takeIf { it != id.value }
+        ?.toIntOrNull()
+        ?.takeIf { it in 1..6 }
+
     fun jumpToTabId(index: Int) = CommandId("workspace.jumpToTab.$index")
 
     fun tabIndexOf(id: CommandId): Int? = id.value
@@ -247,10 +429,30 @@ object Commands {
         NewNote,
         NewFolder,
         Save,
+        OpenDailyNote,
+        ExportMarkdown,
+        ExportPdf,
+        Find,
+        Replace,
+        ToggleBold,
+        ToggleItalic,
+        ToggleStrikethrough,
+        ToggleInlineCode,
+        ToggleHighlight,
+        InsertLink,
+        LinkNote,
+        InsertImage,
+        AttachNewNote,
+        ToggleTask,
+        DuplicateLine,
+        MoveLineUp,
+        MoveLineDown,
         QuickOpen,
         SearchInFiles,
         CommandPalette,
         CloseTab,
+        CloseOtherTabs,
+        CloseAllTabs,
         NextTab,
         PreviousTab,
         ToggleLivePreview,
@@ -258,9 +460,11 @@ object Commands {
         ToggleSidebar,
         ToggleTheme,
         ToggleFormattingToolbar,
+        ToggleFocusMode,
         IncreaseFontSize,
         DecreaseFontSize,
+        ResetFontSize,
         OpenSettings,
         CloseSpace,
-    ) + jumpToTab
+    ) + headings + jumpToTab
 }

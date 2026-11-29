@@ -58,6 +58,17 @@ class HouseStyleTest {
     }
 
     @Test
+    fun colorAnimationsAvoidColorTransparent() {
+        val offenders = sources().flatMap { source ->
+            animatedTransparentFindings(source).map { it.describe() }
+        }
+        assertNoOffenders(
+            rule = "Do not pass Color.Transparent to animateColorAsState; use targetColor.copy(alpha = 0f) so Oklab interpolation does not flash black",
+            offenders = offenders,
+        )
+    }
+
+    @Test
     fun theCheckItselfFindsTheSourcesItIsMeantToGuard() {
         val paths = sources().map { it.path }
         assertTrue(paths.contains(ExplorerViewModelPath), "Expected to scan $ExplorerViewModelPath, found $paths")
@@ -76,6 +87,44 @@ class HouseStyleTest {
         source.lines.withIndex()
             .filter { (_, line) -> pattern.containsMatchIn(line) }
             .map { (index, line) -> Finding(path = source.path, line = index + 1, text = line) }
+    }
+
+    private fun animatedTransparentFindings(source: Source): List<Finding> {
+        val text = source.lines.joinToString("\n")
+        val results = mutableListOf<Finding>()
+        for (match in AnimateColorCall.findAll(text)) {
+            val openParen = match.range.last
+            val closeParen = findMatchingParen(text, openParen) ?: continue
+            val args = text.substring(openParen + 1, closeParen)
+            val lineNumber = text.substring(0, match.range.first).count { it == '\n' } + 1
+            if (args.contains(TransparentToken)) {
+                results += Finding(path = source.path, line = lineNumber, text = source.lines[lineNumber - 1])
+                continue
+            }
+            val identifier = TargetValueIdentifier.find(args)?.groupValues?.get(1) ?: continue
+            val prefix = text.substring(0, match.range.first)
+            val declarationRegex = Regex("""val\s+$identifier\s*=""")
+            val declaration = declarationRegex.findAll(prefix).lastOrNull() ?: continue
+            val initializer = text.substring(declaration.range.first, match.range.first)
+            if (initializer.contains(TransparentToken)) {
+                results += Finding(path = source.path, line = lineNumber, text = source.lines[lineNumber - 1])
+            }
+        }
+        return results
+    }
+
+    private fun findMatchingParen(text: String, openIndex: Int): Int? {
+        var depth = 0
+        for (index in openIndex until text.length) {
+            when (text[index]) {
+                '(' -> depth++
+                ')' -> {
+                    depth--
+                    if (depth == 0) return index
+                }
+            }
+        }
+        return null
     }
 
     private fun sources(): List<Source> {
@@ -122,6 +171,9 @@ class HouseStyleTest {
         val ColorLiteral = Regex("Color\\(0x")
         val PointerButtonUsage = Regex("PointerButton\\.")
         val MaterialIconsImport = Regex("^\\s*import androidx\\.compose\\.material\\.icons")
+        val AnimateColorCall = Regex("""animateColorAsState\(""")
+        val TargetValueIdentifier = Regex("""targetValue\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*[,\n)]""")
+        const val TransparentToken = "Color.Transparent"
 
         val DomainLayerForbiddenImports = listOf(
             "androidx.compose.material3",

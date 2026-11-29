@@ -3,13 +3,20 @@ package com.github.adibfara.verse.app.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import com.github.adibfara.verse.app.WorkspaceViewModel
 import com.github.adibfara.verse.core.filesystem.SpaceFileSystem
+import com.github.adibfara.verse.core.markdown.FormatAction
+import com.github.adibfara.verse.core.markdown.markdownAttachmentFor
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.platform.decodeImageBitmap
+import com.github.adibfara.verse.core.platform.fetchRemoteBytes
 import com.github.adibfara.verse.feature.editor.EditorAction
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorViewModel
@@ -17,12 +24,16 @@ import com.github.adibfara.verse.feature.explorer.ExplorerAction
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerUiState
 import com.github.adibfara.verse.feature.explorer.ExplorerViewModel
-import com.github.adibfara.verse.feature.viewer.ui.SpaceImageLoader
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import com.github.adibfara.verse.feature.tabs.TabsEvent
 import com.github.adibfara.verse.feature.tabs.TabsUiState
 import com.github.adibfara.verse.feature.tabs.TabsViewModel
+import com.github.adibfara.verse.feature.viewer.ui.SpaceImageLoader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val ImageCacheCapacity = 16
 
 @Composable
 fun WorkspaceEffects(
@@ -35,6 +46,7 @@ fun WorkspaceEffects(
 ) {
     LaunchedEffect(workspaceViewModel) {
         workspaceViewModel.restores.collect { restore ->
+            editorViewModel.flushAndCloseSpace()
             tabsViewModel.restore(restore.state.tabs, restore.state.activeTabIndex)
             restore.initialFile?.let { tabsViewModel.onEvent(TabsEvent.OpenPath(it)) }
         }
@@ -61,6 +73,20 @@ fun WorkspaceEffects(
                     tabsViewModel.onEvent(TabsEvent.Removed(action.path))
                     editorViewModel.onEvent(EditorEvent.Close(action.path))
                 }
+
+                is ExplorerAction.LinkInCurrentNote -> {
+                    insertNodeAttachment(editorViewModel, action.node)
+                }
+
+                is ExplorerAction.LinkedNoteCreated -> {
+                    val editor = editorViewModel.state.value
+                    if (editor.hasFile && editor.kind == FileKind.Markdown && !editor.isLocked) {
+                        insertNodeAttachment(editorViewModel, action.node)
+                    } else {
+                        tabsViewModel.onEvent(TabsEvent.Open(action.node))
+                        editorViewModel.onEvent(EditorEvent.RequestFocusContent(action.node.path))
+                    }
+                }
             }
         }
     }
@@ -77,6 +103,16 @@ fun WorkspaceEffects(
                 is EditorAction.Renamed -> tabsViewModel.onEvent(TabsEvent.Renamed(action.from, action.to))
                 is EditorAction.Missing -> tabsViewModel.onEvent(TabsEvent.Removed(action.path))
             }
+        }
+    }
+
+    var previousTabPaths by remember { mutableStateOf<Set<FilePath>>(emptySet()) }
+    LaunchedEffect(tabsState.tabs) {
+        val currentPaths = tabsState.tabs.mapTo(mutableSetOf()) { it.path }
+        val closedPaths = previousTabPaths - currentPaths
+        previousTabPaths = currentPaths
+        closedPaths.forEach { closed ->
+            editorViewModel.onEvent(EditorEvent.Close(closed))
         }
     }
 
@@ -105,15 +141,65 @@ fun WorkspaceEffects(
 fun rememberSpaceImageLoader(
     spaceRepository: SpaceRepository,
     activeFile: FilePath?,
-): SpaceImageLoader = remember(spaceRepository, activeFile) {
-    SpaceImageLoader { target ->
-        val fileSystem = spaceRepository.current.value?.fileSystem ?: return@SpaceImageLoader null
-        val resolved = resolveImagePath(fileSystem, activeFile, target)
-            ?: return@SpaceImageLoader null
-        val bytes = runCatching { fileSystem.readBytes(resolved) }.getOrNull()
-            ?: return@SpaceImageLoader null
-        com.github.adibfara.verse.core.platform.decodeImageBitmap(bytes)
+): SpaceImageLoader {
+    val cache = remember(spaceRepository) { LinkedHashMap<String, ImageBitmap>() }
+    return remember(spaceRepository, activeFile) {
+        SpaceImageLoader { target ->
+            val trimmed = target.trim()
+            if (trimmed.isEmpty()) return@SpaceImageLoader null
+            if (isRemoteImageTarget(trimmed)) {
+                cache[trimmed]?.let { return@SpaceImageLoader it }
+                val bytes = runCatching { fetchRemoteBytes(trimmed) }.getOrNull()
+                    ?: return@SpaceImageLoader null
+                val decoded = withContext(Dispatchers.Default) {
+                    decodeImageBitmap(bytes)
+                } ?: return@SpaceImageLoader null
+                cacheImage(cache, trimmed, decoded)
+                return@SpaceImageLoader decoded
+            }
+            if (isExternalTarget(trimmed)) return@SpaceImageLoader null
+            val opened = spaceRepository.current.value ?: return@SpaceImageLoader null
+            val fileSystem = opened.fileSystem
+            val resolved = resolveImagePath(fileSystem, activeFile, trimmed)
+                ?: return@SpaceImageLoader null
+            val cacheKey = "${opened.space.id.value}::${resolved.value}"
+            cache[cacheKey]?.let { return@SpaceImageLoader it }
+            val bytes = runCatching { fileSystem.readBytes(resolved) }.getOrNull()
+                ?: return@SpaceImageLoader null
+            val decoded = withContext(Dispatchers.Default) {
+                decodeImageBitmap(bytes)
+            } ?: return@SpaceImageLoader null
+            cacheImage(cache, cacheKey, decoded)
+            decoded
+        }
     }
+}
+
+suspend fun resolveImageBytes(
+    spaceRepository: SpaceRepository,
+    activeFile: FilePath?,
+    target: String,
+): ByteArray? {
+    val trimmed = target.trim()
+    if (trimmed.isEmpty()) return null
+    if (isRemoteImageTarget(trimmed)) {
+        return runCatching { fetchRemoteBytes(trimmed) }.getOrNull()
+    }
+    if (isExternalTarget(trimmed)) return null
+    val fileSystem = spaceRepository.current.value?.fileSystem ?: return null
+    val resolved = resolveImagePath(fileSystem, activeFile, trimmed) ?: return null
+    return runCatching { fileSystem.readBytes(resolved) }.getOrNull()
+}
+
+private fun cacheImage(
+    cache: LinkedHashMap<String, ImageBitmap>,
+    key: String,
+    bitmap: ImageBitmap,
+) {
+    if (cache.size >= ImageCacheCapacity) {
+        cache.keys.firstOrNull()?.let { cache.remove(it) }
+    }
+    cache[key] = bitmap
 }
 
 @Composable
@@ -123,22 +209,49 @@ fun rememberLinkOpener(
     onOpenPath: (FilePath) -> Unit,
     onOpenExternal: (String) -> Unit,
     onUnresolved: (String) -> Unit = {},
+    onJumpToAnchor: ((String) -> Unit)? = null,
+    onCreatedNote: ((FilePath) -> Unit)? = null,
 ): (String) -> Unit {
     val scope = rememberCoroutineScope()
     val openPath by rememberUpdatedState(onOpenPath)
     val openExternal by rememberUpdatedState(onOpenExternal)
     val unresolved by rememberUpdatedState(onUnresolved)
+    val jumpToAnchor by rememberUpdatedState(onJumpToAnchor)
+    val createdNote by rememberUpdatedState(onCreatedNote)
     return remember(scope, spaceRepository, activeFile) {
         { target: String ->
             if (isExternalTarget(target)) {
                 openExternal(target)
             } else {
                 scope.launch {
+                    val trimmed = target.trim()
+                    val heading = trimmed.substringAfter('#', "").takeIf { it.isNotEmpty() }
+                    val pathPart = trimmed.substringBefore('#').trim()
+                    if (pathPart.isEmpty() && heading != null) {
+                        jumpToAnchor?.invoke("#$heading")
+                        return@launch
+                    }
                     val fileSystem = spaceRepository.current.value?.fileSystem
                     val resolved = fileSystem?.let {
-                        resolveSpacePath(it, activeFile, target, allowMarkdownExtension = true)
+                        resolveSpacePath(it, activeFile, pathPart, allowMarkdownExtension = true)
+                            ?: resolveWikiNoteByName(it, pathPart)
                     }
-                    if (resolved != null) openPath(resolved) else unresolved(target)
+                    if (resolved != null) {
+                        openPath(resolved)
+                        if (heading != null) {
+                            jumpToAnchor?.invoke("#$heading")
+                        }
+                    } else if (fileSystem != null && canCreateNoteForLink(pathPart)) {
+                        val created = createNoteForLink(fileSystem, activeFile, pathPart)
+                        if (created != null) {
+                            createdNote?.invoke(created)
+                            openPath(created)
+                        } else {
+                            unresolved(target)
+                        }
+                    } else {
+                        unresolved(target)
+                    }
                 }
                 Unit
             }
@@ -147,17 +260,67 @@ fun rememberLinkOpener(
 }
 
 private fun isExternalTarget(target: String): Boolean =
-    target.startsWith("http://") ||
-        target.startsWith("https://") ||
-        target.startsWith("mailto:")
+    target.startsWith("http://", ignoreCase = true) ||
+            target.startsWith("https://", ignoreCase = true) ||
+            target.startsWith("mailto:", ignoreCase = true)
+
+private fun isRemoteImageTarget(target: String): Boolean =
+    target.startsWith("http://", ignoreCase = true) ||
+            target.startsWith("https://", ignoreCase = true)
 
 private suspend fun resolveImagePath(
     fileSystem: SpaceFileSystem,
     activeFile: FilePath?,
     target: String,
 ): FilePath? {
-    if (isExternalTarget(target)) return null
-    return resolveSpacePath(fileSystem, activeFile, target, allowMarkdownExtension = false)
+    val trimmed = target.trim()
+    if (isExternalTarget(trimmed)) return null
+    val decoded = decodePercentEncoded(trimmed)
+    return resolveSpacePath(fileSystem, activeFile, trimmed, allowMarkdownExtension = false)
+        ?: (if (decoded != trimmed) resolveSpacePath(
+            fileSystem,
+            activeFile,
+            decoded,
+            allowMarkdownExtension = false
+        ) else null)
+        ?: resolveWikiAssetByName(fileSystem, decoded)
+}
+
+private suspend fun resolveWikiAssetByName(
+    fileSystem: SpaceFileSystem,
+    target: String,
+): FilePath? {
+    val cleaned = target.trim().substringBefore('#').removePrefix("./").trimStart('/')
+    if (cleaned.isEmpty()) return null
+    val files = runCatching { fileSystem.listFilesRecursively() }.getOrNull() ?: return null
+    if ('/' in cleaned) {
+        return files.firstOrNull { node ->
+            node.path.value.equals(cleaned, ignoreCase = true) ||
+                    node.path.value.endsWith("/$cleaned", ignoreCase = true)
+        }?.path
+    }
+    return files.firstOrNull { node ->
+        node.name.equals(cleaned, ignoreCase = true)
+    }?.path
+}
+
+private fun decodePercentEncoded(input: String): String {
+    if ('%' !in input) return input
+    val bytes = mutableListOf<Byte>()
+    var index = 0
+    while (index < input.length) {
+        if (input[index] == '%' && index + 2 < input.length) {
+            val hex = input.substring(index + 1, index + 3).toIntOrNull(16)
+            if (hex != null) {
+                bytes.add(hex.toByte())
+                index += 3
+                continue
+            }
+        }
+        input[index].toString().encodeToByteArray().forEach { bytes.add(it) }
+        index++
+    }
+    return bytes.toByteArray().decodeToString()
 }
 
 private suspend fun resolveSpacePath(
@@ -168,7 +331,7 @@ private suspend fun resolveSpacePath(
 ): FilePath? {
     val cleaned = target.trim().substringBefore('#').removePrefix("./")
     if (cleaned.isEmpty()) return null
-    val names = if (allowMarkdownExtension && !cleaned.endsWith(".md")) {
+    val names = if (allowMarkdownExtension && !cleaned.endsWith(".md", ignoreCase = true)) {
         listOf(cleaned, "$cleaned.md")
     } else {
         listOf(cleaned)
@@ -181,6 +344,54 @@ private suspend fun resolveSpacePath(
         candidates.firstOrNull { fileSystem.exists(it) }?.let { return it }
     }
     return null
+}
+
+private suspend fun resolveWikiNoteByName(
+    fileSystem: SpaceFileSystem,
+    target: String,
+): FilePath? {
+    val cleaned = target.trim().removePrefix("./").trimStart('/')
+    if (cleaned.isEmpty() || cleaned.contains('/')) return null
+    val wantedBase = cleaned.removeSuffix(".md")
+    val files = runCatching { fileSystem.listFilesRecursively() }.getOrNull() ?: return null
+    return files.firstOrNull { node ->
+        node.path.nameWithoutExtension.equals(wantedBase, ignoreCase = true) ||
+                node.name.equals(cleaned, ignoreCase = true)
+    }?.path
+}
+
+private fun canCreateNoteForLink(target: String): Boolean {
+    val cleaned = target.trim()
+    if (cleaned.isEmpty() || cleaned.contains("://")) return false
+    if (cleaned.contains("..") || cleaned.startsWith("/")) return false
+    val ext = cleaned.substringAfterLast('.', "")
+    if (ext.isNotEmpty() && cleaned.contains('.') && !ext.equals("md", ignoreCase = true)) return false
+    return true
+}
+
+private suspend fun createNoteForLink(
+    fileSystem: SpaceFileSystem,
+    activeFile: FilePath?,
+    target: String,
+): FilePath? {
+    val cleaned = target.trim().removePrefix("./").trimStart('/')
+    val fileName = if (cleaned.endsWith(".md", ignoreCase = true)) cleaned else "$cleaned.md"
+    val path = activeFile?.parent?.let { normalize(it.child(fileName)) } ?: FilePath(fileName)
+    val parent = path.parent ?: FilePath.Root
+    return runCatching {
+        ensureDirectoriesExist(fileSystem, parent)
+        if (!fileSystem.exists(path)) {
+            fileSystem.createFile(parent, path.name)
+        }
+        path
+    }.getOrNull()
+}
+
+private suspend fun ensureDirectoriesExist(fileSystem: SpaceFileSystem, directory: FilePath) {
+    if (directory == FilePath.Root || fileSystem.exists(directory)) return
+    val parent = directory.parent ?: FilePath.Root
+    ensureDirectoriesExist(fileSystem, parent)
+    fileSystem.createDirectory(parent, directory.name)
 }
 
 private fun normalize(path: FilePath): FilePath {
@@ -196,3 +407,26 @@ private fun normalize(path: FilePath): FilePath {
 }
 
 fun fileKindOf(path: FilePath): FileKind = FileKind.fromExtension(path.extension)
+
+private fun insertNodeAttachment(
+    editorViewModel: EditorViewModel,
+    node: com.github.adibfara.verse.core.model.FileNode,
+) {
+    val editor = editorViewModel.state.value
+    if (!editor.hasFile || !editor.kind.isEditable || editor.isLocked) return
+    val value = editor.value
+    val selectedLabel = if (!value.selection.collapsed) {
+        val start = value.selection.min.coerceIn(0, value.text.length)
+        val end = value.selection.max.coerceIn(start, value.text.length)
+        value.text.substring(start, end)
+    } else {
+        null
+    }
+    val snippet = markdownAttachmentFor(
+        targetPath = node.path,
+        kind = node.kind,
+        activeFile = editor.path,
+        selectedLabel = selectedLabel,
+    )
+    editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertText(snippet)))
+}

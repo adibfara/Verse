@@ -10,19 +10,18 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,7 +37,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
@@ -52,12 +54,14 @@ private const val OutlineLingerMillis = 220L
 private const val OutlineMorphMillis = 220
 private const val OutlineFadeMillis = 160
 private const val ClosedAlpha = 0.85f
+private const val ActiveRowTintAlpha = 0.45f
 
 @Composable
 fun DocumentOutline(
     entries: List<OutlineEntry>,
     onJump: (OutlineEntry) -> Unit,
     modifier: Modifier = Modifier,
+    activeOffset: Int = 0,
 ) {
     val source = remember { MutableInteractionSource() }
     val hovering by source.collectIsHoveredAsState()
@@ -75,6 +79,9 @@ fun DocumentOutline(
     val colors = VerseTheme.colors
     val currentJump = rememberUpdatedState(onJump)
     val minLevel = remember(entries) { entries.minOf { it.level } }
+    val activeIndex = remember(entries, activeOffset) {
+        entries.indexOfLast { it.offset <= activeOffset }
+    }
     val width by animateDpAsState(
         targetValue = if (open) VerseTheme.sizes.outlinePanelWidth else VerseTheme.sizes.iconButton,
         animationSpec = tween(durationMillis = OutlineMorphMillis, easing = FastOutSlowInEasing),
@@ -88,7 +95,7 @@ fun DocumentOutline(
         animationSpec = tween(durationMillis = OutlineMorphMillis),
     )
     val borderColor by animateColorAsState(
-        targetValue = if (open) colors.border else Color.Transparent,
+        targetValue = if (open) colors.border else colors.border.copy(alpha = 0f),
         animationSpec = tween(durationMillis = OutlineMorphMillis),
     )
     val labelAlpha by animateFloatAsState(
@@ -96,10 +103,17 @@ fun DocumentOutline(
         animationSpec = tween(durationMillis = OutlineFadeMillis),
     )
     val shape = VerseTheme.shapes.medium
+    val elevation = if (open) VerseTheme.elevation.popup else VerseTheme.elevation.none
 
     Column(
         modifier = modifier
             .width(width)
+            .shadow(
+                elevation = elevation,
+                shape = shape,
+                ambientColor = colors.shadow,
+                spotColor = colors.shadow,
+            )
             .clip(shape)
             .background(background, shape)
             .border(VerseTheme.sizes.borderWidth, borderColor, shape)
@@ -152,10 +166,11 @@ fun DocumentOutline(
                     .verticalScroll(rememberScrollState())
                     .padding(start = VerseTheme.spacing.xxs, end = VerseTheme.spacing.xxs, bottom = VerseTheme.spacing.xxs),
             ) {
-                entries.forEach { entry ->
+                entries.forEachIndexed { index, entry ->
                     OutlineRow(
                         entry = entry,
                         indentLevels = entry.level - minLevel,
+                        active = index == activeIndex,
                         onClick = {
                             pinned = false
                             hoverOpen = false
@@ -169,28 +184,55 @@ fun DocumentOutline(
 }
 
 @Composable
-private fun OutlineRow(entry: OutlineEntry, indentLevels: Int, onClick: () -> Unit) {
+private fun OutlineRow(
+    entry: OutlineEntry,
+    indentLevels: Int,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val colors = VerseTheme.colors
     val top = indentLevels == 0
-    VerseText(
-        text = entry.title,
-        style = VerseTheme.typography.uiSmall.copy(
-            fontWeight = if (top) FontWeight.SemiBold else FontWeight.Normal,
-        ),
-        color = if (top) colors.textPrimary else colors.textSecondary,
-        maxLines = 1,
+    val rowBackground = when {
+        hovered -> colors.surfaceHover
+        active -> colors.accentSubtle.copy(alpha = ActiveRowTintAlpha)
+        else -> Color.Transparent
+    }
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (hovered) colors.surfaceHover else Color.Transparent, VerseTheme.shapes.small)
+            .background(rowBackground, VerseTheme.shapes.small)
             .hoverable(source)
             .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
             .padding(
-                start = VerseTheme.spacing.sm + VerseTheme.sizes.indentStep * indentLevels,
+                start = VerseTheme.spacing.xs,
                 end = VerseTheme.spacing.sm,
                 top = VerseTheme.spacing.xs,
                 bottom = VerseTheme.spacing.xs,
             ),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(VerseTheme.sizes.splitterActiveWidth)
+                .height(VerseTheme.sizes.iconSmall)
+                .background(
+                    color = if (active) colors.accent else Color.Transparent,
+                    shape = VerseTheme.shapes.round,
+                ),
+        )
+        VerseText(
+            text = entry.title,
+            style = VerseTheme.typography.uiSmall.copy(
+                fontWeight = if (active || top) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = if (active || top) colors.textPrimary else colors.textSecondary,
+            maxLines = 1,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = VerseTheme.sizes.indentStep * indentLevels),
+        )
+    }
 }

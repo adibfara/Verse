@@ -1,30 +1,54 @@
 package com.github.adibfara.verse.feature.space.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import com.github.adibfara.verse.app.WindowChrome
 import com.github.adibfara.verse.core.designsystem.component.VerseButton
+import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.RecentSpace
+import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentPlatformKind
+
+private const val DangerHoverAlpha = 0.14f
+private const val DangerPressAlpha = 0.24f
 
 @Composable
 fun SpacePickerScreen(
@@ -38,72 +62,114 @@ fun SpacePickerScreen(
     isStorageAccessGranted: Boolean = true,
     onRequestStorageAccess: () -> Unit = {},
     onUseInternalFolder: () -> Unit = {},
+    windowChrome: WindowChrome? = null,
 ) {
     val colors = VerseTheme.colors
-    Box(
-        modifier = modifier.fillMaxSize().background(colors.window).safeDrawingPadding(),
-        contentAlignment = Alignment.Center,
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    val shapes = VerseTheme.shapes
+    val isMobile = currentPlatformKind() == PlatformKind.Mobile
+    val windowShapeModifier = if (windowChrome != null && !windowChrome.isMaximized) {
+        Modifier.clip(shapes.window)
+    } else {
+        Modifier
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .then(windowShapeModifier)
+            .background(colors.window)
+            .safeDrawingPadding(),
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 540.dp)
-                .padding(VerseTheme.spacing.xxl),
-            verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.lg),
+        if (windowChrome != null) {
+            SpacePickerWindowBar(chrome = windowChrome)
+        }
+
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center,
         ) {
-            VerseText(
-                text = "Verse",
-                style = VerseTheme.typography.editorHeading2,
-                color = colors.textPrimary,
-            )
-            VerseText(
-                text = "Open a folder as a space. Everything inside it becomes browsable, and your notes stay plain markdown on disk.",
-                style = VerseTheme.typography.uiBody,
-                color = colors.textSecondary,
-            )
+            Column(
+                modifier = Modifier
+                    .widthIn(max = sizes.pickerMaxWidth)
+                    .padding(spacing.xxl),
+                verticalArrangement = Arrangement.spacedBy(spacing.lg),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    VerseText(
+                        text = "Verse",
+                        style = VerseTheme.typography.brandTitle,
+                        color = colors.textPrimary,
+                    )
+                    VerseText(
+                        text = "Open a folder as a space. Everything inside it becomes browsable, and your notes stay plain markdown on disk.",
+                        style = VerseTheme.typography.uiBody,
+                        color = colors.textSecondary,
+                    )
+                }
 
-            if (showStorageOnboarding && !isStorageAccessGranted) {
-                VerseButton(
-                    label = "Grant full storage access",
-                    onClick = onRequestStorageAccess,
-                    primary = true,
-                )
-            }
-
-            if (canChooseFolder) {
-                VerseButton(
-                    label = "Add a space...",
-                    onClick = onChooseFolder,
-                    primary = !showStorageOnboarding || isStorageAccessGranted,
-                )
-            }
-
-            if (showStorageOnboarding) {
-                VerseButton(
-                    label = "Use the app's internal folder",
-                    onClick = onUseInternalFolder,
-                    primary = false,
-                )
-            }
-
-            if (recentSpaces.isNotEmpty()) {
-                VerseText(
-                    text = "Recent spaces",
-                    style = VerseTheme.typography.uiLabel,
-                    color = colors.textMuted,
-                )
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.medium),
-                    verticalArrangement = Arrangement.spacedBy(VerseTheme.sizes.borderWidth),
-                ) {
-                    items(items = recentSpaces, key = { it.id.value }) { recent ->
-                        RecentSpaceRow(
-                            recent = recent,
-                            onOpen = { onOpenRecent(recent) },
-                            onForget = { onForgetRecent(recent) },
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                    if (showStorageOnboarding && !isStorageAccessGranted) {
+                        VerseButton(
+                            label = "Grant full storage access",
+                            onClick = onRequestStorageAccess,
+                            primary = true,
                         )
+                    }
+
+                    if (canChooseFolder) {
+                        VerseButton(
+                            label = "Add a space...",
+                            onClick = onChooseFolder,
+                            primary = !showStorageOnboarding || isStorageAccessGranted,
+                        )
+                    }
+
+                    if (showStorageOnboarding) {
+                        VerseButton(
+                            label = "Use the app's internal folder",
+                            onClick = onUseInternalFolder,
+                            primary = false,
+                        )
+                    }
+                }
+
+                if (recentSpaces.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        VerseText(
+                            text = "Recent spaces",
+                            style = VerseTheme.typography.uiLabel,
+                            color = colors.textMuted,
+                        )
+                        val listState = rememberLazyListState()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = sizes.pickerRecentMaxHeight)
+                                .clip(shapes.medium)
+                                .background(colors.border)
+                                .border(sizes.borderWidth, colors.border, shapes.medium),
+                        ) {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(sizes.borderWidth),
+                            ) {
+                                items(items = recentSpaces, key = { it.id.value }) { recent ->
+                                    RecentSpaceRow(
+                                        recent = recent,
+                                        alwaysShowRemove = isMobile,
+                                        onOpen = { onOpenRecent(recent) },
+                                        onForget = { onForgetRecent(recent) },
+                                    )
+                                }
+                            }
+                            VerseLazyVerticalScrollbar(
+                                listState = listState,
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                            )
+                        }
                     }
                 }
             }
@@ -112,21 +178,150 @@ fun SpacePickerScreen(
 }
 
 @Composable
-private fun RecentSpaceRow(
-    recent: RecentSpace,
-    onOpen: () -> Unit,
-    onForget: () -> Unit,
-) {
-    val colors = VerseTheme.colors
+private fun SpacePickerWindowBar(chrome: WindowChrome) {
+    val spacing = VerseTheme.spacing
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surfaceRaised)
-            .clickable(onClick = onOpen)
-            .padding(horizontal = VerseTheme.spacing.md, vertical = VerseTheme.spacing.sm),
+            .height(VerseTheme.sizes.toolbarHeight)
+            .padding(horizontal = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            chrome.draggableArea {
+                Box(modifier = Modifier.fillMaxSize())
+            }
+        }
+        Spacer(modifier = Modifier.width(spacing.sm))
+        VerseIconButton(
+            icon = VerseIcons.WindowMinimize,
+            contentDescription = "Minimise window",
+            onClick = chrome.onMinimize,
+        )
+        VerseIconButton(
+            icon = if (chrome.isMaximized) VerseIcons.WindowRestore else VerseIcons.WindowMaximize,
+            contentDescription = if (chrome.isMaximized) "Restore window" else "Maximise window",
+            onClick = chrome.onToggleMaximize,
+        )
+        WindowCloseButton(onClick = chrome.onClose)
+    }
+}
+
+@Composable
+private fun WindowCloseButton(onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val colors = VerseTheme.colors
+    val motion = VerseTheme.motion
+
+    val background by animateColorAsState(
+        targetValue = when {
+            pressed -> colors.danger.copy(alpha = DangerPressAlpha)
+            hovered -> colors.danger.copy(alpha = DangerHoverAlpha)
+            else -> colors.danger.copy(alpha = 0f)
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val tint by animateColorAsState(
+        targetValue = if (hovered || pressed) colors.danger else colors.textSecondary,
+        animationSpec = tween(motion.fastMillis),
+    )
+
+    Box(
+        modifier = Modifier
+            .size(VerseTheme.sizes.iconButton)
+            .background(background, VerseTheme.shapes.small)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        VerseIcon(
+            icon = VerseIcons.Close,
+            contentDescription = "Close window",
+            tint = tint,
+            size = VerseTheme.sizes.icon,
+        )
+    }
+}
+
+@Composable
+private fun RecentSpaceRow(
+    recent: RecentSpace,
+    alwaysShowRemove: Boolean,
+    onOpen: () -> Unit,
+    onForget: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val removeInteractionSource = remember { MutableInteractionSource() }
+    val removeHovered by removeInteractionSource.collectIsHoveredAsState()
+    val removePressed by removeInteractionSource.collectIsPressedAsState()
+    val colors = VerseTheme.colors
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    val shapes = VerseTheme.shapes
+    val motion = VerseTheme.motion
+
+    val background by animateColorAsState(
+        targetValue = when {
+            pressed -> colors.surfaceSelected
+            hovered -> colors.surfaceHover
+            else -> colors.surfaceRaised
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val folderTint by animateColorAsState(
+        targetValue = if (hovered) colors.accent else colors.textMuted,
+        animationSpec = tween(motion.fastMillis),
+    )
+    val showRemove = alwaysShowRemove || hovered || removeHovered
+    val removeAlpha by animateFloatAsState(
+        targetValue = if (showRemove) 1f else 0f,
+        animationSpec = tween(motion.fastMillis),
+    )
+    val removeBackground by animateColorAsState(
+        targetValue = when {
+            removePressed -> colors.surfaceSelected
+            removeHovered -> colors.surfaceSelected
+            else -> colors.surfaceSelected.copy(alpha = 0f)
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val removeTint by animateColorAsState(
+        targetValue = if (removeHovered) colors.textPrimary else colors.textMuted,
+        animationSpec = tween(motion.fastMillis),
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(background)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onOpen,
+            )
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        VerseIcon(
+            icon = VerseIcons.Folder,
+            contentDescription = null,
+            tint = folderTint,
+            size = sizes.icon,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+        ) {
             VerseText(
                 text = recent.name,
                 style = VerseTheme.typography.uiTitle,
@@ -140,10 +335,26 @@ private fun RecentSpaceRow(
                 maxLines = 1,
             )
         }
-        VerseIconButton(
-            icon = VerseIcons.Close,
-            contentDescription = "Remove from recent spaces",
-            onClick = onForget,
-        )
+        Box(
+            modifier = Modifier
+                .size(sizes.iconButtonSmall)
+                .graphicsLayer { alpha = removeAlpha }
+                .background(removeBackground, shapes.small)
+                .hoverable(removeInteractionSource)
+                .clickable(
+                    interactionSource = removeInteractionSource,
+                    indication = null,
+                    enabled = showRemove,
+                    onClick = onForget,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            VerseIcon(
+                icon = VerseIcons.Close,
+                contentDescription = "Remove from recent spaces",
+                tint = removeTint,
+                size = sizes.iconSmall,
+            )
+        }
     }
 }

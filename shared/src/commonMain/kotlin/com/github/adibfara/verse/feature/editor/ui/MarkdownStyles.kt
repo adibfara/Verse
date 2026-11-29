@@ -7,6 +7,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import com.github.adibfara.verse.core.designsystem.theme.VerseColors
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
@@ -39,12 +40,14 @@ class MarkdownStyles(
 
         StyleKind.InlineCode -> SpanStyle(
             fontFamily = FontFamily.Monospace,
+            fontSize = typography.editorCode.fontSize,
             color = colors.codeText,
             background = colors.codeBackground,
         )
 
         StyleKind.CodeBlock -> SpanStyle(
             fontFamily = FontFamily.Monospace,
+            fontSize = typography.editorCode.fontSize,
             color = colors.codeText,
         )
 
@@ -76,6 +79,74 @@ class MarkdownStyles(
             fontWeight = FontWeight.Bold,
             color = colors.textPrimary,
         )
+
+        StyleKind.CodeKeyword -> SpanStyle(
+            fontFamily = FontFamily.Monospace,
+            color = colors.codeKeyword,
+            fontWeight = FontWeight.Medium,
+        )
+
+        StyleKind.CodeString -> SpanStyle(
+            fontFamily = FontFamily.Monospace,
+            color = colors.codeString,
+        )
+
+        StyleKind.CodeComment -> SpanStyle(
+            fontFamily = FontFamily.Monospace,
+            color = colors.codeComment,
+            fontStyle = FontStyle.Italic,
+        )
+
+        StyleKind.CodeNumber -> SpanStyle(
+            fontFamily = FontFamily.Monospace,
+            color = colors.codeNumber,
+        )
+
+        StyleKind.ImageAlt -> SpanStyle(
+            color = colors.textSecondary,
+            background = colors.surfaceHover,
+        )
+
+        StyleKind.Highlight -> SpanStyle(
+            background = colors.highlightBackground,
+        )
+
+        StyleKind.Superscript -> SpanStyle(
+            fontSize = typography.editorBody.fontSize * 0.75f,
+            baselineShift = BaselineShift.Superscript,
+        )
+
+        StyleKind.Subscript -> SpanStyle(
+            fontSize = typography.editorBody.fontSize * 0.75f,
+            baselineShift = BaselineShift.Subscript,
+        )
+
+        StyleKind.Underline -> SpanStyle(
+            textDecoration = TextDecoration.Underline,
+        )
+
+        StyleKind.KeyboardKey -> SpanStyle(
+            fontFamily = FontFamily.Monospace,
+            fontSize = typography.editorCode.fontSize,
+            color = colors.textPrimary,
+            background = colors.surfaceHover,
+        )
+
+        StyleKind.FootnoteRef -> SpanStyle(
+            fontSize = typography.editorBody.fontSize * 0.75f,
+            baselineShift = BaselineShift.Superscript,
+            color = colors.accent,
+        )
+
+        StyleKind.FootnoteDef -> SpanStyle(
+            fontSize = typography.editorBody.fontSize * 0.9f,
+            color = colors.textSecondary,
+        )
+
+        StyleKind.CalloutTitle -> SpanStyle(
+            fontWeight = FontWeight.SemiBold,
+            color = colors.accent,
+        )
     }
 
     private fun headingSpan(level: Int): SpanStyle {
@@ -83,7 +154,7 @@ class MarkdownStyles(
         return SpanStyle(
             fontSize = style.fontSize,
             fontWeight = style.fontWeight,
-            color = colors.textPrimary,
+            color = if (level == 6) colors.textMuted else colors.textPrimary,
         )
     }
 }

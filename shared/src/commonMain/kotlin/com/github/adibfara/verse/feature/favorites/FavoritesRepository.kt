@@ -57,6 +57,11 @@ class FavoritesRepository(
         if (references.relocate(oldPath, newPath)) publishLocked()
     }
 
+    suspend fun refresh() = mutex.withLock {
+        loadIfNeeded()
+        publishLocked()
+    }
+
     suspend fun onPathDeleted(path: FilePath) = mutex.withLock {
         loadIfNeeded()
         dropIdsLocked(references.removeEntries(path))
@@ -77,7 +82,8 @@ class FavoritesRepository(
     private suspend fun loadIfNeeded() {
         if (favorites != null) return
         favorites = runCatching {
-            ReferencesJson.decodeFromString<FavoritesDocument>(fileSystem.readText(FavoritesPath))
+            val raw = fileSystem.readText(FavoritesPath).removePrefix("\uFEFF")
+            ReferencesJson.decodeFromString<FavoritesDocument>(raw)
         }.getOrDefault(FavoritesDocument())
         publishLocked()
     }

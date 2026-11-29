@@ -2,6 +2,8 @@ package com.github.adibfara.verse.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.adibfara.verse.core.common.DispatcherProvider
+import com.github.adibfara.verse.core.common.platformDispatchers
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.RecentSpace
@@ -14,6 +16,7 @@ import com.github.adibfara.verse.core.persistence.WorkspaceState
 import com.github.adibfara.verse.core.platform.AppPaths
 import com.github.adibfara.verse.core.platform.LocationPicker
 import com.github.adibfara.verse.core.platform.StoragePermission
+import com.github.adibfara.verse.feature.space.OpenedSpace
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,20 +25,28 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val DefaultSidebarWidth = 260f
+private const val MinSidebarWidth = 160f
+private const val MaxSidebarWidth = 520f
 
 data class AppUiState(
     val isReady: Boolean = false,
     val settings: AppSettings = AppSettings(),
     val space: Space? = null,
     val sidebarVisible: Boolean = true,
-    val sidebarWidth: Float = 260f,
+    val sidebarWidth: Float = DefaultSidebarWidth,
     val isStorageAccessGranted: Boolean = true,
+    val focusMode: Boolean = false,
 ) {
     val hasSpace: Boolean get() = space != null
 
     val recentSpaces: List<RecentSpace> get() = settings.recentSpaces
 
     val themeMode: ThemeMode get() = settings.themeMode
+
+    val themeId: String? get() = settings.themeId
 }
 
 data class SessionRestore(val state: WorkspaceState, val initialFile: FilePath?)
@@ -47,6 +58,7 @@ class WorkspaceViewModel(
     private val locationPicker: LocationPicker,
     private val appPaths: AppPaths,
     private val storagePermission: StoragePermission,
+    private val dispatchers: DispatcherProvider = platformDispatchers(),
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(
@@ -72,13 +84,15 @@ class WorkspaceViewModel(
             }
 
             val initialFile = launchArguments.initialFilePath
+            val isFile = initialFile != null && withContext(dispatchers.io) {
+                spaceRepository.isFile(initialFile)
+            }
+            val isDirectory = initialFile != null && !isFile && withContext(dispatchers.io) {
+                spaceRepository.isDirectory(initialFile)
+            }
             when {
-                initialFile != null && spaceRepository.isFile(initialFile) ->
-                    openSingleFile(initialFile)
-
-                initialFile != null && spaceRepository.isDirectory(initialFile) ->
-                    openFolder(initialFile)
-
+                isFile -> openSingleFileNow(initialFile!!)
+                isDirectory -> openFolderNow(initialFile!!)
                 else -> restoreLastSpace(settings)
             }
             mutableState.value = mutableState.value.copy(isReady = true)
@@ -87,23 +101,39 @@ class WorkspaceViewModel(
 
     private suspend fun restoreLastSpace(settings: AppSettings) {
         if (settings.startupBehavior == StartupBehavior.EmptyWorkspace) return
+        if (settings.startupBehavior == StartupBehavior.OpenSpecificFile) {
+            val specific = settings.startupFilePath
+            if (specific != null && withContext(dispatchers.io) { spaceRepository.isFile(specific) }) {
+                openSingleFileNow(specific)
+                return
+            }
+        }
         val lastId = settings.lastSpaceId ?: return
         val recent = settings.recentSpaces.firstOrNull { it.id == lastId } ?: return
-        if (!spaceRepository.isDirectory(recent.location)) return
-        attach(spaceRepository.openFolder(recent.location).space, initialFile = null)
+        val exists = withContext(dispatchers.io) { spaceRepository.isDirectory(recent.location) }
+        if (!exists) return
+        openFolderNow(recent.location)
     }
 
     fun openFolder(location: String) {
-        viewModelScope.launch {
-            attach(spaceRepository.openFolder(location).space, initialFile = null)
-        }
+        viewModelScope.launch { openFolderNow(location) }
+    }
+
+    private suspend fun openFolderNow(location: String) {
+        val prepared = withContext(dispatchers.io) { spaceRepository.createFolderSpace(location) }
+        attach(prepared, initialFile = null, remember = true)
     }
 
     fun openRecent(recent: RecentSpace) = openFolder(recent.location)
 
     fun forgetRecent(recent: RecentSpace) = settingsStore.forgetSpace(recent)
 
-    fun openInternalFolder() = openFolder(appPaths.appDataDirectory)
+    fun openInternalFolder() {
+        viewModelScope.launch {
+            val dir = withContext(dispatchers.io) { appPaths.appDataDirectory }
+            openFolderNow(dir)
+        }
+    }
 
     fun requestStorageAccess() {
         viewModelScope.launch {
@@ -119,25 +149,31 @@ class WorkspaceViewModel(
     }
 
     fun openSingleFile(filePath: String) {
-        viewModelScope.launch {
-            val opened = spaceRepository.openSingleFile(filePath) ?: return@launch
-            attach(opened.space, initialFile = opened.initialFile)
-        }
+        viewModelScope.launch { openSingleFileNow(filePath) }
+    }
+
+    private suspend fun openSingleFileNow(filePath: String) {
+        val prepared = withContext(dispatchers.io) {
+            spaceRepository.createSingleFileSpace(filePath)
+        } ?: return
+        attach(prepared, initialFile = prepared.initialFile, remember = false)
     }
 
     fun chooseFolder() {
         viewModelScope.launch {
             val location = locationPicker.pickDirectory("Choose a space folder") ?: return@launch
-            attach(spaceRepository.openFolder(location).space, initialFile = null)
+            openFolderNow(location)
         }
     }
 
-    private suspend fun attach(space: Space, initialFile: FilePath?) {
-        val restored = sessionRepository.attach(space)
+    private suspend fun attach(opened: OpenedSpace, initialFile: FilePath?, remember: Boolean) {
+        val restored = sessionRepository.attach(opened.space)
+        spaceRepository.activate(opened, remember = remember)
         mutableState.value = mutableState.value.copy(
-            space = space,
+            space = opened.space,
             sidebarVisible = restored.sidebarVisible,
             sidebarWidth = restored.sidebarWidth,
+            focusMode = false,
         )
         mutableRestores.emit(SessionRestore(state = restored, initialFile = initialFile))
     }
@@ -147,7 +183,7 @@ class WorkspaceViewModel(
             sessionRepository.flush()
             sessionRepository.detach()
             spaceRepository.close()
-            mutableState.value = mutableState.value.copy(space = null)
+            mutableState.value = mutableState.value.copy(space = null, focusMode = false)
         }
     }
 
@@ -157,20 +193,28 @@ class WorkspaceViewModel(
         sessionRepository.update { it.copy(sidebarVisible = visible) }
     }
 
+    fun toggleFocusMode() {
+        mutableState.value = mutableState.value.copy(focusMode = !mutableState.value.focusMode)
+    }
+
     fun resizeSidebar(delta: Float) {
-        val updated = (mutableState.value.sidebarWidth + delta).coerceIn(160f, 520f)
+        val updated = (mutableState.value.sidebarWidth + delta)
+            .coerceIn(MinSidebarWidth, MaxSidebarWidth)
         mutableState.value = mutableState.value.copy(sidebarWidth = updated)
         sessionRepository.update { it.copy(sidebarWidth = updated) }
     }
 
-    fun setThemeMode(mode: ThemeMode) = settingsStore.update { it.copy(themeMode = mode) }
+    fun resetSidebarWidth() {
+        mutableState.value = mutableState.value.copy(sidebarWidth = DefaultSidebarWidth)
+        sessionRepository.update { it.copy(sidebarWidth = DefaultSidebarWidth) }
+    }
 
-    fun toggleTheme() {
-        val next = when (mutableState.value.settings.themeMode) {
-            ThemeMode.Light -> ThemeMode.Dark
-            ThemeMode.Dark -> ThemeMode.Light
-            ThemeMode.System -> ThemeMode.Light
-        }
+    fun setThemeMode(mode: ThemeMode) = settingsStore.update {
+        it.copy(themeMode = mode, themeId = null)
+    }
+
+    fun toggleTheme(currentlyDark: Boolean = mutableState.value.settings.themeMode == ThemeMode.Dark) {
+        val next = if (currentlyDark) ThemeMode.Light else ThemeMode.Dark
         setThemeMode(next)
     }
 

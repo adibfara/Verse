@@ -27,6 +27,7 @@ class ReferencesStore(private val fileSystem: SpaceFileSystem) {
 
     private val mutex = Mutex()
     private var references: ReferencesDocument? = null
+    private val pathToId = mutableMapOf<FilePath, Long>()
 
     suspend fun idFor(path: FilePath): Long? = mutex.withLock {
         loadIfNeeded()
@@ -68,6 +69,7 @@ class ReferencesStore(private val fileSystem: SpaceFileSystem) {
         }
         if (changed) {
             references = refs.copy(entries = updatedEntries)
+            rebuildIndexLocked()
             persist()
         }
         changed
@@ -82,12 +84,12 @@ class ReferencesStore(private val fileSystem: SpaceFileSystem) {
         }.keys
         if (removedKeys.isEmpty()) return@withLock emptySet()
         references = refs.copy(entries = refs.entries - removedKeys)
+        rebuildIndexLocked()
         persist()
         removedKeys.mapNotNull { it.toLongOrNull() }.toSet()
     }
 
-    private fun idForLocked(path: FilePath): Long? =
-        requireReferences().entries.entries.firstOrNull { it.value == path.value }?.key?.toLongOrNull()
+    private fun idForLocked(path: FilePath): Long? = pathToId[path]
 
     private fun mintIdLocked(path: FilePath): Long {
         val refs = requireReferences()
@@ -96,14 +98,25 @@ class ReferencesStore(private val fileSystem: SpaceFileSystem) {
             nextId = id + 1,
             entries = refs.entries + (id.toString() to path.value),
         )
+        pathToId[path] = id
         return id
+    }
+
+    private fun rebuildIndexLocked() {
+        pathToId.clear()
+        requireReferences().entries.forEach { (rawId, rawPath) ->
+            val id = rawId.toLongOrNull() ?: return@forEach
+            pathToId[FilePath(rawPath)] = id
+        }
     }
 
     private suspend fun loadIfNeeded() {
         if (references != null) return
         references = runCatching {
-            ReferencesJson.decodeFromString<ReferencesDocument>(fileSystem.readText(ReferencesPath))
+            val raw = fileSystem.readText(ReferencesPath).removePrefix("\uFEFF")
+            ReferencesJson.decodeFromString<ReferencesDocument>(raw)
         }.getOrDefault(ReferencesDocument())
+        rebuildIndexLocked()
     }
 
     private suspend fun persist() {

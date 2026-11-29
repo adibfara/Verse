@@ -1,14 +1,16 @@
 package com.github.adibfara.verse.feature.explorer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -17,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -25,16 +28,24 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
+import com.github.adibfara.verse.core.designsystem.component.VerseIcon
+import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
+import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.onBackgroundSecondaryClick
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.persistence.ExplorerLayoutMode
+import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerListMode
 import com.github.adibfara.verse.feature.explorer.ExplorerUiState
 import com.github.adibfara.verse.feature.explorer.TreeRow
+
+private const val ErrorBannerAlpha = 0.12f
 
 @Composable
 fun FileTree(
@@ -46,19 +57,14 @@ fun FileTree(
     showListModes: Boolean = false,
 ) {
     val colors = VerseTheme.colors
+    val isMobile = currentPlatformKind() == PlatformKind.Mobile
     val listState = rememberLazyListState()
     var listOrigin by remember { mutableStateOf(Offset.Zero) }
 
     val favoritesFilterActive = state.favoritesFilterEnabled && !showListModes
     val listMode = if (showListModes) state.listMode else ExplorerListMode.All
     val visibleRows = if (favoritesFilterActive) {
-        state.rows.filter { row ->
-            if (row.node.isDirectory) {
-                state.favoritedPaths.any { it.isDescendantOf(row.node.path) }
-            } else {
-                row.node.path in state.favoritedPaths
-            }
-        }
+        state.favoriteRows
     } else {
         state.rows
     }
@@ -67,10 +73,11 @@ fun FileTree(
         LaunchedEffect(Unit) { onEvent(ExplorerEvent.RefreshList) }
     }
 
-    LaunchedEffect(state.selectedPath, visibleRows, listMode) {
+    val latestVisibleRows by rememberUpdatedState(visibleRows)
+    LaunchedEffect(state.selectedPath, listMode) {
         if (listMode != ExplorerListMode.All) return@LaunchedEffect
         val target = state.selectedPath ?: return@LaunchedEffect
-        val index = visibleRows.indexOfFirst { it.node.path == target }
+        val index = latestVisibleRows.indexOfFirst { it.node.path == target }
         if (index >= 0) listState.animateScrollToItem(index)
     }
 
@@ -90,6 +97,14 @@ fun FileTree(
                 onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
                 showSortOrder = !showListModes,
                 showFavoritesFilter = !showListModes,
+            )
+            VerseDivider()
+        }
+
+        state.errorMessage?.let { message ->
+            ExplorerErrorBanner(
+                message = message,
+                onDismiss = { onEvent(ExplorerEvent.DismissError) },
             )
             VerseDivider()
         }
@@ -152,8 +167,11 @@ fun FileTree(
                         ExplorerListMode.All -> TreeContent(
                             state = state,
                             visibleRows = visibleRows,
+                            isLoading = state.isLoading,
                             emptyMessage = "This space is empty",
                             listState = listState,
+                            isMobile = isMobile,
+                            favoritesFilterActive = false,
                             onEvent = onEvent,
                         )
                     }
@@ -162,8 +180,15 @@ fun FileTree(
                 TreeContent(
                     state = state,
                     visibleRows = visibleRows,
+                    isLoading = if (favoritesFilterActive) {
+                        state.isFavoritesLoading && visibleRows.isEmpty()
+                    } else {
+                        state.isLoading
+                    },
                     emptyMessage = if (favoritesFilterActive) "No favorites yet" else "This space is empty",
                     listState = listState,
+                    isMobile = isMobile,
+                    favoritesFilterActive = favoritesFilterActive,
                     onEvent = onEvent,
                 )
             }
@@ -177,29 +202,90 @@ fun FileTree(
 }
 
 @Composable
+internal fun ExplorerErrorBanner(
+    message: String,
+    onDismiss: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.danger.copy(alpha = ErrorBannerAlpha))
+            .padding(start = spacing.sm, end = spacing.xs, top = spacing.xs, bottom = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        VerseText(
+            text = message,
+            modifier = Modifier.weight(1f),
+            style = VerseTheme.typography.uiSmall,
+            color = colors.danger,
+            maxLines = 2,
+        )
+        VerseIconButton(
+            icon = VerseIcons.Close,
+            contentDescription = "Dismiss error",
+            onClick = onDismiss,
+            iconSize = VerseTheme.sizes.iconSmall,
+        )
+    }
+}
+
+@Composable
 private fun TreeContent(
     state: ExplorerUiState,
     visibleRows: List<TreeRow>,
+    isLoading: Boolean,
     emptyMessage: String,
     listState: LazyListState,
+    isMobile: Boolean,
+    favoritesFilterActive: Boolean,
     onEvent: (ExplorerEvent) -> Unit,
 ) {
     when {
-        state.isLoading -> TreeMessage("Loading...")
+        isLoading -> TreeMessage("Loading...")
         visibleRows.isEmpty() -> TreeMessage(emptyMessage)
-        else -> LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(vertical = VerseTheme.spacing.xs),
-            state = listState,
-        ) {
-            items(items = visibleRows, key = { row: TreeRow -> row.node.path.value }) { row ->
-                FileTreeRow(
-                    row = row,
-                    isSelected = state.selectedPath == row.node.path,
-                    isFavorite = row.node.path in state.favoritedPaths,
-                    onActivate = { onEvent(ExplorerEvent.Activate(row.node)) },
-                    onSecondaryClick = { x, y ->
-                        onEvent(ExplorerEvent.OpenContextMenu(row.node, x, y))
-                    },
+        else -> Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(vertical = VerseTheme.spacing.xs),
+                state = listState,
+            ) {
+                items(items = visibleRows, key = { row: TreeRow -> row.node.path.value }) { row ->
+                    FileTreeRow(
+                        row = row,
+                        isSelected = state.selectedPath == row.node.path,
+                        isFavorite = row.node.path in state.favoritedPaths,
+                        isLocked = row.node.path in state.lockedPaths,
+                        customIcon = state.customIcons[row.node.path],
+                        onActivate = {
+                            if (favoritesFilterActive && row.node.isDirectory) {
+                                onEvent(ExplorerEvent.RevealFolder(row.node.path))
+                            } else {
+                                onEvent(ExplorerEvent.Activate(row.node))
+                            }
+                        },
+                        onSecondaryClick = { x, y ->
+                            onEvent(ExplorerEvent.OpenContextMenu(row.node, x, y))
+                        },
+                        onNewNoteInFolder = if (!isMobile && row.node.isDirectory) {
+                            { onEvent(ExplorerEvent.RequestNewNote(row.node.path)) }
+                        } else {
+                            null
+                        },
+                        onOpenMenu = if (!isMobile) {
+                            { x, y -> onEvent(ExplorerEvent.OpenContextMenu(row.node, x, y)) }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
+            if (!isMobile) {
+                VerseLazyVerticalScrollbar(
+                    listState = listState,
+                    modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
         }
@@ -223,6 +309,7 @@ private fun FlatListPage(
         nodes = nodes,
         selectedPath = state.selectedPath,
         favoritedPaths = favoritedPaths,
+        customIcons = state.customIcons,
         onActivate = { node ->
             if (node.isDirectory) {
                 onEvent(ExplorerEvent.RevealFolder(node.path))
@@ -247,12 +334,19 @@ private fun TreeMessage(message: String) {
 
 @Composable
 internal fun SpaceFooter(spaceName: String) {
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = VerseTheme.spacing.md, vertical = VerseTheme.spacing.sm),
-        contentAlignment = Alignment.CenterStart,
+            .padding(horizontal = VerseTheme.spacing.lg, vertical = VerseTheme.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
     ) {
+        VerseIcon(
+            icon = VerseIcons.Folder,
+            contentDescription = null,
+            tint = VerseTheme.colors.textMuted,
+            size = VerseTheme.sizes.iconSmall,
+        )
         VerseText(
             text = spaceName,
             style = VerseTheme.typography.uiLabel,

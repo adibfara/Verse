@@ -8,31 +8,36 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.adibfara.verse.app.di.AppLifecycleFlusher
 import com.github.adibfara.verse.app.ui.DesktopShell
+import com.github.adibfara.verse.app.ui.LinkNotePickerOverlay
 import com.github.adibfara.verse.app.ui.MobileShell
 import com.github.adibfara.verse.app.ui.WorkspaceEffects
 import com.github.adibfara.verse.app.ui.rememberLinkOpener
 import com.github.adibfara.verse.app.ui.rememberSpaceImageLoader
+import com.github.adibfara.verse.app.ui.resolveImageBytes
 import com.github.adibfara.verse.core.command.CommandId
 import com.github.adibfara.verse.core.command.CommandRegistry
 import com.github.adibfara.verse.core.command.Commands
 import com.github.adibfara.verse.core.command.commandShortcuts
+import com.github.adibfara.verse.core.common.currentTimeMillis
 import com.github.adibfara.verse.core.designsystem.theme.MobileUiScale
 import com.github.adibfara.verse.core.designsystem.theme.VerseSizes
 import com.github.adibfara.verse.core.designsystem.theme.VerseSpacing
@@ -40,34 +45,54 @@ import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.designsystem.theme.mobileSizes
 import com.github.adibfara.verse.core.designsystem.theme.mobileSpacing
 import com.github.adibfara.verse.core.designsystem.theme.resolveTheme
+import com.github.adibfara.verse.core.markdown.FormatAction
+import com.github.adibfara.verse.core.markdown.InlineFormat
+import com.github.adibfara.verse.core.markdown.MdRange
+import com.github.adibfara.verse.core.markdown.markdownAttachmentFor
+import com.github.adibfara.verse.core.markdown.markdownWebLinkFor
+import com.github.adibfara.verse.core.markdown.sanitizeAttachmentFileName
+import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.persistence.AppSettings
 import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
 import com.github.adibfara.verse.core.persistence.withAdjustedEditorFontSize
+import com.github.adibfara.verse.core.platform.ImagePicker
 import com.github.adibfara.verse.core.platform.LocationResolver
+import com.github.adibfara.verse.core.platform.PdfExportInput
 import com.github.adibfara.verse.core.platform.PlatformFolderPickerOverlay
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.PlatformStatusBarStyle
 import com.github.adibfara.verse.core.platform.SpeechRecognition
 import com.github.adibfara.verse.core.platform.SystemOpener
 import com.github.adibfara.verse.core.platform.currentPlatformKind
+import com.github.adibfara.verse.core.platform.exportMarkdownToPdf
 import com.github.adibfara.verse.feature.editor.EditorEvent
+import com.github.adibfara.verse.feature.editor.EditorUiState
 import com.github.adibfara.verse.feature.editor.EditorViewModel
-import com.github.adibfara.verse.feature.viewer.ui.LocalSpaceImageLoader
+import com.github.adibfara.verse.feature.editor.ui.AttachActions
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerViewModel
-import com.github.adibfara.verse.feature.settings.ui.SettingsPanel
+import com.github.adibfara.verse.feature.explorer.usecase.CreateNote
+import com.github.adibfara.verse.feature.icons.ui.IconPickerBottomSheet
+import com.github.adibfara.verse.feature.icons.ui.IconPickerDialog
 import com.github.adibfara.verse.feature.search.SearchAction
 import com.github.adibfara.verse.feature.search.SearchMode
 import com.github.adibfara.verse.feature.search.SearchViewModel
 import com.github.adibfara.verse.feature.search.ui.SearchOverlay
+import com.github.adibfara.verse.feature.settings.ui.SettingsPanel
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import com.github.adibfara.verse.feature.space.ui.SpacePickerScreen
 import com.github.adibfara.verse.feature.tabs.TabsEvent
 import com.github.adibfara.verse.feature.tabs.TabsViewModel
+import com.github.adibfara.verse.feature.viewer.ui.LocalSpaceImageLoader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+
+private const val MillisPerDay = 86_400_000L
 
 data class LaunchArguments(
     val initialFilePath: String? = null,
@@ -80,7 +105,7 @@ fun AppRoot(
 ) {
     val workspaceViewModel: WorkspaceViewModel = koinViewModel()
     val appState by workspaceViewModel.state.collectAsStateWithLifecycle()
-    val theme = resolveTheme(appState.themeMode)
+    val theme = resolveTheme(appState.themeMode, appState.themeId)
 
     LaunchedEffect(Unit) { workspaceViewModel.start(launchArguments) }
 
@@ -98,7 +123,12 @@ fun AppRoot(
         spacing = if (isMobile) mobileSpacing() else VerseSpacing(),
         sizes = if (isMobile) mobileSizes() else VerseSizes(),
     ) {
-        Box(modifier = Modifier.fillMaxSize().background(VerseTheme.colors.window)) {
+        val windowClip = if (windowChrome != null && !windowChrome.isMaximized) {
+            Modifier.clip(VerseTheme.shapes.window)
+        } else {
+            Modifier
+        }
+        Box(modifier = Modifier.fillMaxSize().then(windowClip).background(VerseTheme.colors.window)) {
             when {
                 !appState.isReady -> if (isMobile) StartupLoadingIndicator() else Unit
                 !appState.hasSpace -> SpacePickerScreen(
@@ -111,6 +141,7 @@ fun AppRoot(
                     isStorageAccessGranted = appState.isStorageAccessGranted,
                     onRequestStorageAccess = workspaceViewModel::requestStorageAccess,
                     onUseInternalFolder = workspaceViewModel::openInternalFolder,
+                    windowChrome = windowChrome,
                 )
 
                 else -> WorkspaceScreen(
@@ -130,8 +161,8 @@ private fun StartupLoadingIndicator() {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
             color = VerseTheme.colors.accent,
-            modifier = Modifier.size(28.dp),
-            strokeWidth = 2.5.dp,
+            modifier = Modifier.size(VerseTheme.sizes.iconLarge),
+            strokeWidth = VerseTheme.sizes.splitterActiveWidth,
         )
     }
 }
@@ -151,14 +182,31 @@ private fun WorkspaceScreen(
     val spaceRepository: SpaceRepository = koinInject()
     val systemOpener: SystemOpener = koinInject()
     val speechRecognition: SpeechRecognition = koinInject()
+    val imagePicker: ImagePicker = koinInject()
     val externalOpenRequests: ExternalOpenRequests = koinInject()
     val locationResolver: LocationResolver = koinInject()
+    val lifecycleFlusher: AppLifecycleFlusher = koinInject()
     var settingsVisible by remember { mutableStateOf(false) }
+    var linkPickerVisible by remember { mutableStateOf(false) }
+    var linkPickerFiles by remember { mutableStateOf<List<FileNode>>(emptyList()) }
+    var linkPickerLoading by remember { mutableStateOf(false) }
+    var shareSheetVisible by remember { mutableStateOf(false) }
+    var isExportingPdf by remember { mutableStateOf(false) }
+    var editorIconPickerVisible by remember { mutableStateOf(false) }
 
     val explorerState by explorerViewModel.state.collectAsStateWithLifecycle()
     val tabsState by tabsViewModel.state.collectAsStateWithLifecycle()
     val editorState by editorViewModel.state.collectAsStateWithLifecycle()
     val searchState by searchViewModel.state.collectAsStateWithLifecycle()
+
+    DisposableEffect(lifecycleFlusher, editorViewModel, workspaceViewModel) {
+        lifecycleFlusher.register("editor") { editorViewModel.flushAll() }
+        lifecycleFlusher.register("workspace") { workspaceViewModel.flush() }
+        onDispose {
+            lifecycleFlusher.unregister("editor")
+            lifecycleFlusher.unregister("workspace")
+        }
+    }
 
     WorkspaceEffects(
         workspaceViewModel = workspaceViewModel,
@@ -171,6 +219,7 @@ private fun WorkspaceScreen(
 
     val clipboard = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
+    val actionScope = rememberCoroutineScope()
     val imageLoader = rememberSpaceImageLoader(spaceRepository, editorState.path)
     val openLink = rememberLinkOpener(
         spaceRepository = spaceRepository,
@@ -180,12 +229,32 @@ private fun WorkspaceScreen(
         onUnresolved = { target ->
             editorViewModel.onEvent(EditorEvent.ReportError("Nothing in this space matches \"$target\""))
         },
+        onJumpToAnchor = { anchor ->
+            editorViewModel.onEvent(EditorEvent.JumpToAnchor(anchor))
+        },
+        onCreatedNote = { created ->
+            searchViewModel.invalidateFileCache()
+            editorViewModel.onEvent(EditorEvent.RequestFocusContent(created))
+        },
     )
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     LaunchedEffect(registry, appState.settings.keyBindingOverrides) {
         registry.setOverrides(appState.settings.commandBindingOverrides)
+    }
+
+    LaunchedEffect(linkPickerVisible) {
+        if (!linkPickerVisible) return@LaunchedEffect
+        val fileSystem = spaceRepository.current.value?.fileSystem
+        if (fileSystem == null) {
+            linkPickerFiles = emptyList()
+            linkPickerLoading = false
+            return@LaunchedEffect
+        }
+        linkPickerLoading = true
+        linkPickerFiles = runCatching { fileSystem.listFilesRecursively() }.getOrElse { emptyList() }
+        linkPickerLoading = false
     }
 
     val absolutePathOf: (FilePath) -> String = { path ->
@@ -215,16 +284,101 @@ private fun WorkspaceScreen(
     val onEditorCopyPath: () -> Unit = {
         editorState.path?.let { clipboard.setText(AnnotatedString(absolutePathOf(it))) }
     }
-    val onEditorShare: () -> Unit = {
-        editorState.path?.let { systemOpener.shareText(it.name, editorState.value.text) }
+    fun exportActiveMarkdown(closeShareSheet: Boolean = false) {
+        val currentEditor = editorViewModel.state.value
+        val path = currentEditor.path ?: return
+        val baseName = path.nameWithoutExtension.ifBlank { path.name }
+        val bytes = currentEditor.value.text.encodeToByteArray()
+        actionScope.launch {
+            runCatching {
+                systemOpener.shareFile("$baseName.md", "text/markdown", bytes)
+            }.onFailure { failure ->
+                editorViewModel.onEvent(
+                    EditorEvent.ReportError(failure.message ?: "Could not export Markdown"),
+                )
+            }
+            if (closeShareSheet) shareSheetVisible = false
+        }
     }
-    val voiceInputScope = rememberCoroutineScope()
+
+    fun exportActivePdf(closeShareSheet: Boolean = false) {
+        val currentEditor = editorViewModel.state.value
+        val path = currentEditor.path ?: return
+        if (isExportingPdf) return
+        val baseName = path.nameWithoutExtension.ifBlank { path.name }
+        val markdown = currentEditor.value.text
+        actionScope.launch {
+            isExportingPdf = true
+            try {
+                val pdfBytes = withContext(Dispatchers.Default) {
+                    exportMarkdownToPdf(
+                        PdfExportInput(
+                            title = baseName,
+                            markdown = markdown,
+                            resolveImageBytes = { target ->
+                                resolveImageBytes(spaceRepository, path, target)
+                            },
+                        ),
+                    )
+                }
+                systemOpener.shareFile("$baseName.pdf", "application/pdf", pdfBytes)
+            } catch (failure: Throwable) {
+                editorViewModel.onEvent(
+                    EditorEvent.ReportError(failure.message ?: "Could not export PDF"),
+                )
+            } finally {
+                isExportingPdf = false
+                if (closeShareSheet) shareSheetVisible = false
+            }
+        }
+    }
+
+    val onEditorShare: () -> Unit = {
+        if (currentPlatformKind() == PlatformKind.Mobile) {
+            if (editorViewModel.state.value.hasFile) {
+                shareSheetVisible = true
+            }
+        } else {
+            editorState.path?.let { systemOpener.shareText(it.name, editorState.value.text) }
+        }
+    }
+    val onCopyMarkdown: () -> Unit = {
+        clipboard.setText(AnnotatedString(editorViewModel.state.value.value.text))
+        shareSheetVisible = false
+    }
+    val onOpenDailyNote: () -> Unit = {
+        actionScope.launch {
+            val fileSystem = spaceRepository.current.value?.fileSystem ?: return@launch
+            val today = isoDateFromMillis(currentTimeMillis())
+            val dailyFolder = FilePath("Daily")
+            val dailyPath = dailyFolder.child("$today.md")
+            runCatching {
+                if (!fileSystem.exists(dailyFolder)) {
+                    fileSystem.createDirectory(FilePath.Root, "Daily")
+                }
+                if (!fileSystem.exists(dailyPath)) {
+                    fileSystem.createFile(dailyFolder, "$today.md")
+                    searchViewModel.invalidateFileCache()
+                }
+                tabsViewModel.onEvent(TabsEvent.OpenPath(dailyPath))
+                editorViewModel.onEvent(EditorEvent.RequestFocusContent(dailyPath))
+            }
+        }
+        Unit
+    }
+    val onCloseSpaceSafely: () -> Unit = {
+        actionScope.launch {
+            editorViewModel.flushAndCloseSpace()
+            workspaceViewModel.closeSpace()
+        }
+        Unit
+    }
     val onEditorVoiceInput: (() -> Unit)? = if (speechRecognition.isSupported) {
         {
-            voiceInputScope.launch {
+            actionScope.launch {
                 val recognized = speechRecognition.recognizeSpeech()
                 if (!recognized.isNullOrBlank()) {
-                    val value = editorState.value
+                    val value = editorViewModel.state.value.value
                     val insertAt = value.selection.start.coerceIn(0, value.text.length)
                     val deleteEnd = value.selection.end.coerceIn(insertAt, value.text.length)
                     val updatedText = value.text.replaceRange(insertAt, deleteEnd, recognized)
@@ -244,37 +398,237 @@ private fun WorkspaceScreen(
         null
     }
 
+    fun selectedLabelOf(editor: EditorUiState): String? {
+        val value = editor.value
+        if (value.selection.collapsed) return null
+        val start = value.selection.min.coerceIn(0, value.text.length)
+        val end = value.selection.max.coerceIn(start, value.text.length)
+        if (end <= start) return null
+        return value.text.substring(start, end)
+    }
+
+    fun importAndAttachImage(fromCamera: Boolean) {
+        actionScope.launch {
+            val picked = if (fromCamera) imagePicker.captureFromCamera() else imagePicker.pickFromGallery()
+            if (picked == null || picked.bytes.isEmpty()) return@launch
+            val opened = spaceRepository.current.value ?: return@launch
+            val fileSystem = opened.fileSystem
+            val existingRelative = picked.sourceAbsolutePath?.let { source ->
+                locationResolver.relativize(opened.space.location, source)
+            }
+            val savedPath = if (existingRelative != null) {
+                FilePath(existingRelative)
+            } else {
+                val attachmentsDir = FilePath("Attachments")
+                val safeName = sanitizeAttachmentFileName(
+                    rawName = picked.fileName,
+                    fallbackBase = if (fromCamera) "photo" else "image",
+                )
+                runCatching {
+                    val hadDir = fileSystem.exists(attachmentsDir)
+                    if (!hadDir) {
+                        fileSystem.createDirectory(FilePath.Root, attachmentsDir.name)
+                    }
+                    val target = fileSystem.createFile(attachmentsDir, safeName)
+                    fileSystem.writeBytes(target, picked.bytes)
+                    searchViewModel.invalidateFileCache()
+                    if (!hadDir) {
+                        explorerViewModel.onEvent(ExplorerEvent.Refresh(FilePath.Root))
+                    }
+                    explorerViewModel.onEvent(ExplorerEvent.Refresh(attachmentsDir))
+                    target
+                }.getOrElse { failure ->
+                    editorViewModel.onEvent(
+                        EditorEvent.ReportError(failure.message ?: "Could not save image"),
+                    )
+                    return@launch
+                }
+            }
+            val currentEditor = editorViewModel.state.value
+            when {
+                currentEditor.hasFile && currentEditor.kind.isEditable && !currentEditor.isLocked -> {
+                    val snippet = markdownAttachmentFor(
+                        targetPath = savedPath,
+                        kind = FileKind.Image,
+                        activeFile = currentEditor.path,
+                        selectedLabel = selectedLabelOf(currentEditor),
+                    )
+                    editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertText(snippet)))
+                }
+
+                !currentEditor.hasFile -> tabsViewModel.onEvent(TabsEvent.OpenPath(savedPath))
+
+                currentEditor.isLocked -> editorViewModel.onEvent(
+                    EditorEvent.ReportError("Unlock this note to insert images"),
+                )
+
+                else -> tabsViewModel.onEvent(TabsEvent.OpenPath(savedPath))
+            }
+        }
+    }
+
+    val onAttachNewNote: () -> Unit = {
+        val currentEditor = editorViewModel.state.value
+        if (currentEditor.hasFile && currentEditor.kind == FileKind.Markdown && !currentEditor.isLocked) {
+            explorerViewModel.onEvent(ExplorerEvent.RequestNewLinkedNote(currentEditor.path?.parent))
+        } else {
+            explorerViewModel.onEvent(ExplorerEvent.RequestNewNote(null))
+        }
+    }
+
+    val onOpenLinkPicker: () -> Unit = {
+        val currentEditor = editorViewModel.state.value
+        when {
+            !currentEditor.hasFile || !currentEditor.kind.isEditable -> editorViewModel.onEvent(
+                EditorEvent.ReportError("Open a note to insert a link"),
+            )
+
+            currentEditor.isLocked -> editorViewModel.onEvent(
+                EditorEvent.ReportError("Unlock this note to insert links"),
+            )
+
+            else -> linkPickerVisible = true
+        }
+    }
+
+    val attachActions = AttachActions(
+        onNewNote = onAttachNewNote,
+        onPickImage = { importAndAttachImage(fromCamera = false) },
+        onLinkNote = onOpenLinkPicker,
+        onTakePhoto = if (imagePicker.supportsCamera) {
+            { importAndAttachImage(fromCamera = true) }
+        } else {
+            null
+        },
+    )
+
+    fun openOrToggleSearch(mode: SearchMode) {
+        val current = searchViewModel.state.value
+        if (current.isOpen && current.mode == mode) {
+            searchViewModel.close()
+        } else {
+            searchViewModel.open(mode)
+        }
+    }
+
     val handleCommand: (CommandId) -> Boolean = handler@{ id ->
         Commands.tabIndexOf(id)?.let { index ->
             tabsViewModel.onEvent(TabsEvent.JumpTo(index))
             return@handler true
         }
+        val currentSelection = editorViewModel.state.value.value.selection
+        val selectionRange = MdRange(currentSelection.min, currentSelection.max)
+        Commands.headingLevelOf(id)?.let { level ->
+            editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.SetHeading(selectionRange.start, level)))
+            return@handler true
+        }
         when (id) {
             Commands.NewNote.id -> explorerViewModel.onEvent(ExplorerEvent.RequestNewNote(null))
             Commands.NewFolder.id -> explorerViewModel.onEvent(ExplorerEvent.RequestNewFolder(null))
+            Commands.OpenDailyNote.id -> onOpenDailyNote()
+            Commands.ExportMarkdown.id -> exportActiveMarkdown()
+            Commands.ExportPdf.id -> exportActivePdf()
             Commands.Save.id -> editorViewModel.onEvent(EditorEvent.Save)
+            Commands.Find.id -> editorViewModel.onEvent(EditorEvent.OpenFind(showReplace = false))
+            Commands.Replace.id -> editorViewModel.onEvent(EditorEvent.OpenFind(showReplace = true))
+            Commands.ToggleBold.id ->
+                editorViewModel.onEvent(
+                    EditorEvent.ApplyFormat(
+                        FormatAction.ToggleInline(
+                            selectionRange,
+                            InlineFormat.Bold
+                        )
+                    )
+                )
+
+            Commands.ToggleItalic.id ->
+                editorViewModel.onEvent(
+                    EditorEvent.ApplyFormat(
+                        FormatAction.ToggleInline(
+                            selectionRange,
+                            InlineFormat.Italic
+                        )
+                    )
+                )
+
+            Commands.ToggleStrikethrough.id ->
+                editorViewModel.onEvent(
+                    EditorEvent.ApplyFormat(
+                        FormatAction.ToggleInline(
+                            selectionRange,
+                            InlineFormat.Strikethrough
+                        )
+                    )
+                )
+
+            Commands.ToggleInlineCode.id ->
+                editorViewModel.onEvent(
+                    EditorEvent.ApplyFormat(
+                        FormatAction.ToggleInline(
+                            selectionRange,
+                            InlineFormat.Code
+                        )
+                    )
+                )
+
+            Commands.ToggleHighlight.id ->
+                editorViewModel.onEvent(
+                    EditorEvent.ApplyFormat(
+                        FormatAction.ToggleInline(
+                            selectionRange,
+                            InlineFormat.Highlight
+                        )
+                    )
+                )
+
+            Commands.InsertLink.id ->
+                editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.ToggleLink(selectionRange)))
+
+            Commands.LinkNote.id -> onOpenLinkPicker()
+            Commands.InsertImage.id -> importAndAttachImage(fromCamera = false)
+            Commands.AttachNewNote.id -> onAttachNewNote()
+            Commands.ToggleTask.id ->
+                editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.ToggleTaskAtCaret))
+
+            Commands.DuplicateLine.id ->
+                editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.DuplicateLines))
+
+            Commands.MoveLineUp.id ->
+                editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.MoveLines(up = true)))
+
+            Commands.MoveLineDown.id ->
+                editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.MoveLines(up = false)))
             Commands.CloseTab.id -> tabsViewModel.onEvent(TabsEvent.CloseActive)
+            Commands.CloseOtherTabs.id -> tabsState.activeTabId?.let {
+                tabsViewModel.onEvent(TabsEvent.CloseOthers(it))
+            }
+
+            Commands.CloseAllTabs.id -> tabsViewModel.onEvent(TabsEvent.CloseAll)
             Commands.NextTab.id -> tabsViewModel.onEvent(TabsEvent.Next)
             Commands.PreviousTab.id -> tabsViewModel.onEvent(TabsEvent.Previous)
             Commands.ToggleLivePreview.id -> editorViewModel.onEvent(EditorEvent.ToggleLivePreview)
             Commands.ToggleRawMode.id -> editorViewModel.onEvent(EditorEvent.ToggleRawMode)
             Commands.ToggleSidebar.id -> workspaceViewModel.toggleSidebar()
-            Commands.ToggleTheme.id -> workspaceViewModel.toggleTheme()
+            Commands.ToggleFocusMode.id -> workspaceViewModel.toggleFocusMode()
+            Commands.ToggleTheme.id -> workspaceViewModel.toggleTheme(isDarkTheme)
             Commands.ToggleFormattingToolbar.id -> workspaceViewModel.updateSettings {
                 it.copy(showFormattingToolbar = !it.showFormattingToolbar)
             }
             Commands.IncreaseFontSize.id -> workspaceViewModel.updateSettings {
                 it.withAdjustedEditorFontSize(EditorFontSizeStep)
             }
-
             Commands.DecreaseFontSize.id -> workspaceViewModel.updateSettings {
                 it.withAdjustedEditorFontSize(-EditorFontSizeStep)
             }
-            Commands.OpenSettings.id -> settingsVisible = true
-            Commands.CloseSpace.id -> workspaceViewModel.closeSpace()
-            Commands.QuickOpen.id -> searchViewModel.open(SearchMode.QuickOpen)
-            Commands.SearchInFiles.id -> searchViewModel.open(SearchMode.ContentSearch)
-            Commands.CommandPalette.id -> searchViewModel.open(SearchMode.CommandPalette)
+            Commands.ResetFontSize.id -> workspaceViewModel.updateSettings {
+                it.copy(editorFontSize = AppSettings().editorFontSize)
+            }
+
+            Commands.OpenSettings.id -> settingsVisible = !settingsVisible
+            Commands.CloseSpace.id -> onCloseSpaceSafely()
+            Commands.QuickOpen.id -> openOrToggleSearch(SearchMode.QuickOpen)
+            Commands.SearchInFiles.id -> openOrToggleSearch(SearchMode.ContentSearch)
+            Commands.CommandPalette.id -> openOrToggleSearch(SearchMode.CommandPalette)
             else -> return@handler false
         }
         true
@@ -283,7 +637,12 @@ private fun WorkspaceScreen(
     LaunchedEffect(searchViewModel) {
         searchViewModel.actions.collect { action ->
             when (action) {
-                is SearchAction.OpenFile -> tabsViewModel.onEvent(TabsEvent.OpenPath(action.path))
+                is SearchAction.OpenFile -> {
+                    tabsViewModel.onEvent(TabsEvent.OpenPath(action.path))
+                    action.lineNumber?.let { line ->
+                        editorViewModel.onEvent(EditorEvent.JumpToLine(action.path, line))
+                    }
+                }
                 is SearchAction.RunCommand -> handleCommand(action.id)
             }
         }
@@ -327,7 +686,9 @@ private fun WorkspaceScreen(
                 onEditorEvent = editorViewModel::onEvent,
                 onToggleSidebar = workspaceViewModel::toggleSidebar,
                 onResizeSidebar = workspaceViewModel::resizeSidebar,
-                onToggleTheme = workspaceViewModel::toggleTheme,
+                onResetSidebarWidth = workspaceViewModel::resetSidebarWidth,
+                onToggleFocusMode = workspaceViewModel::toggleFocusMode,
+                onToggleTheme = { workspaceViewModel.toggleTheme(isDarkTheme) },
                 onToggleFormattingToolbar = {
                     workspaceViewModel.updateSettings {
                         it.copy(showFormattingToolbar = !it.showFormattingToolbar)
@@ -335,11 +696,16 @@ private fun WorkspaceScreen(
                 },
                 onOpenSettings = { settingsVisible = true },
                 onOpenQuickOpen = { searchViewModel.open(SearchMode.QuickOpen) },
+                onOpenDailyNote = onOpenDailyNote,
+                onNewNote = { explorerViewModel.onEvent(ExplorerEvent.RequestNewNote(null)) },
                 onOpenInDefaultApplication = {
                     editorState.path?.let { systemOpener.openInDefaultApplication(absolutePathOf(it)) }
                 },
                 onRevealInFileManager = {
                     editorState.path?.let { systemOpener.revealInFileManager(absolutePathOf(it)) }
+                },
+                onRevealTabInFileManager = { path ->
+                    systemOpener.revealInFileManager(absolutePathOf(path))
                 },
                 onOpenLink = openLink,
                 onCopyPath = { clipboard.setText(AnnotatedString(it)) },
@@ -349,11 +715,14 @@ private fun WorkspaceScreen(
                 onEditorRequestRename = onEditorRequestRename,
                 onEditorRequestMove = onEditorRequestMove,
                 onEditorRequestDelete = onEditorRequestDelete,
+                shortcutFor = { commandId -> registry.bindingFor(commandId)?.label },
                 modifier = shellModifier,
                 fontSize = appState.settings.editorFontSize,
                 onAdjustFontSize = { delta ->
                     workspaceViewModel.updateSettings { it.withAdjustedEditorFontSize(delta) }
                 },
+                attachActions = attachActions,
+                onPickEditorIcon = { editorIconPickerVisible = true },
             )
         } else {
             MobileShell(
@@ -365,7 +734,7 @@ private fun WorkspaceScreen(
                 onExplorerEvent = explorerViewModel::onEvent,
                 onTabsEvent = tabsViewModel::onEvent,
                 onEditorEvent = editorViewModel::onEvent,
-                onToggleTheme = workspaceViewModel::toggleTheme,
+                onToggleTheme = { workspaceViewModel.toggleTheme(isDarkTheme) },
                 onOpenInDefaultApplication = {
                     editorState.path?.let { systemOpener.openInDefaultApplication(absolutePathOf(it)) }
                 },
@@ -388,6 +757,14 @@ private fun WorkspaceScreen(
                 onAdjustFontSize = { delta ->
                     workspaceViewModel.updateSettings { it.withAdjustedEditorFontSize(delta) }
                 },
+                attachActions = attachActions,
+                shareSheetVisible = shareSheetVisible,
+                isExportingPdf = isExportingPdf,
+                onShareMarkdown = { exportActiveMarkdown(closeShareSheet = true) },
+                onSharePdf = { exportActivePdf(closeShareSheet = true) },
+                onCopyMarkdown = onCopyMarkdown,
+                onDismissShareSheet = { shareSheetVisible = false },
+                onPickEditorIcon = { editorIconPickerVisible = true },
             )
         }
 
@@ -409,7 +786,7 @@ private fun WorkspaceScreen(
                 },
                 onCloseSpace = {
                     settingsVisible = false
-                    workspaceViewModel.closeSpace()
+                    onCloseSpaceSafely()
                 },
                 onDismiss = { settingsVisible = false },
             )
@@ -423,7 +800,101 @@ private fun WorkspaceScreen(
                 onActivate = searchViewModel::activate,
                 onActivateSelected = searchViewModel::activateSelected,
                 onDismiss = searchViewModel::close,
+                onEvent = searchViewModel::onEvent,
             )
         }
+
+        if (linkPickerVisible) {
+            LinkNotePickerOverlay(
+                files = linkPickerFiles,
+                activeFile = editorState.path,
+                isLoading = linkPickerLoading,
+                onSelectFile = { node ->
+                    val currentEditor = editorViewModel.state.value
+                    if (currentEditor.hasFile && currentEditor.kind.isEditable && !currentEditor.isLocked) {
+                        val snippet = markdownAttachmentFor(
+                            targetPath = node.path,
+                            kind = node.kind,
+                            activeFile = currentEditor.path,
+                            selectedLabel = selectedLabelOf(currentEditor),
+                        )
+                        editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertText(snippet)))
+                    }
+                },
+                onInsertWebLink = { url ->
+                    val currentEditor = editorViewModel.state.value
+                    if (currentEditor.hasFile && currentEditor.kind.isEditable && !currentEditor.isLocked) {
+                        val snippet = markdownWebLinkFor(url, selectedLabelOf(currentEditor))
+                        editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertText(snippet)))
+                    }
+                },
+                onCreateAndLinkNote = { name ->
+                    actionScope.launch {
+                        val fileSystem = spaceRepository.current.value?.fileSystem ?: return@launch
+                        val currentEditor = editorViewModel.state.value
+                        val parent = currentEditor.path?.parent ?: FilePath.Root
+                        val created = runCatching { CreateNote(fileSystem)(parent, name) }.getOrElse { failure ->
+                            editorViewModel.onEvent(
+                                EditorEvent.ReportError(failure.message ?: "Could not create note"),
+                            )
+                            return@launch
+                        }
+                        searchViewModel.invalidateFileCache()
+                        explorerViewModel.onEvent(ExplorerEvent.Refresh(parent))
+                        val freshEditor = editorViewModel.state.value
+                        if (freshEditor.hasFile && freshEditor.kind.isEditable && !freshEditor.isLocked) {
+                            val snippet = markdownAttachmentFor(
+                                targetPath = created,
+                                kind = FileKind.Markdown,
+                                activeFile = freshEditor.path,
+                                selectedLabel = selectedLabelOf(freshEditor),
+                            )
+                            editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertText(snippet)))
+                        }
+                    }
+                },
+                onDismiss = { linkPickerVisible = false },
+            )
+        }
+
+        if (editorIconPickerVisible) {
+            if (currentPlatformKind() == PlatformKind.Desktop) {
+                IconPickerDialog(
+                    currentIcon = editorState.icon,
+                    onSelect = { icon ->
+                        editorViewModel.onEvent(EditorEvent.SetIcon(icon))
+                        editorIconPickerVisible = false
+                    },
+                    onDismiss = { editorIconPickerVisible = false },
+                )
+            } else {
+                IconPickerBottomSheet(
+                    currentIcon = editorState.icon,
+                    onSelect = { icon ->
+                        editorViewModel.onEvent(EditorEvent.SetIcon(icon))
+                        editorIconPickerVisible = false
+                    },
+                    onDismiss = { editorIconPickerVisible = false },
+                )
+            }
+        }
     }
+}
+
+private fun isoDateFromMillis(millis: Long): String {
+    val epochDays = millis / MillisPerDay
+    val shifted = epochDays + 719_468L
+    val era = (if (shifted >= 0) shifted else shifted - 146_096L) / 146_097L
+    val dayOfEra = shifted - era * 146_097L
+    val yearOfEra = (dayOfEra - dayOfEra / 1_460L + dayOfEra / 36_524L - dayOfEra / 146_096L) / 365L
+    val rawYear = yearOfEra + era * 400L
+    val dayOfYear = dayOfEra - (365L * yearOfEra + yearOfEra / 4L - yearOfEra / 100L)
+    val monthPart = (5L * dayOfYear + 2L) / 153L
+    val day = dayOfYear - (153L * monthPart + 2L) / 5L + 1L
+    val month = monthPart + if (monthPart < 10L) 3L else -9L
+    val year = rawYear + if (month <= 2L) 1L else 0L
+    val y = year.toString().padStart(4, '0')
+    val m = month.toString().padStart(2, '0')
+    val d = day.toString().padStart(2, '0')
+    return "$y-$m-$d"
 }

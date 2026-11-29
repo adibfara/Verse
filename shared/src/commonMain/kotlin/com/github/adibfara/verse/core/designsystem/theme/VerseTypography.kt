@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.sp
 
 @Immutable
 data class VerseTypography(
+    val brandTitle: TextStyle,
     val uiTitle: TextStyle,
     val uiBody: TextStyle,
     val uiLabel: TextStyle,
@@ -24,6 +25,7 @@ data class VerseTypography(
     val editorHeading5: TextStyle,
     val editorHeading6: TextStyle,
     val editorCode: TextStyle,
+    val editorTable: TextStyle,
     val editorRaw: TextStyle,
 ) {
     fun headingFor(level: Int): TextStyle = when (level) {
@@ -39,6 +41,12 @@ data class VerseTypography(
 fun VerseTypography(editorFontSize: Float = 16.5f, uiScale: Float = 1f): VerseTypography {
     val body = editorFontSize.sp
     return VerseTypography(
+        brandTitle = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.025).em,
+        ),
         uiTitle = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontSize = 15.sp * uiScale,
@@ -58,12 +66,14 @@ fun VerseTypography(editorFontSize: Float = 16.5f, uiScale: Float = 1f): VerseTy
             fontFamily = FontFamily.SansSerif,
             fontSize = 11.5.sp * uiScale,
             fontWeight = FontWeight.Normal,
+            letterSpacing = 0.015.em,
         ),
         noteTitle = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontSize = body * 2.4f,
             fontWeight = FontWeight.Bold,
             lineHeight = 1.25.em,
+            letterSpacing = (-0.02).em,
         ),
         tabTitle = TextStyle(
             fontFamily = FontFamily.SansSerif,
@@ -78,48 +88,56 @@ fun VerseTypography(editorFontSize: Float = 16.5f, uiScale: Float = 1f): VerseTy
         editorBody = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontSize = body,
-            lineHeight = 1.9.em,
+            lineHeight = 1.55.em,
         ),
         editorHeading1 = TextStyle(
             fontFamily = FontFamily.SansSerif,
-            fontSize = body * 2.0f,
+            fontSize = body * 1.875f,
             fontWeight = FontWeight.Bold,
-            lineHeight = 1.3.em,
+            lineHeight = 1.25.em,
+            letterSpacing = (-0.02).em,
         ),
         editorHeading2 = TextStyle(
             fontFamily = FontFamily.SansSerif,
-            fontSize = body * 1.6f,
+            fontSize = body * 1.45f,
             fontWeight = FontWeight.Bold,
             lineHeight = 1.3.em,
+            letterSpacing = (-0.015).em,
         ),
         editorHeading3 = TextStyle(
             fontFamily = FontFamily.SansSerif,
-            fontSize = body * 1.35f,
+            fontSize = body * 1.22f,
             fontWeight = FontWeight.Bold,
             lineHeight = 1.35.em,
+            letterSpacing = (-0.01).em,
         ),
         editorHeading4 = TextStyle(
             fontFamily = FontFamily.SansSerif,
-            fontSize = body * 1.18f,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = body * 1.08f,
+            fontWeight = FontWeight.Bold,
             lineHeight = 1.4.em,
         ),
         editorHeading5 = TextStyle(
             fontFamily = FontFamily.SansSerif,
-            fontSize = body * 1.08f,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = body * 0.96f,
+            fontWeight = FontWeight.Bold,
             lineHeight = 1.45.em,
         ),
         editorHeading6 = TextStyle(
             fontFamily = FontFamily.SansSerif,
-            fontSize = body,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = 1.5.em,
+            fontSize = body * 0.92f,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 1.45.em,
         ),
         editorCode = TextStyle(
             fontFamily = FontFamily.Monospace,
-            fontSize = body * 0.92f,
-            lineHeight = 1.5.em,
+            fontSize = body * 0.85f,
+            lineHeight = 1.45.em,
+        ),
+        editorTable = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontSize = body * 0.90f,
+            lineHeight = 1.4.em,
         ),
         editorRaw = TextStyle(
             fontFamily = FontFamily.Monospace,

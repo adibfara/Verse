@@ -1,13 +1,18 @@
 package com.github.adibfara.verse.feature.explorer.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,15 +20,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
@@ -31,6 +40,12 @@ import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.itemActions
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.feature.explorer.TreeRow
+import com.github.adibfara.verse.feature.icons.ui.NodeIcon
+
+private const val ExpandedChevronDegrees = 90f
+private const val CollapsedChevronDegrees = 0f
+private const val IndentGuideAlpha = 0.6f
+private val ChevronSize = 12.dp
 
 @Composable
 fun FileTreeRow(
@@ -40,67 +55,231 @@ fun FileTreeRow(
     onSecondaryClick: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
     isFavorite: Boolean = false,
+    isLocked: Boolean = false,
+    customIcon: String? = null,
+    onNewNoteInFolder: (() -> Unit)? = null,
+    onOpenMenu: ((Int, Int) -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val colors = VerseTheme.colors
     val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    val motion = VerseTheme.motion
     var rowOrigin by remember { mutableStateOf(Offset.Zero) }
 
-    val background = when {
+    val targetBackground = when {
         isSelected -> colors.surfaceSelected
         hovered -> colors.surfaceHover
-        else -> Color.Transparent
+        else -> colors.surfaceHover.copy(alpha = 0f)
     }
+    val background by animateColorAsState(
+        targetValue = targetBackground,
+        animationSpec = tween(motion.fastMillis),
+    )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (row.isExpanded) ExpandedChevronDegrees else CollapsedChevronDegrees,
+        animationSpec = tween(motion.fastMillis),
+    )
 
-    Row(
+    val indentGuideColor = colors.indentGuide.copy(alpha = IndentGuideAlpha)
+    val baseStartPadding = spacing.md
+    val innerStartPadding = spacing.sm
+    val indentStep = sizes.indentStep
+    val guideStrokeWidth = sizes.borderWidth
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(sizes.rowHeight)
-            .padding(horizontal = VerseTheme.spacing.xs, vertical = 1.dp)
-            .background(background, VerseTheme.shapes.small)
-            .hoverable(interactionSource)
-            .onGloballyPositioned { rowOrigin = it.positionInRoot() }
-            .itemActions(
-                key = row.node.path,
-                interactionSource = interactionSource,
-                onActivate = onActivate,
-                onContextMenu = { position ->
-                    onSecondaryClick(
-                        (rowOrigin.x + position.x).toInt(),
-                        (rowOrigin.y + position.y).toInt(),
-                    )
-                },
-            )
-            .padding(start = sizes.indentStep * row.depth),
-        verticalAlignment = Alignment.CenterVertically,
+            .drawBehind {
+                if (row.depth > 0) {
+                    val strokeWidth = guideStrokeWidth.toPx()
+                    val baseOffset = (baseStartPadding + innerStartPadding + ChevronSize / 2).toPx()
+                    val stepPx = indentStep.toPx()
+                    for (level in 0 until row.depth) {
+                        val x = baseOffset + stepPx * level
+                        drawLine(
+                            color = indentGuideColor,
+                            start = Offset(x, 0f),
+                            end = Offset(x, size.height),
+                            strokeWidth = strokeWidth,
+                        )
+                    }
+                }
+            }
+            .padding(
+                start = baseStartPadding + indentStep * row.depth,
+                end = spacing.md,
+                top = sizes.borderWidth,
+                bottom = sizes.borderWidth,
+            ),
     ) {
-        Box(modifier = Modifier.size(sizes.icon), contentAlignment = Alignment.Center) {
-            if (row.node.isDirectory) {
-                VerseIcon(
-                    icon = if (row.isExpanded) VerseIcons.ChevronDown else VerseIcons.ChevronRight,
-                    contentDescription = if (row.isExpanded) "Collapse" else "Expand",
-                    tint = colors.textMuted,
-                    size = 14.dp,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(background, VerseTheme.shapes.medium)
+                .hoverable(interactionSource)
+                .onGloballyPositioned { rowOrigin = it.positionInRoot() }
+                .itemActions(
+                    key = row.node.path,
+                    interactionSource = interactionSource,
+                    onActivate = onActivate,
+                    onContextMenu = { position ->
+                        onSecondaryClick(
+                            (rowOrigin.x + position.x).toInt(),
+                            (rowOrigin.y + position.y).toInt(),
+                        )
+                    },
+                ),
+        ) {
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(sizes.explorerActiveIndicatorWidth)
+                        .height(sizes.iconSmall)
+                        .background(colors.accent, VerseTheme.shapes.round),
                 )
             }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = innerStartPadding),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (row.node.isDirectory) {
+                    VerseIcon(
+                        icon = VerseIcons.ChevronRight,
+                        contentDescription = if (row.isExpanded) "Collapse" else "Expand",
+                        tint = colors.textMuted,
+                        size = ChevronSize,
+                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
+                    )
+                    Spacer(modifier = Modifier.width(spacing.xs))
+                    NodeIcon(
+                        customIcon = customIcon,
+                        isDirectory = true,
+                        isExpanded = row.isExpanded,
+                        size = sizes.iconSmall,
+                        tint = if (isSelected) colors.accent else colors.textMuted,
+                    )
+                    Spacer(modifier = Modifier.width(spacing.sm))
+                    VerseText(
+                        text = row.node.name,
+                        modifier = Modifier.weight(1f),
+                        style = VerseTheme.typography.treeItem.copy(fontWeight = FontWeight.Medium),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                    )
+                } else {
+                    NodeIcon(
+                        customIcon = customIcon,
+                        isDirectory = false,
+                        kind = row.node.kind,
+                        size = sizes.iconSmall,
+                        tint = if (isSelected) colors.accent else colors.textMuted,
+                    )
+                    Spacer(modifier = Modifier.width(spacing.sm))
+                    VerseText(
+                        text = row.node.path.nameWithoutExtension,
+                        modifier = Modifier.weight(1f),
+                        style = VerseTheme.typography.treeItem.copy(
+                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                        ),
+                        color = if (isSelected || hovered) colors.textPrimary else colors.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+
+                if (hovered && (onNewNoteInFolder != null || onOpenMenu != null)) {
+                    Spacer(modifier = Modifier.width(spacing.xs))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                    ) {
+                        onNewNoteInFolder?.let { createNote ->
+                            RowActionButton(
+                                icon = VerseIcons.Plus,
+                                contentDescription = "New note in folder",
+                                onClick = createNote,
+                            )
+                        }
+                        onOpenMenu?.let { openMenu ->
+                            var menuOrigin by remember { mutableStateOf(Offset.Zero) }
+                            var menuHeight by remember { mutableIntStateOf(0) }
+                            RowActionButton(
+                                icon = VerseIcons.MoreHorizontal,
+                                contentDescription = "More actions",
+                                onClick = {
+                                    openMenu(
+                                        menuOrigin.x.toInt(),
+                                        (menuOrigin.y + menuHeight).toInt(),
+                                    )
+                                },
+                                modifier = Modifier.onGloballyPositioned { coordinates ->
+                                    menuOrigin = coordinates.positionInRoot()
+                                    menuHeight = coordinates.size.height
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    if (isLocked) {
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        VerseIcon(
+                            icon = VerseIcons.Lock,
+                            contentDescription = "Locked",
+                            tint = colors.textMuted,
+                            size = sizes.iconSmall,
+                        )
+                    }
+                    if (isFavorite) {
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        VerseIcon(
+                            icon = VerseIcons.HeartFilled,
+                            contentDescription = "Favorite",
+                            tint = colors.accent,
+                            size = sizes.iconSmall,
+                        )
+                    }
+                }
+            }
         }
-        Spacer(modifier = Modifier.width(VerseTheme.spacing.xs))
-        VerseText(
-            text = if (row.node.isDirectory) row.node.name else row.node.path.nameWithoutExtension,
-            modifier = Modifier.weight(1f, fill = false),
-            style = VerseTheme.typography.treeItem,
-            color = if (row.node.isDirectory) colors.textPrimary else colors.textSecondary,
-            maxLines = 1,
+    }
+}
+
+@Composable
+private fun RowActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val colors = VerseTheme.colors
+    val background by animateColorAsState(
+        targetValue = if (hovered) colors.surfaceSelected else colors.surfaceSelected.copy(alpha = 0f),
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    Box(
+        modifier = modifier
+            .size(VerseTheme.sizes.iconButtonSmall)
+            .background(background, VerseTheme.shapes.small)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        VerseIcon(
+            icon = icon,
+            contentDescription = contentDescription,
+            tint = if (hovered) colors.textPrimary else colors.textMuted,
+            size = VerseTheme.sizes.iconSmall,
         )
-        if (isFavorite) {
-            Spacer(modifier = Modifier.width(VerseTheme.spacing.xs))
-            VerseIcon(
-                icon = VerseIcons.HeartFilled,
-                contentDescription = "Favorite",
-                tint = colors.accent,
-                size = sizes.iconSmall,
-            )
-        }
     }
 }

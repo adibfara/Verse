@@ -32,6 +32,20 @@ val LightThemeDefinition = ThemeDefinition(
     colors = LightColors,
 )
 
+val PaperThemeDefinition = ThemeDefinition(
+    id = "verse-paper",
+    name = "Paper",
+    isDark = false,
+    colors = PaperColors,
+)
+
+val SepiaThemeDefinition = ThemeDefinition(
+    id = "verse-sepia",
+    name = "Sepia",
+    isDark = false,
+    colors = SepiaColors,
+)
+
 val DarkThemeDefinition = ThemeDefinition(
     id = "mds-dark",
     name = "Charcoal",
@@ -39,4 +53,32 @@ val DarkThemeDefinition = ThemeDefinition(
     colors = DarkColors,
 )
 
-val BuiltInThemes = listOf(LightThemeDefinition, DarkThemeDefinition)
+val ObsidianThemeDefinition = ThemeDefinition(
+    id = "verse-obsidian",
+    name = "Obsidian",
+    isDark = true,
+    colors = ObsidianColors,
+)
+
+private val AllBuiltInThemes: List<ThemeDefinition> = listOf(
+    LightThemeDefinition,
+    PaperThemeDefinition,
+    SepiaThemeDefinition,
+    DarkThemeDefinition,
+    ObsidianThemeDefinition,
+)
+
+object BuiltInThemes : List<ThemeDefinition> by AllBuiltInThemes {
+
+    val Cream: ThemeDefinition = LightThemeDefinition
+    val Paper: ThemeDefinition = PaperThemeDefinition
+    val Sepia: ThemeDefinition = SepiaThemeDefinition
+    val Charcoal: ThemeDefinition = DarkThemeDefinition
+    val Obsidian: ThemeDefinition = ObsidianThemeDefinition
+
+    val all: List<ThemeDefinition>
+        get() = AllBuiltInThemes
+
+    fun byId(id: String?): ThemeDefinition? =
+        if (id == null) null else AllBuiltInThemes.firstOrNull { it.id == id }
+}

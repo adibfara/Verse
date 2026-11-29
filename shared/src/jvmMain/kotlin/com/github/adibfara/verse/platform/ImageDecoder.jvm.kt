@@ -5,5 +5,7 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import org.jetbrains.skia.Image
 
 actual fun decodeImageBitmap(bytes: ByteArray): ImageBitmap? = runCatching {
-    Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    Image.makeFromEncoded(bytes).use { image ->
+        image.toComposeImageBitmap()
+    }
 }.getOrNull()

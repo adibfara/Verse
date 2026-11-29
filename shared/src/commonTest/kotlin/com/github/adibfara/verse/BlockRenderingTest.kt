@@ -46,7 +46,7 @@ class BlockRenderingTest {
     @Test
     fun codeFenceLinesGainLeadingPadding() {
         assertEquals(
-            "\n${codeIndent}val a = 1\n${codeIndent}val b = 2\n",
+            "\n${codeIndent}val a = 1\n${codeIndent}val b = 2",
             rendered("```kotlin\nval a = 1\nval b = 2\n```"),
         )
     }

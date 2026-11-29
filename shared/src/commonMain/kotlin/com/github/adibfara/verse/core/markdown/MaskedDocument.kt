@@ -5,10 +5,12 @@ class MaskedDocument(
     val styles: List<StyledRange>,
     val tasks: List<MdTask>,
     val links: List<MdLink>,
+    val images: List<MdImage> = emptyList(),
     val codeBlocks: List<MdCodeBlock>,
     val rules: List<MdRange>,
     val quoteMarkers: List<MdRange>,
     val tables: List<MdTableGrid>,
+    val callouts: List<MdCallout> = emptyList(),
 ) {
     fun transformedRangeOf(range: MdRange): MdRange {
         val start = mask.originalToTransformed(range.start)
@@ -65,6 +67,13 @@ fun maskDocument(
                 revision.shift(link.range)?.let { link.copy(range = it) }
             }
         },
+        images = if (revision == null) {
+            document.images
+        } else {
+            document.images.mapNotNull { image ->
+                revision.shift(image.range)?.let { image.copy(range = it) }
+            }
+        },
         codeBlocks = if (revision == null) {
             document.codeBlocks
         } else {
@@ -88,6 +97,15 @@ fun maskDocument(
             document.tables
         } else {
             document.tables.mapNotNull { table -> revision.shiftTable(table) }
+        },
+        callouts = if (revision == null) {
+            document.callouts
+        } else {
+            document.callouts.mapNotNull { callout ->
+                val range = revision.stretch(callout.range) ?: return@mapNotNull null
+                val titleRange = revision.stretch(callout.titleRange) ?: return@mapNotNull null
+                callout.copy(range = range, titleRange = titleRange)
+            }
         },
     )
 }

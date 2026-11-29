@@ -9,6 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
@@ -22,7 +24,7 @@ internal val VerseJson = Json {
 private const val SettingsFileName = "settings.json"
 private const val MaxRecentSpaces = 12
 
-internal fun String.withoutByteOrderMark(): String = removePrefix("﻿")
+internal fun String.withoutByteOrderMark(): String = removePrefix("\uFEFF")
 
 class SettingsStore(
     private val storage: FileStorage,
@@ -32,6 +34,7 @@ class SettingsStore(
 ) {
 
     private val state = MutableStateFlow(AppSettings())
+    private val dirty = MutableStateFlow(false)
     private val debouncer = Debouncer(scope, delayMillis = 500)
 
     val settings: StateFlow<AppSettings> = state.asStateFlow()
@@ -39,18 +42,26 @@ class SettingsStore(
     private val filePath: String get() = storage.join(appPaths.appDataDirectory, SettingsFileName)
 
     suspend fun load(): AppSettings = withContext(dispatchers.io) {
-        val raw = storage.read(filePath)
-        val loaded = raw
-            ?.withoutByteOrderMark()
-            ?.let { runCatching { VerseJson.decodeFromString<AppSettings>(it) }.getOrNull() }
-            ?: AppSettings()
-        state.value = loaded
-        loaded
+        val path = filePath
+        val loaded = if (!storage.exists(path)) {
+            AppSettings()
+        } else {
+            val raw = storage.read(path)
+            val decoded = raw
+                ?.withoutByteOrderMark()
+                ?.let { runCatching { VerseJson.decodeFromString<AppSettings>(it) }.getOrNull() }
+            decoded ?: state.value
+        }
+        if (!dirty.value) {
+            state.value = loaded
+        }
+        state.value
     }
 
     fun update(transform: (AppSettings) -> AppSettings) {
-        state.value = transform(state.value)
-        scheduleSave()
+        val updated = state.updateAndGet(transform)
+        dirty.value = true
+        scheduleSave(updated)
     }
 
     fun rememberSpace(space: Space, openedAt: Long) {
@@ -79,17 +90,26 @@ class SettingsStore(
         }
     }
 
-    private fun scheduleSave() {
-        val snapshot = state.value
+    private fun scheduleSave(snapshot: AppSettings) {
         debouncer.submit {
             withContext(dispatchers.io) {
                 storage.write(filePath, VerseJson.encodeToString(snapshot))
+                if (state.value == snapshot) {
+                    dirty.value = false
+                }
             }
         }
     }
 
     suspend fun flush() = withContext(dispatchers.io) {
         debouncer.cancel()
-        storage.write(filePath, VerseJson.encodeToString(state.value))
+        if (!dirty.getAndUpdate { false }) return@withContext
+        val snapshot = state.value
+        try {
+            storage.write(filePath, VerseJson.encodeToString(snapshot))
+        } catch (failure: Throwable) {
+            dirty.value = true
+            throw failure
+        }
     }
 }

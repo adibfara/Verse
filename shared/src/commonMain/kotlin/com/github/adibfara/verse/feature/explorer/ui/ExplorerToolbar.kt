@@ -1,22 +1,26 @@
 package com.github.adibfara.verse.feature.explorer.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseContextMenu
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
-import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.SortOrder
 
@@ -38,6 +42,8 @@ fun ExplorerToolbar(
     modifier: Modifier = Modifier,
 ) {
     var sortMenuVisible by remember { mutableStateOf(false) }
+    var sortButtonHeight by remember { mutableIntStateOf(0) }
+    val menuGapPx = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
 
     Row(
         modifier = modifier
@@ -50,35 +56,59 @@ fun ExplorerToolbar(
         VerseIconButton(
             icon = VerseIcons.FilePlus,
             contentDescription = "New note",
+            tooltip = "New note",
             onClick = onNewNote,
         )
         VerseIconButton(
             icon = VerseIcons.FolderPlus,
             contentDescription = "New folder",
+            tooltip = "New folder",
             onClick = onNewFolder,
         )
         if (showSortOrder) {
-            VerseIconButton(
-                icon = VerseIcons.SortLines,
-                contentDescription = "Change sort order",
-                onClick = { sortMenuVisible = true },
-                selected = sortMenuVisible,
-            )
+            Box {
+                VerseIconButton(
+                    icon = VerseIcons.SortLines,
+                    contentDescription = "Change sort order",
+                    tooltip = "Sort",
+                    onClick = { sortMenuVisible = true },
+                    selected = sortMenuVisible,
+                    modifier = Modifier.onGloballyPositioned { coordinates ->
+                        sortButtonHeight = coordinates.size.height
+                    },
+                )
+                if (sortMenuVisible) {
+                    VerseContextMenu(
+                        entries = SortOrder.entries.map { order ->
+                            MenuEntry.Action(
+                                label = order.label,
+                                icon = if (order == sortOrder) VerseIcons.Check else null,
+                                onClick = { onSortOrderChange(order) },
+                            )
+                        },
+                        offset = IntOffset(0, sortButtonHeight + menuGapPx),
+                        onDismiss = { sortMenuVisible = false },
+                    )
+                }
+            }
         }
         VerseIconButton(
             icon = VerseIcons.CollapseAll,
             contentDescription = "Collapse all",
+            tooltip = "Collapse all",
             onClick = onCollapseAll,
         )
         VerseIconButton(
             icon = VerseIcons.Target,
             contentDescription = "Follow active file",
+            tooltip = "Follow active file",
             onClick = onToggleFollow,
             selected = followEnabled,
         )
         VerseIconButton(
             icon = VerseIcons.Columns,
             contentDescription = "Toggle dual-pane layout",
+            tooltip = "Dual pane",
             onClick = onToggleDualPane,
             selected = dualPaneEnabled,
         )
@@ -87,22 +117,9 @@ fun ExplorerToolbar(
                 icon = VerseIcons.Heart,
                 selectedIcon = VerseIcons.HeartFilled,
                 contentDescription = "Show only favorites",
+                tooltip = "Favorites",
                 onClick = onToggleFavoritesFilter,
                 selected = favoritesFilterEnabled,
-            )
-        }
-
-        if (sortMenuVisible) {
-            VerseContextMenu(
-                entries = SortOrder.entries.map { order ->
-                    MenuEntry.Action(
-                        label = order.label,
-                        icon = if (order == sortOrder) VerseIcons.Check else null,
-                        onClick = { onSortOrderChange(order) },
-                    )
-                },
-                offset = IntOffset(0, 0),
-                onDismiss = { sortMenuVisible = false },
             )
         }
     }

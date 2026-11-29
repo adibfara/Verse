@@ -25,12 +25,16 @@ import com.github.adibfara.verse.feature.explorer.usecase.RenameNode
 import com.github.adibfara.verse.feature.explorer.usecase.validateName
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -55,6 +59,7 @@ class ExplorerViewModel(
     private val children = mutableMapOf<FilePath, List<FileNode>>()
     private val expanded = mutableSetOf<FilePath>()
     private val watchers = mutableMapOf<FilePath, Job>()
+    private val dirtyDirectories = mutableSetOf<FilePath>()
     private val watchDebouncer = Debouncer(viewModelScope, 250L)
     private var recentJob: Job? = null
     private var favoritesJob: Job? = null
@@ -66,9 +71,15 @@ class ExplorerViewModel(
     private val favorites
         get() = spaceRepository.current.value?.favorites
 
+    private val locked
+        get() = spaceRepository.current.value?.locked
+
+    private val icons
+        get() = spaceRepository.current.value?.icons
+
     init {
         viewModelScope.launch {
-            spaceRepository.current.collect { opened ->
+            spaceRepository.current.collectLatest { opened ->
                 resetTree()
                 cancelLists()
                 if (opened == null) {
@@ -87,14 +98,22 @@ class ExplorerViewModel(
                     )
                     restoreExpanded()
                     loadDirectory(FilePath.Root)
-                    expanded.toList().forEach { loadDirectory(it) }
                     mutableState.value = mutableState.value.copy(isLoading = false)
                     rebuildRows()
+                    val initialExpanded = expanded.filterNot { it.isRoot }
+                    if (initialExpanded.isNotEmpty()) {
+                        coroutineScope {
+                            initialExpanded.map { path -> async { loadDirectory(path) } }.awaitAll()
+                        }
+                        rebuildRows()
+                    }
                     if (mutableState.value.layoutMode == ExplorerLayoutMode.DualPane) {
                         loadDualPaneFolders()
                         session.dualPaneSelectedFolder?.let { selectDualPaneFolder(it) }
                     }
                     refreshFavoritedPaths()
+                    refreshLockedPaths()
+                    refreshCustomIcons()
                     if (listsRequested) refreshLists()
                 }
             }
@@ -104,7 +123,23 @@ class ExplorerViewModel(
                 .flatMapLatest { opened -> opened?.favorites?.paths ?: flowOf(emptySet()) }
                 .collect { paths ->
                     mutableState.value = mutableState.value.copy(favoritedPaths = paths)
-                    if (favoritesJob != null) loadFavorites()
+                    if (favoritesJob != null || mutableState.value.favoritesFilterEnabled) {
+                        loadFavorites()
+                    }
+                }
+        }
+        viewModelScope.launch {
+            spaceRepository.current
+                .flatMapLatest { opened -> opened?.locked?.paths ?: flowOf(emptySet()) }
+                .collect { paths ->
+                    mutableState.value = mutableState.value.copy(lockedPaths = paths)
+                }
+        }
+        viewModelScope.launch {
+            spaceRepository.current
+                .flatMapLatest { opened -> opened?.icons?.icons ?: flowOf(emptyMap()) }
+                .collect { loadedIcons ->
+                    mutableState.value = mutableState.value.copy(customIcons = loadedIcons)
                 }
         }
     }
@@ -136,6 +171,14 @@ class ExplorerViewModel(
             ExplorerEvent.CollapseAll -> collapseAll()
             is ExplorerEvent.RequestNewNote -> openDialog(
                 ExplorerDialog.NewNote(parent = resolveParent(event.parent), name = "Untitled"),
+            )
+
+            is ExplorerEvent.RequestNewLinkedNote -> openDialog(
+                ExplorerDialog.NewNote(
+                    parent = resolveParent(event.parent),
+                    name = "Untitled",
+                    linkIntoActiveNote = true,
+                ),
             )
 
             is ExplorerEvent.RequestNewFolder -> openDialog(
@@ -181,7 +224,22 @@ class ExplorerViewModel(
                 listsRequested = true
                 refreshLists()
             }
+
             is ExplorerEvent.RevealFolder -> revealFolder(event.path)
+            is ExplorerEvent.LinkInCurrentNote -> {
+                mutableState.value = mutableState.value.copy(contextMenu = null, emptyAreaMenu = null)
+                mutableActions.tryEmit(ExplorerAction.LinkInCurrentNote(event.node))
+            }
+
+            is ExplorerEvent.RequestPickIcon -> openDialog(
+                ExplorerDialog.PickIcon(
+                    target = event.node,
+                    currentIcon = mutableState.value.customIcons[event.node.path],
+                ),
+            )
+
+            is ExplorerEvent.SetNodeIcon -> setNodeIcon(event.path, event.icon)
+            is ExplorerEvent.CopyFile -> copyFile(event.node)
         }
     }
 
@@ -192,15 +250,28 @@ class ExplorerViewModel(
     }
 
     private fun revealFolder(path: FilePath) {
-        mutableState.value = mutableState.value.copy(listMode = ExplorerListMode.All)
+        val disableFavoritesFilter = mutableState.value.favoritesFilterEnabled
+        mutableState.value = mutableState.value.copy(
+            listMode = ExplorerListMode.All,
+            favoritesFilterEnabled = false,
+        )
+        if (disableFavoritesFilter) {
+            sessionRepository.update { it.copy(favoritesFilterEnabled = false) }
+        }
         viewModelScope.launch {
-            val ancestors = generateSequence(path) { it.parent }.filterNot { it.isRoot }.toList().reversed()
+            val ancestors = generateSequence(path) { it.parent }
+                .filterNot { it.isRoot }
+                .toList()
+                .reversed()
             ancestors.forEach { ancestor ->
-                if (expanded.add(ancestor)) loadDirectory(ancestor)
+                if (expanded.add(ancestor) || !children.containsKey(ancestor)) {
+                    loadDirectory(ancestor)
+                } else {
+                    startWatching(ancestor)
+                }
             }
             persistExpanded()
-            mutableState.value = mutableState.value.copy(selectedPath = path)
-            rebuildRows()
+            rebuildRows(selectedPath = path)
         }
     }
 
@@ -246,15 +317,30 @@ class ExplorerViewModel(
         favoritesJob?.cancel()
         favoritesJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(isFavoritesLoading = true)
-            val nodes = mutableState.value.favoritedPaths
-                .mapNotNull { path -> runCatching { target.metadata(path) }.getOrNull() }
-                .sortedWith(
-                    compareByDescending<FileNode> { it.isDirectory }
-                        .thenBy { it.path.value.lowercase() },
-                )
-            mutableState.value = mutableState.value.copy(favoriteNodes = nodes, isFavoritesLoading = false)
+            val paths = mutableState.value.favoritedPaths.toList()
+            val resolved = coroutineScope {
+                paths.map { path ->
+                    async { runCatching { target.metadata(path) }.getOrNull() }
+                }.awaitAll().filterNotNull()
+            }
+            if (fileSystem !== target) return@launch
+            val nodes = resolved.sortedWith(
+                compareByDescending<FileNode> { it.isDirectory }
+                    .thenBy { it.path.value.lowercase() },
+            )
+            val rows = buildFavoriteRows(nodes, mutableState.value.sortOrder)
+            mutableState.value = mutableState.value.copy(
+                favoriteNodes = nodes,
+                favoriteRows = rows,
+                isFavoritesLoading = false,
+            )
         }
     }
+
+    private fun buildFavoriteRows(nodes: List<FileNode>, order: SortOrder): List<TreeRow> =
+        nodes.sortedBy(order).map { node ->
+            TreeRow(node = node, depth = 0, isExpanded = false)
+        }
 
     private fun toggleFavorite(node: FileNode) {
         val favorites = favorites ?: return
@@ -271,13 +357,43 @@ class ExplorerViewModel(
         val enabled = !mutableState.value.favoritesFilterEnabled
         mutableState.value = mutableState.value.copy(favoritesFilterEnabled = enabled)
         sessionRepository.update { it.copy(favoritesFilterEnabled = enabled) }
+        if (enabled) loadFavorites()
     }
 
     private fun refreshFavoritedPaths() {
         viewModelScope.launch {
             val paths = favorites?.favoritedPaths() ?: emptySet()
             mutableState.value = mutableState.value.copy(favoritedPaths = paths)
+            if (mutableState.value.favoritesFilterEnabled || listsRequested) {
+                loadFavorites()
+            }
         }
+    }
+
+    private fun refreshLockedPaths() {
+        viewModelScope.launch {
+            val paths = locked?.lockedPaths() ?: emptySet()
+            mutableState.value = mutableState.value.copy(lockedPaths = paths)
+        }
+    }
+
+    private fun refreshCustomIcons() {
+        viewModelScope.launch {
+            val loaded = icons?.allIcons() ?: emptyMap()
+            mutableState.value = mutableState.value.copy(customIcons = loaded)
+        }
+    }
+
+    private fun setNodeIcon(path: FilePath, icon: String?) {
+        mutableState.value = mutableState.value.copy(dialog = null)
+        val repository = icons ?: return
+        viewModelScope.launch { repository.setIcon(path, icon) }
+    }
+
+    private fun copyFile(node: FileNode) {
+        mutableState.value = mutableState.value.copy(contextMenu = null, emptyAreaMenu = null)
+        val target = fileSystem ?: return
+        systemOpener.copyFileToClipboard(target.absolutePathOf(node.path))
     }
 
     private fun toggleLayoutMode() {
@@ -319,15 +435,20 @@ class ExplorerViewModel(
         viewModelScope.launch {
             val ancestors = generateSequence(path.parent) { it.parent }.toList().reversed()
             ancestors.forEach { ancestor ->
-                if (expanded.add(ancestor)) loadDirectory(ancestor)
+                if (expanded.add(ancestor) || !children.containsKey(ancestor)) {
+                    loadDirectory(ancestor)
+                } else {
+                    startWatching(ancestor)
+                }
             }
             persistExpanded()
-            mutableState.value = mutableState.value.copy(selectedPath = path)
-            rebuildRows()
+            rebuildRows(selectedPath = path)
         }
     }
 
     private fun resetTree() {
+        watchDebouncer.cancel()
+        dirtyDirectories.clear()
         watchers.values.forEach { it.cancel() }
         watchers.clear()
         children.clear()
@@ -356,6 +477,7 @@ class ExplorerViewModel(
     private suspend fun loadDirectory(path: FilePath) {
         val target = fileSystem ?: return
         val loaded = runCatching { target.listChildren(path) }.getOrElse { emptyList() }
+        if (fileSystem !== target) return
         children[path] = loaded
         startWatching(path)
     }
@@ -365,9 +487,26 @@ class ExplorerViewModel(
         val target = fileSystem ?: return
         watchers[path] = viewModelScope.launch {
             target.watch(path).collect {
-                loadDirectory(path)
-                watchDebouncer.submit { rebuildRows() }
+                dirtyDirectories.add(path)
+                watchDebouncer.submit { flushDirtyDirectories() }
             }
+        }
+    }
+
+    private suspend fun flushDirtyDirectories() {
+        val pending = dirtyDirectories.toList()
+        dirtyDirectories.clear()
+        if (pending.isEmpty()) return
+        val active = pending.filter { it.isRoot || it in expanded }
+        if (active.isEmpty()) return
+        coroutineScope {
+            active.map { dir -> async { loadDirectory(dir) } }.awaitAll()
+        }
+        rebuildRows()
+        if (mutableState.value.layoutMode == ExplorerLayoutMode.DualPane) {
+            val selected = mutableState.value.dualPaneSelectedFolder ?: FilePath.Root
+            if (selected in active) selectDualPaneFolder(selected)
+            loadDualPaneFolders()
         }
     }
 
@@ -377,7 +516,11 @@ class ExplorerViewModel(
                 collapseDescendants(path)
             } else {
                 expanded.add(path)
-                if (!children.containsKey(path)) loadDirectory(path)
+                if (!children.containsKey(path)) {
+                    loadDirectory(path)
+                } else {
+                    startWatching(path)
+                }
             }
             persistExpanded()
             rebuildRows()
@@ -385,21 +528,44 @@ class ExplorerViewModel(
     }
 
     private fun collapseDescendants(path: FilePath) {
-        val removable = expanded.filter { it.isDescendantOf(path) }
-        expanded.removeAll(removable.toSet())
-        removable.forEach { watchers.remove(it)?.cancel() }
+        watchers.remove(path)?.cancel()
+        children.remove(path)
+        dirtyDirectories.remove(path)
+        val descendantExpanded = expanded.filter { it.isDescendantOf(path) }
+        expanded.removeAll(descendantExpanded.toSet())
+        val descendantWatchers = watchers.keys.filter { it.isDescendantOf(path) }
+        descendantWatchers.forEach { watchers.remove(it)?.cancel() }
+        val descendantChildren = children.keys.filter { it.isDescendantOf(path) }
+        descendantChildren.forEach { children.remove(it) }
+        dirtyDirectories.removeAll { it.isDescendantOf(path) }
+    }
+
+    private fun pruneDirectoryTree(path: FilePath) {
+        val affectedWatchers = watchers.keys.filter { it == path || it.isDescendantOf(path) }
+        affectedWatchers.forEach { watchers.remove(it)?.cancel() }
+        val affectedChildren = children.keys.filter { it == path || it.isDescendantOf(path) }
+        affectedChildren.forEach { children.remove(it) }
+        val affectedExpanded = expanded.filter { it == path || it.isDescendantOf(path) }
+        expanded.removeAll(affectedExpanded.toSet())
+        dirtyDirectories.removeAll { it == path || it.isDescendantOf(path) }
     }
 
     private fun collapseAll() {
         expanded.clear()
         watchers.keys.filterNot { it.isRoot }.forEach { watchers.remove(it)?.cancel() }
+        children.keys.filterNot { it.isRoot }.forEach { children.remove(it) }
+        dirtyDirectories.removeAll { !it.isRoot }
         persistExpanded()
         rebuildRows()
     }
 
     private fun changeSortOrder(order: SortOrder) {
         settingsStore.update { it.copy(sortOrder = order) }
-        mutableState.value = mutableState.value.copy(sortOrder = order)
+        val updatedFavorites = buildFavoriteRows(mutableState.value.favoriteNodes, order)
+        mutableState.value = mutableState.value.copy(
+            sortOrder = order,
+            favoriteRows = updatedFavorites,
+        )
         rebuildRows()
     }
 
@@ -472,12 +638,16 @@ class ExplorerViewModel(
 
     private fun updateMoveQuery(query: String) {
         val current = mutableState.value.dialog as? ExplorerDialog.Move ?: return
-        mutableState.value = mutableState.value.copy(dialog = current.copy(query = query))
+        mutableState.value = mutableState.value.copy(
+            dialog = current.copy(query = query, errorMessage = null),
+        )
     }
 
     private fun updateMoveDestination(path: FilePath) {
         val current = mutableState.value.dialog as? ExplorerDialog.Move ?: return
-        mutableState.value = mutableState.value.copy(dialog = current.copy(selected = path))
+        mutableState.value = mutableState.value.copy(
+            dialog = current.copy(selected = path, errorMessage = null),
+        )
     }
 
     private fun duplicate(node: FileNode) {
@@ -486,6 +656,7 @@ class ExplorerViewModel(
             CopyNode(target)(node)
             loadDirectory(node.path.parent ?: FilePath.Root)
             rebuildRows()
+            refreshDualPaneIfActive()
         }
     }
 
@@ -498,8 +669,14 @@ class ExplorerViewModel(
                 loadDirectory(dialog.parent)
                 persistExpanded()
                 rebuildRows()
-                findNode(created)?.let {
-                    mutableActions.tryEmit(ExplorerAction.OpenFile(it, focusContent = true))
+                refreshDualPaneIfActive()
+                findNode(created)?.let { node ->
+                    val action = if (dialog.linkIntoActiveNote) {
+                        ExplorerAction.LinkedNoteCreated(node)
+                    } else {
+                        ExplorerAction.OpenFile(node, focusContent = true)
+                    }
+                    mutableActions.tryEmit(action)
                 }
             }
 
@@ -509,21 +686,44 @@ class ExplorerViewModel(
                 loadDirectory(dialog.parent)
                 persistExpanded()
                 rebuildRows()
+                refreshDualPaneIfActive()
             }
 
             is ExplorerDialog.Rename -> confirmNamed(dialog.name) { target, name ->
                 val renamed = RenameNode(target)(dialog.target, name)
+                if (dialog.target.isDirectory) {
+                    val wasExpanded = dialog.target.path in expanded
+                    pruneDirectoryTree(dialog.target.path)
+                    if (wasExpanded) {
+                        expanded.add(renamed)
+                        loadDirectory(renamed)
+                    }
+                    persistExpanded()
+                }
                 loadDirectory(dialog.target.path.parent ?: FilePath.Root)
                 rebuildRows()
+                refreshDualPaneIfActive()
                 mutableActions.tryEmit(ExplorerAction.FileRenamed(dialog.target.path, renamed))
             }
 
             is ExplorerDialog.Move -> runOperation {
                 val target = fileSystem ?: return@runOperation
                 val moved = MoveNode(target)(dialog.target, dialog.selected)
+                if (dialog.target.isDirectory) {
+                    val wasExpanded = dialog.target.path in expanded
+                    pruneDirectoryTree(dialog.target.path)
+                    if (wasExpanded) {
+                        expanded.add(moved)
+                        loadDirectory(moved)
+                    }
+                    persistExpanded()
+                }
                 loadDirectory(dialog.target.path.parent ?: FilePath.Root)
-                loadDirectory(dialog.selected)
+                if (dialog.selected.isRoot || dialog.selected in expanded) {
+                    loadDirectory(dialog.selected)
+                }
                 rebuildRows()
+                refreshDualPaneIfActive()
                 mutableActions.tryEmit(ExplorerAction.FileRenamed(dialog.target.path, moved))
                 mutableState.value = mutableState.value.copy(dialog = null)
             }
@@ -531,12 +731,26 @@ class ExplorerViewModel(
             is ExplorerDialog.ConfirmDelete -> runOperation {
                 val target = fileSystem ?: return@runOperation
                 DeleteNode(target)(dialog.target)
+                if (dialog.target.isDirectory) {
+                    pruneDirectoryTree(dialog.target.path)
+                    persistExpanded()
+                }
                 loadDirectory(dialog.target.path.parent ?: FilePath.Root)
                 rebuildRows()
+                refreshDualPaneIfActive()
                 mutableActions.tryEmit(ExplorerAction.FileDeleted(dialog.target.path))
                 mutableState.value = mutableState.value.copy(dialog = null)
             }
+
+            is ExplorerDialog.PickIcon -> Unit
         }
+    }
+
+    private fun refreshDualPaneIfActive() {
+        if (mutableState.value.layoutMode != ExplorerLayoutMode.DualPane) return
+        loadDualPaneFolders()
+        val selected = mutableState.value.dualPaneSelectedFolder ?: FilePath.Root
+        selectDualPaneFolder(selected)
     }
 
     private fun confirmNamed(
@@ -559,7 +773,9 @@ class ExplorerViewModel(
             is ExplorerDialog.NewNote -> current.copy(errorMessage = reason)
             is ExplorerDialog.NewFolder -> current.copy(errorMessage = reason)
             is ExplorerDialog.Rename -> current.copy(errorMessage = reason)
-            else -> current
+            is ExplorerDialog.Move -> current.copy(errorMessage = reason)
+            is ExplorerDialog.ConfirmDelete -> current.copy(errorMessage = reason)
+            is ExplorerDialog.PickIcon -> current
         }
         mutableState.value = mutableState.value.copy(dialog = updated)
     }
@@ -567,18 +783,24 @@ class ExplorerViewModel(
     private fun runOperation(block: suspend () -> Unit) {
         viewModelScope.launch {
             runCatching { block() }.onFailure { failure ->
-                mutableState.value = mutableState.value.copy(
-                    errorMessage = failure.message ?: "Something went wrong",
-                )
+                val message = failure.message ?: "Something went wrong"
+                if (mutableState.value.dialog != null) {
+                    showDialogError(message)
+                } else {
+                    mutableState.value = mutableState.value.copy(errorMessage = message)
+                }
             }
         }
     }
 
-    private fun rebuildRows() {
-        val order = mutableState.value.sortOrder
+    private fun rebuildRows(selectedPath: FilePath? = null) {
+        val current = mutableState.value
         val rows = mutableListOf<TreeRow>()
-        appendRows(FilePath.Root, 0, order, rows)
-        mutableState.value = mutableState.value.copy(rows = rows)
+        appendRows(FilePath.Root, 0, current.sortOrder, rows)
+        mutableState.value = current.copy(
+            rows = rows,
+            selectedPath = selectedPath ?: current.selectedPath,
+        )
     }
 
     private fun appendRows(

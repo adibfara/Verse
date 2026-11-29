@@ -2,11 +2,11 @@ package com.github.adibfara.verse.feature.explorer.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.IntOffset
+import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseContextMenu
-import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
-import com.github.adibfara.verse.core.designsystem.component.MenuEntry
+import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.feature.explorer.ContextMenuTarget
 import com.github.adibfara.verse.feature.explorer.EmptyAreaMenuTarget
@@ -18,6 +18,9 @@ fun fileContextMenuEntries(
     onCopyPath: (String) -> Unit,
     absolutePathOf: (ContextMenuTarget) -> String,
     isFavorite: Boolean = false,
+    canLinkInCurrentNote: Boolean = false,
+    showCopyFile: Boolean = false,
+    hasCustomIcon: Boolean = false,
 ): List<MenuEntry> {
     val node = target.node
     return buildList {
@@ -29,13 +32,15 @@ fun fileContextMenuEntries(
                     onClick = { onEvent(ExplorerEvent.Activate(node)) },
                 ),
             )
-            add(
-                MenuEntry.Action(
-                    label = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                    icon = if (isFavorite) VerseIcons.HeartFilled else VerseIcons.Heart,
-                    onClick = { onEvent(ExplorerEvent.ToggleFavorite(node)) },
-                ),
-            )
+            if (canLinkInCurrentNote) {
+                add(
+                    MenuEntry.Action(
+                        label = "Link in current note",
+                        icon = VerseIcons.Link,
+                        onClick = { onEvent(ExplorerEvent.LinkInCurrentNote(node)) },
+                    ),
+                )
+            }
         }
         if (node.isDirectory) {
             add(
@@ -53,7 +58,30 @@ fun fileContextMenuEntries(
                 ),
             )
         }
+        add(
+            MenuEntry.Action(
+                label = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                icon = if (isFavorite) VerseIcons.HeartFilled else VerseIcons.Heart,
+                onClick = { onEvent(ExplorerEvent.ToggleFavorite(node)) },
+            ),
+        )
+        add(
+            MenuEntry.Action(
+                label = if (hasCustomIcon) "Change icon..." else "Set icon...",
+                icon = VerseIcons.Smile,
+                onClick = { onEvent(ExplorerEvent.RequestPickIcon(node)) },
+            ),
+        )
         add(MenuEntry.Separator)
+        if (!node.isDirectory && showCopyFile) {
+            add(
+                MenuEntry.Action(
+                    label = "Copy",
+                    icon = VerseIcons.Copy,
+                    onClick = { onEvent(ExplorerEvent.CopyFile(node)) },
+                ),
+            )
+        }
         add(
             MenuEntry.Action(
                 label = "Make a copy",
@@ -118,9 +146,20 @@ fun FileContextMenu(
     onCopyPath: (String) -> Unit,
     absolutePathOf: (ContextMenuTarget) -> String,
     isFavorite: Boolean = false,
+    canLinkInCurrentNote: Boolean = false,
+    hasCustomIcon: Boolean = false,
 ) {
     VerseContextMenu(
-        entries = fileContextMenuEntries(target, onEvent, onCopyPath, absolutePathOf, isFavorite),
+        entries = fileContextMenuEntries(
+            target = target,
+            onEvent = onEvent,
+            onCopyPath = onCopyPath,
+            absolutePathOf = absolutePathOf,
+            isFavorite = isFavorite,
+            canLinkInCurrentNote = canLinkInCurrentNote,
+            showCopyFile = true,
+            hasCustomIcon = hasCustomIcon,
+        ),
         offset = IntOffset(target.x, target.y),
         onDismiss = { onEvent(ExplorerEvent.DismissContextMenu) },
     )
@@ -133,10 +172,21 @@ fun FileActionsBottomSheet(
     onCopyPath: (String) -> Unit,
     absolutePathOf: (ContextMenuTarget) -> String,
     isFavorite: Boolean = false,
+    canLinkInCurrentNote: Boolean = false,
+    hasCustomIcon: Boolean = false,
 ) {
     VerseBottomSheet(onDismiss = { onEvent(ExplorerEvent.DismissContextMenu) }) {
         VerseMenuSheetList(
-            entries = fileContextMenuEntries(target, onEvent, onCopyPath, absolutePathOf, isFavorite),
+            entries = fileContextMenuEntries(
+                target = target,
+                onEvent = onEvent,
+                onCopyPath = onCopyPath,
+                absolutePathOf = absolutePathOf,
+                isFavorite = isFavorite,
+                canLinkInCurrentNote = canLinkInCurrentNote,
+                showCopyFile = false,
+                hasCustomIcon = hasCustomIcon,
+            ),
             onEntryClicked = { onEvent(ExplorerEvent.DismissContextMenu) },
         )
     }

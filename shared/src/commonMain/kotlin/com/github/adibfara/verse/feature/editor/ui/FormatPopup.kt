@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,9 +50,11 @@ import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.InlineFormat
 import com.github.adibfara.verse.core.markdown.LineMarkerKind
 import com.github.adibfara.verse.core.markdown.MdRange
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private const val PopupFadeMillis = 130
+private const val PopupCopiedFeedbackMillis = 1200L
 
 internal enum class FormatPopupKind {
     Inline,
@@ -85,11 +90,18 @@ internal fun FormatPopup(
         properties = PopupProperties(focusable = false, clippingEnabled = false),
     ) {
         val colors = VerseTheme.colors
+        val shape = VerseTheme.shapes.medium
         Row(
             modifier = Modifier
                 .graphicsLayer { alpha = appearance.value }
-                .background(colors.surfaceRaised, VerseTheme.shapes.medium)
-                .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.medium)
+                .shadow(
+                    elevation = VerseTheme.elevation.popup,
+                    shape = shape,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
+                )
+                .background(colors.surfaceRaised, shape)
+                .border(VerseTheme.sizes.borderWidth, colors.border, shape)
                 .hoverable(interactionSource)
                 .padding(VerseTheme.spacing.xxs),
             verticalAlignment = Alignment.CenterVertically,
@@ -106,7 +118,15 @@ internal fun FormatPopup(
 @Composable
 internal fun InlineFormatButtons(state: FormatPopupState, onAction: (FormatAction) -> Unit) {
     val typography = VerseTheme.typography
+    val colors = VerseTheme.colors
     val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(PopupCopiedFeedbackMillis)
+            copied = false
+        }
+    }
     FormatButton(
         selected = InlineFormat.Bold in state.formats,
         onClick = { onAction(FormatAction.ToggleInline(state.range, InlineFormat.Bold)) },
@@ -141,6 +161,17 @@ internal fun InlineFormatButtons(state: FormatPopupState, onAction: (FormatActio
         )
     }
     FormatButton(
+        selected = InlineFormat.Highlight in state.formats,
+        onClick = { onAction(FormatAction.ToggleInline(state.range, InlineFormat.Highlight)) },
+    ) { color ->
+        VerseIcon(
+            icon = VerseIcons.Highlighter,
+            contentDescription = "Highlight",
+            tint = color,
+            size = VerseTheme.sizes.iconSmall,
+        )
+    }
+    FormatButton(
         selected = InlineFormat.Code in state.formats,
         onClick = { onAction(FormatAction.ToggleInline(state.range, InlineFormat.Code)) },
     ) { color ->
@@ -166,13 +197,16 @@ internal fun InlineFormatButtons(state: FormatPopupState, onAction: (FormatActio
     PopupSeparator()
 
     FormatButton(
-        selected = false,
-        onClick = { clipboard.setText(AnnotatedString(state.sourceText)) },
+        selected = copied,
+        onClick = {
+            clipboard.setText(AnnotatedString(state.sourceText))
+            copied = true
+        },
     ) { color ->
         VerseIcon(
-            icon = VerseIcons.Copy,
-            contentDescription = "Copy",
-            tint = color,
+            icon = if (copied) VerseIcons.Check else VerseIcons.Copy,
+            contentDescription = if (copied) "Copied" else "Copy",
+            tint = if (copied) colors.statusSaved else color,
             size = VerseTheme.sizes.iconSmall,
         )
     }

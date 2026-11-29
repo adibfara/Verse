@@ -13,12 +13,14 @@ import com.github.adibfara.verse.core.persistence.WorkspaceSessionRepository
 import com.github.adibfara.verse.core.persistence.WorkspaceStore
 import com.github.adibfara.verse.core.persistence.createFileStorage
 import com.github.adibfara.verse.core.platform.AppPaths
+import com.github.adibfara.verse.core.platform.ImagePicker
 import com.github.adibfara.verse.core.platform.LocationPicker
 import com.github.adibfara.verse.core.platform.LocationResolver
 import com.github.adibfara.verse.core.platform.SpeechRecognition
 import com.github.adibfara.verse.core.platform.StoragePermission
 import com.github.adibfara.verse.core.platform.SystemOpener
 import com.github.adibfara.verse.core.platform.createAppPaths
+import com.github.adibfara.verse.core.platform.createImagePicker
 import com.github.adibfara.verse.core.platform.createLocationPicker
 import com.github.adibfara.verse.core.platform.createLocationResolver
 import com.github.adibfara.verse.core.platform.createSpeechRecognition
@@ -45,6 +47,7 @@ val appModule = module {
     single<LocationResolver> { createLocationResolver() }
     single<StoragePermission> { createStoragePermission() }
     single<SpeechRecognition> { createSpeechRecognition() }
+    single<ImagePicker> { createImagePicker() }
     single<FileStorage> { createFileStorage() }
     single<SpaceFileSystemFactory> { createSpaceFileSystemFactory() }
 
@@ -84,6 +87,8 @@ val appModule = module {
 
     single { ExternalOpenRequests() }
 
+    single { AppLifecycleFlusher() }
+
     viewModel {
         WorkspaceViewModel(
             settingsStore = get(),
@@ -92,6 +97,7 @@ val appModule = module {
             locationPicker = get(),
             appPaths = get(),
             storagePermission = get(),
+            dispatchers = get(),
         )
     }
 
@@ -112,6 +118,7 @@ val appModule = module {
             spaceRepository = get(),
             registry = get(),
             dispatchers = get(),
+            sessionRepository = get(),
         )
     }
 

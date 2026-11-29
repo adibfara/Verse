@@ -28,6 +28,12 @@ val LocalVerseShapes: ProvidableCompositionLocal<VerseShapes> =
 val LocalVerseSizes: ProvidableCompositionLocal<VerseSizes> =
     staticCompositionLocalOf { VerseSizes() }
 
+val LocalVerseMotion: ProvidableCompositionLocal<VerseMotion> =
+    staticCompositionLocalOf { VerseMotion() }
+
+val LocalVerseElevation: ProvidableCompositionLocal<VerseElevation> =
+    staticCompositionLocalOf { VerseElevation() }
+
 object VerseTheme {
     val colors: VerseColors
         @Composable get() = LocalVerseColors.current
@@ -43,13 +49,44 @@ object VerseTheme {
 
     val sizes: VerseSizes
         @Composable get() = LocalVerseSizes.current
+
+    val motion: VerseMotion
+        @Composable get() = LocalVerseMotion.current
+
+    val elevation: VerseElevation
+        @Composable get() = LocalVerseElevation.current
 }
 
 @Composable
-fun resolveTheme(mode: ThemeMode): ThemeDefinition = when (mode) {
-    ThemeMode.Light -> LightThemeDefinition
-    ThemeMode.Dark -> DarkThemeDefinition
-    ThemeMode.System -> if (isSystemInDarkTheme()) DarkThemeDefinition else LightThemeDefinition
+fun resolveTheme(mode: ThemeMode, themeId: String? = null): ThemeDefinition {
+    BuiltInThemes.byId(themeId)?.let { return it }
+    return when (mode) {
+        ThemeMode.Light -> LightThemeDefinition
+        ThemeMode.Dark -> DarkThemeDefinition
+        ThemeMode.System -> if (isSystemInDarkTheme()) DarkThemeDefinition else LightThemeDefinition
+    }
+}
+
+@Composable
+fun VerseTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeId: String? = null,
+    editorFontSize: Float = 16.5f,
+    uiScale: Float = 1f,
+    spacing: VerseSpacing = VerseSpacing(),
+    sizes: VerseSizes = VerseSizes(),
+    content: @Composable () -> Unit,
+) {
+    val resolved = BuiltInThemes.byId(themeId)
+        ?: if (darkTheme) DarkThemeDefinition else LightThemeDefinition
+    VerseTheme(
+        theme = resolved,
+        editorFontSize = editorFontSize,
+        uiScale = uiScale,
+        spacing = spacing,
+        sizes = sizes,
+        content = content,
+    )
 }
 
 @Composable
@@ -59,14 +96,18 @@ fun VerseTheme(
     uiScale: Float = 1f,
     spacing: VerseSpacing = VerseSpacing(),
     sizes: VerseSizes = VerseSizes(),
+    themeId: String? = null,
     content: @Composable () -> Unit,
 ) {
-    val colors = theme.colors
+    val activeTheme = BuiltInThemes.byId(themeId) ?: theme
+    val colors = activeTheme.colors
     val typography = remember(editorFontSize, uiScale) { VerseTypography(editorFontSize, uiScale) }
     val shapes = remember { VerseShapes() }
+    val motion = remember { VerseMotion() }
+    val elevation = remember { VerseElevation() }
 
-    val materialScheme = remember(colors, theme.isDark) {
-        val base = if (theme.isDark) darkColorScheme() else lightColorScheme()
+    val materialScheme = remember(colors, activeTheme.isDark) {
+        val base = if (activeTheme.isDark) darkColorScheme() else lightColorScheme()
         base.copy(
             primary = colors.accent,
             onPrimary = colors.textOnAccent,
@@ -95,6 +136,8 @@ fun VerseTheme(
         LocalVerseSpacing provides spacing,
         LocalVerseShapes provides shapes,
         LocalVerseSizes provides sizes,
+        LocalVerseMotion provides motion,
+        LocalVerseElevation provides elevation,
         LocalContentColor provides colors.textPrimary,
         LocalTextSelectionColors provides selectionColors,
     ) {

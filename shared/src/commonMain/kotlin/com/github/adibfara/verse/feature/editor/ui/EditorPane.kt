@@ -1,10 +1,11 @@
 package com.github.adibfara.verse.feature.editor.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,47 +18,69 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
-import com.github.adibfara.verse.core.markdown.FormatAction
-import com.github.adibfara.verse.core.markdown.LineMarkerKind
-import com.github.adibfara.verse.core.markdown.MdRange
-import com.github.adibfara.verse.core.markdown.headingLevelAt
-import com.github.adibfara.verse.core.markdown.isAnchorTarget
-import com.github.adibfara.verse.core.markdown.inlineFormatsCovering
-import com.github.adibfara.verse.core.markdown.inlineLinkAt
-import com.github.adibfara.verse.core.markdown.lineMarkerKindAt
-import com.github.adibfara.verse.core.markdown.OutlineEntry
-import com.github.adibfara.verse.core.markdown.outlineOf
-import com.github.adibfara.verse.feature.editor.TitleRevealOffset
+import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
+import com.github.adibfara.verse.core.designsystem.component.VerseVerticalScrollbar
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.markdown.DocumentSegment
+import com.github.adibfara.verse.core.markdown.FormatAction
+import com.github.adibfara.verse.core.markdown.LineMarkerKind
+import com.github.adibfara.verse.core.markdown.MarkdownParser
+import com.github.adibfara.verse.core.markdown.MdRange
+import com.github.adibfara.verse.core.markdown.OutlineEntry
+import com.github.adibfara.verse.core.markdown.SpacingBlockKind
+import com.github.adibfara.verse.core.markdown.collapsedGapEm
+import com.github.adibfara.verse.core.markdown.headingLevelAt
+import com.github.adibfara.verse.core.markdown.inlineFormatsCovering
+import com.github.adibfara.verse.core.markdown.inlineLinkAt
+import com.github.adibfara.verse.core.markdown.isAnchorTarget
+import com.github.adibfara.verse.core.markdown.isSingleTextSegment
+import com.github.adibfara.verse.core.markdown.lineMarkerKindAt
+import com.github.adibfara.verse.core.markdown.outlineOf
+import com.github.adibfara.verse.core.markdown.projectSegments
+import com.github.adibfara.verse.core.markdown.segmentDocument
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.FileKind
+import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
+import com.github.adibfara.verse.feature.editor.TitleRevealOffset
 import com.github.adibfara.verse.feature.viewer.ui.EmptyEditorPlaceholder
 import com.github.adibfara.verse.feature.viewer.ui.ImageViewer
 import com.github.adibfara.verse.feature.viewer.ui.UnsupportedFileCard
+import kotlinx.coroutines.launch
 
 @Composable
 fun EditorPane(
@@ -89,63 +112,139 @@ fun EditorPane(
     onOpenSettings: (() -> Unit)? = null,
     fontSize: Float? = null,
     onAdjustFontSize: ((Float) -> Unit)? = null,
+    focusMode: Boolean = false,
+    onNewNote: (() -> Unit)? = null,
+    onQuickOpen: (() -> Unit)? = null,
+    newNoteShortcut: String? = null,
+    quickOpenShortcut: String? = null,
+    attachActions: AttachActions? = null,
+    onOpenMobileAttach: (() -> Unit)? = null,
+    showShare: Boolean = true,
+    onPickIcon: (() -> Unit)? = null,
+    showHeader: Boolean = true,
 ) {
     val colors = VerseTheme.colors
     var findState by remember(state.path) { mutableStateOf<FindReplaceUiState?>(null) }
+    var localFindFocusNonce by remember(state.path) { mutableStateOf(0L) }
     val focusRequester = remember(state.path) { FocusRequester() }
+    val findFocusRequester = remember(state.path) { FocusRequester() }
+    val scrollPositions = remember { mutableStateMapOf<FilePath, Int>() }
 
-    fun updateMatches(query: String, replacement: String, showReplace: Boolean) {
-        val matches = findMatches(state.value.text, query)
+    fun updateMatches(
+        query: String,
+        replacement: String,
+        showReplace: Boolean,
+        matchCase: Boolean,
+        sourceText: String = state.value.text,
+        selectFirst: Boolean = true,
+    ) {
+        val matches = findMatches(sourceText, query, matchCase)
         val current = if (matches.isEmpty()) -1 else 0
         findState = FindReplaceUiState(
             query = query,
             replacement = replacement,
             showReplace = showReplace,
+            matchCase = matchCase,
             matchCount = matches.size,
             currentMatch = current,
         )
-        matches.getOrNull(current)?.let { match ->
-            onEvent(EditorEvent.TextChanged(state.value.copy(selection = TextRange(match.first, match.last + 1))))
+        if (selectFirst) {
+            matches.getOrNull(current)?.let { match ->
+                onEvent(EditorEvent.TextChanged(state.value.copy(selection = TextRange(match.first, match.last + 1))))
+            }
+        }
+    }
+
+    fun openFindBar(showReplace: Boolean) {
+        val selected = selectedSingleLineText(state.value)
+        val existing = findState
+        val initialQuery = selected ?: existing?.query.orEmpty()
+        val replacement = existing?.replacement.orEmpty()
+        val matchCase = existing?.matchCase ?: false
+        localFindFocusNonce++
+        updateMatches(
+            query = initialQuery,
+            replacement = replacement,
+            showReplace = showReplace,
+            matchCase = matchCase,
+            selectFirst = false,
+        )
+    }
+
+    LaunchedEffect(state.findOpen, state.findShowReplace, state.findFocusNonce) {
+        if (state.findOpen) {
+            openFindBar(showReplace = state.findShowReplace)
+        } else {
+            findState = null
+        }
+    }
+
+    val activeFindMatches = remember(findState?.query, findState?.matchCase, state.value.text) {
+        val current = findState
+        if (current == null || current.query.isEmpty()) {
+            emptyList()
+        } else {
+            findMatches(state.value.text, current.query, current.matchCase)
+        }
+    }
+
+    LaunchedEffect(activeFindMatches.size, findState?.query, findState?.matchCase) {
+        val current = findState ?: return@LaunchedEffect
+        val clampedIndex = when {
+            activeFindMatches.isEmpty() -> -1
+            current.currentMatch in activeFindMatches.indices -> current.currentMatch
+            else -> 0
+        }
+        if (current.matchCount != activeFindMatches.size || current.currentMatch != clampedIndex) {
+            findState = current.copy(matchCount = activeFindMatches.size, currentMatch = clampedIndex)
         }
     }
 
     fun moveMatch(delta: Int) {
         val current = findState ?: return
-        val matches = findMatches(state.value.text, current.query)
+        val matches = findMatches(state.value.text, current.query, current.matchCase)
         if (matches.isEmpty()) {
             findState = current.copy(matchCount = 0, currentMatch = -1)
             return
         }
-        val nextIndex = ((current.currentMatch + delta) % matches.size + matches.size) % matches.size
+        val baseIndex = if (current.currentMatch in matches.indices) current.currentMatch else 0
+        val nextIndex = ((baseIndex + delta) % matches.size + matches.size) % matches.size
         findState = current.copy(matchCount = matches.size, currentMatch = nextIndex)
         val match = matches[nextIndex]
         onEvent(EditorEvent.TextChanged(state.value.copy(selection = TextRange(match.first, match.last + 1))))
-        focusRequester.requestFocus()
     }
 
     fun replaceCurrent() {
+        if (state.isLocked) return
         val current = findState ?: return
-        val matches = findMatches(state.value.text, current.query)
+        val matches = findMatches(state.value.text, current.query, current.matchCase)
         val match = matches.getOrNull(current.currentMatch) ?: return
-        val text = state.value.text
-        val updated = text.replaceRange(match.first, match.last + 1, current.replacement)
-        onEvent(
-            EditorEvent.TextChanged(
-                TextFieldValue(
-                    text = updated,
-                    selection = TextRange(match.first + current.replacement.length),
-                ),
-            ),
-        )
-        updateMatches(current.query, current.replacement, current.showReplace)
+        val updated = state.value.text.replaceRange(match.first, match.last + 1, current.replacement)
+        val afterCaret = match.first + current.replacement.length
+        onEvent(EditorEvent.ReplaceText(text = updated, selection = TextRange(afterCaret)))
+        val nextMatches = findMatches(updated, current.query, current.matchCase)
+        val nextIndex = when {
+            nextMatches.isEmpty() -> -1
+            else -> nextMatches.indexOfFirst { it.first >= afterCaret }.takeIf { it >= 0 } ?: 0
+        }
+        findState = current.copy(matchCount = nextMatches.size, currentMatch = nextIndex)
     }
 
     fun replaceAll() {
+        if (state.isLocked) return
         val current = findState ?: return
         if (current.query.isEmpty()) return
-        val updated = state.value.text.replace(current.query, current.replacement, ignoreCase = true)
-        onEvent(EditorEvent.TextChanged(TextFieldValue(text = updated, selection = TextRange(0))))
-        findState = current.copy(matchCount = 0, currentMatch = -1)
+        val updated = state.value.text.replace(
+            oldValue = current.query,
+            newValue = current.replacement,
+            ignoreCase = !current.matchCase,
+        )
+        onEvent(EditorEvent.ReplaceText(text = updated, selection = TextRange(0)))
+        val nextMatches = findMatches(updated, current.query, current.matchCase)
+        findState = current.copy(
+            matchCount = nextMatches.size,
+            currentMatch = if (nextMatches.isEmpty()) -1 else 0,
+        )
     }
 
     Column(modifier = modifier.fillMaxSize().background(colors.surface)) {
@@ -157,7 +256,7 @@ fun EditorPane(
             )
             if (!compactHeader) VerseDivider()
         }
-        if (state.hasFile) {
+        if (showHeader && state.hasFile) {
             EditorHeader(
                 breadcrumb = state.breadcrumb,
                 mode = state.mode,
@@ -180,8 +279,16 @@ fun EditorPane(
                 centerBreadcrumb = centerBreadcrumb,
                 onOverflowAction = { action ->
                     when (action) {
-                        EditorOverflowAction.Find -> updateMatches("", "", showReplace = false)
-                        EditorOverflowAction.Replace -> updateMatches("", "", showReplace = true)
+                        EditorOverflowAction.Find -> {
+                            openFindBar(showReplace = false)
+                            onEvent(EditorEvent.OpenFind(showReplace = false))
+                        }
+
+                        EditorOverflowAction.Replace -> {
+                            openFindBar(showReplace = true)
+                            onEvent(EditorEvent.OpenFind(showReplace = true))
+                        }
+
                         EditorOverflowAction.Rename -> onRequestRename()
                         EditorOverflowAction.Move -> onRequestMove()
                         EditorOverflowAction.CopyPath -> onCopyPath()
@@ -193,6 +300,8 @@ fun EditorPane(
                 onOpenSettings = onOpenSettings,
                 fontSize = fontSize,
                 onAdjustFontSize = onAdjustFontSize,
+                attachActions = if (state.kind == FileKind.Markdown && !state.isLocked) attachActions else null,
+                showShare = showShare,
             )
             if (!compactHeader) VerseDivider()
         }
@@ -200,13 +309,30 @@ fun EditorPane(
         findState?.let { current ->
             FindReplaceBar(
                 state = current,
-                onQueryChange = { updateMatches(it, current.replacement, current.showReplace) },
+                onQueryChange = {
+                    updateMatches(it, current.replacement, current.showReplace, current.matchCase)
+                },
                 onReplacementChange = { findState = current.copy(replacement = it) },
                 onNext = { moveMatch(1) },
                 onPrevious = { moveMatch(-1) },
                 onReplace = ::replaceCurrent,
                 onReplaceAll = ::replaceAll,
-                onClose = { findState = null },
+                onClose = {
+                    findState = null
+                    onEvent(EditorEvent.CloseFind)
+                },
+                onToggleMatchCase = {
+                    val nextMatchCase = !current.matchCase
+                    updateMatches(
+                        query = current.query,
+                        replacement = current.replacement,
+                        showReplace = current.showReplace,
+                        matchCase = nextMatchCase,
+                    )
+                },
+                isLocked = state.isLocked,
+                findFocusRequester = findFocusRequester,
+                focusNonce = state.findFocusNonce + localFindFocusNonce,
             )
             VerseDivider()
         }
@@ -232,13 +358,22 @@ fun EditorPane(
                     isDirty = state.isDirty,
                     onRename = { onEvent(EditorEvent.RequestRename(it)) },
                     horizontalPadding = contentHorizontalPadding,
+                    readOnly = state.isLocked,
+                    icon = state.icon,
+                    onPickIcon = if (state.isLocked) null else onPickIcon,
                 )
             }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
-                    !state.hasFile -> EmptyEditorPlaceholder()
-                    state.kind == FileKind.Image -> ImageViewer(target = state.absolutePath)
+                    !state.hasFile -> EmptyEditorPlaceholder(
+                        onNewNote = onNewNote,
+                        onQuickOpen = onQuickOpen,
+                        newNoteShortcut = newNoteShortcut,
+                        quickOpenShortcut = quickOpenShortcut,
+                    )
+
+                    state.kind == FileKind.Image -> ImageViewer(target = state.path?.value.orEmpty())
                     state.kind == FileKind.Other -> UnsupportedFileCard(
                         fileName = state.path?.name.orEmpty(),
                         onOpenInDefaultApplication = onOpenInDefaultApplication,
@@ -250,9 +385,13 @@ fun EditorPane(
                         onEvent = onEvent,
                         onOpenLink = onOpenLink,
                         focusRequester = focusRequester,
+                        scrollPositions = scrollPositions,
+                        findMatches = activeFindMatches,
+                        activeFindMatchIndex = findState?.currentMatch ?: -1,
                         horizontalPadding = contentHorizontalPadding,
                         showFormatPopup = showFormatPopup,
                         readOnly = state.isLocked,
+                        onPickIcon = if (state.isLocked) null else onPickIcon,
                     )
                 }
 
@@ -269,16 +408,23 @@ fun EditorPane(
                     DocumentOutline(
                         entries = outline,
                         onJump = { onEvent(EditorEvent.JumpToHeading(it.offset)) },
+                        activeOffset = state.value.selection.start,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(VerseTheme.spacing.sm),
                     )
                 }
 
-                if (showFormattingToolbar && state.hasFile && state.kind == FileKind.Markdown && !state.isLocked) {
+                if (showFormattingToolbar &&
+                    !focusMode &&
+                    state.hasFile &&
+                    state.kind == FileKind.Markdown &&
+                    !state.isLocked
+                ) {
                     PersistentFormatToolbar(
                         state = state,
                         onFormat = { onEvent(EditorEvent.ApplyFormat(it)) },
+                        attachActions = attachActions,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(VerseTheme.spacing.md),
@@ -287,9 +433,25 @@ fun EditorPane(
             }
         }
 
-        if (showStatusBar && state.hasFile) {
-            VerseDivider()
-            EditorStatusBar(stats = state.document.stats, isDirty = state.isDirty)
+        if (showStatusBar && !focusMode && state.hasFile) {
+            val onCycleMode: (() -> Unit)? = if (state.kind == FileKind.Markdown) {
+                {
+                    val next = when (state.mode) {
+                        EditorMode.Preview -> EditorMode.Live
+                        EditorMode.Live -> EditorMode.Raw
+                        EditorMode.Raw -> EditorMode.Preview
+                    }
+                    onEvent(EditorEvent.SetMode(next))
+                }
+            } else {
+                null
+            }
+            EditorStatusBar(
+                stats = state.document.stats,
+                isDirty = state.isDirty,
+                mode = if (state.kind == FileKind.Markdown) state.mode else null,
+                onCycleMode = onCycleMode,
+            )
         }
 
         if (showKeyboardToolbar && state.hasFile && state.kind == FileKind.Markdown && !state.isLocked) {
@@ -297,9 +459,20 @@ fun EditorPane(
             MobileFormatToolbar(
                 state = state,
                 onFormat = { onEvent(EditorEvent.ApplyFormat(it)) },
+                onAttach = onOpenMobileAttach,
             )
         }
     }
+}
+
+private fun selectedSingleLineText(value: TextFieldValue): String? {
+    if (value.selection.collapsed) return null
+    val start = value.selection.min.coerceIn(0, value.text.length)
+    val end = value.selection.max.coerceIn(start, value.text.length)
+    if (end <= start) return null
+    val selected = value.text.substring(start, end)
+    if (selected.contains('\n') || selected.contains('\r')) return null
+    return selected
 }
 
 @Composable
@@ -314,7 +487,7 @@ private fun MinimalMobileHeader(leading: @Composable () -> Unit, title: String, 
     ) {
         leading()
         if (title.isNotEmpty()) {
-            com.github.adibfara.verse.core.designsystem.component.VerseText(
+            VerseText(
                 text = title,
                 style = VerseTheme.typography.uiTitle,
                 color = VerseTheme.colors.textPrimary,
@@ -330,14 +503,28 @@ private fun EditorContent(
     onEvent: (EditorEvent) -> Unit,
     onOpenLink: (String) -> Unit,
     focusRequester: FocusRequester,
+    scrollPositions: SnapshotStateMap<FilePath, Int>,
+    findMatches: List<IntRange>,
+    activeFindMatchIndex: Int,
     horizontalPadding: Dp = VerseTheme.spacing.xl,
     showFormatPopup: Boolean = true,
     readOnly: Boolean = false,
+    onPickIcon: (() -> Unit)? = null,
 ) {
-    val scrollState = remember(state.path) { ScrollState(0) }
-    val titleHighlight = remember(state.path) { RevealHighlight() }
+    val path = state.path
+    val scrollState = remember(path) {
+        ScrollState(if (path != null) scrollPositions[path] ?: 0 else 0)
+    }
+    LaunchedEffect(path, scrollState) {
+        if (path == null) return@LaunchedEffect
+        snapshotFlow { scrollState.value }.collect { position ->
+            scrollPositions[path] = position
+        }
+    }
+
+    val titleHighlight = remember(path) { RevealHighlight() }
     val titleScope = rememberCoroutineScope()
-    val lastTitleReveal = remember(state.path) { mutableStateOf<Int?>(null) }
+    val lastTitleReveal = remember(path) { mutableStateOf<Int?>(null) }
     LaunchedEffect(state.revealRequest) {
         val request = state.revealRequest ?: return@LaunchedEffect
         if (request.offset != TitleRevealOffset || request.id == lastTitleReveal.value) return@LaunchedEffect
@@ -345,9 +532,17 @@ private fun EditorContent(
         titleScope.launch { titleHighlight.breathe(MdRange(0, 0)) }
         scrollState.animateScrollTo(0)
     }
-    val interactionSource = remember { MutableInteractionSource() }
+
+    LaunchedEffect(state.pendingLineJump) {
+        val jump = state.pendingLineJump ?: return@LaunchedEffect
+        if (jump.path != state.path) return@LaunchedEffect
+        onEvent(EditorEvent.ConsumeLineJump)
+    }
+
     val onValueChange: (TextFieldValue) -> Unit = { onEvent(EditorEvent.TextChanged(it)) }
     val onImeFixup: (TextFieldValue) -> Unit = { onEvent(EditorEvent.TextChanged(it, parseNow = true)) }
+    val currentValue by rememberUpdatedState(state.value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
     val openLink: (String) -> Unit = { target ->
         if (isAnchorTarget(target)) onEvent(EditorEvent.JumpToAnchor(target)) else onOpenLink(target)
     }
@@ -356,10 +551,17 @@ private fun EditorContent(
         focusRequester.requestFocus()
     }
     val jumpToTitle: () -> Unit = { onEvent(EditorEvent.JumpToTitle) }
+    val onUndo: () -> Unit = { onEvent(EditorEvent.Undo) }
+    val onRedo: () -> Unit = { onEvent(EditorEvent.Redo) }
+    val scrollContentOrigin = remember(path) { CoordinatesHolder() }
+    val segmentParser = remember { MarkdownParser() }
+    val bodyFontSizeSp = VerseTheme.typography.editorBody.fontSize.value
 
     LaunchedEffect(state.path, state.focusContentRequestId) {
         if (state.focusContentRequestId != null) focusRequester.requestFocus()
     }
+
+    val isDesktop = currentPlatformKind() != PlatformKind.Mobile
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val viewportHeight = if (constraints.hasBoundedHeight) maxHeight else Dp.Unspecified
@@ -368,18 +570,14 @@ private fun EditorContent(
                 .widthIn(max = VerseTheme.sizes.editorMaxWidth)
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
+                .onPlaced { scrollContentOrigin.coordinates = it }
                 .heightIn(min = viewportHeight)
-                .then(
-                    if (readOnly) {
-                        Modifier
-                    } else {
-                        Modifier.clickable(interactionSource = interactionSource, indication = null) {
-                            onValueChange(state.value.copy(selection = TextRange(state.value.text.length)))
-                            focusRequester.requestFocus()
-                        }
-                    },
-                )
-                .padding(horizontal = horizontalPadding, vertical = VerseTheme.spacing.lg),
+                .padding(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = VerseTheme.spacing.sm,
+                    bottom = VerseTheme.spacing.lg,
+                ),
         ) {
             val onToggleTask: (MdRange, Boolean) -> Unit = { range, checked ->
                 onEvent(EditorEvent.ToggleTask(range, checked))
@@ -394,61 +592,391 @@ private fun EditorContent(
                 onStartNoteBody = if (readOnly) null else startNoteBody,
                 focusRequestId = state.focusTitleRequestId,
                 highlightOf = { titleHighlight.strength.value },
+                readOnly = readOnly,
+                icon = state.icon,
+                onPickIcon = onPickIcon,
             )
             when (state.mode) {
-                EditorMode.Preview -> RenderedMarkdownField(
-                    value = state.value,
-                    document = state.document,
-                    onValueChange = onValueChange,
-                    onImeFixup = onImeFixup,
-                    onToggleTask = onToggleTask,
-                    onOpenLink = openLink,
-                    onFormat = onFormat,
-                    onBackspaceAtStart = if (readOnly) null else jumpToTitle,
-                    focusRequester = focusRequester,
-                    showFormatPopup = showFormatPopup && !readOnly,
-                    readOnly = readOnly,
-                    continueLists = continueLists,
-                    revealRequest = state.revealRequest,
-                    viewportHeight = viewportHeight,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                EditorMode.Preview, EditorMode.Live -> {
+                    val isLive = state.mode == EditorMode.Live
+                    val baseSegments = remember(state.document, state.kind) {
+                        if (state.kind == FileKind.Markdown) {
+                            segmentDocument(state.document)
+                        } else {
+                            listOf(DocumentSegment.Text(MdRange(0, state.document.text.length), null, null))
+                        }
+                    }
+                    val useFastPath = isSingleTextSegment(baseSegments)
 
-                EditorMode.Live -> LiveMarkdownField(
-                    value = state.value,
-                    document = state.document,
-                    onValueChange = onValueChange,
-                    onImeFixup = onImeFixup,
-                    onToggleTask = onToggleTask,
-                    onOpenLink = openLink,
-                    onFormat = onFormat,
-                    onBackspaceAtStart = if (readOnly) null else jumpToTitle,
-                    focusRequester = focusRequester,
-                    showFormatPopup = showFormatPopup && !readOnly,
-                    readOnly = readOnly,
-                    continueLists = continueLists,
-                    revealRequest = state.revealRequest,
-                    viewportHeight = viewportHeight,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                    if (useFastPath) {
+                        val fieldTopPx = remember(path) { mutableFloatStateOf(0f) }
+                        val fieldViewportTopPx: () -> Float = { scrollState.value.toFloat() - fieldTopPx.floatValue }
+                        MarkdownModeField(
+                            isLive = isLive,
+                            value = state.value,
+                            document = state.document,
+                            onValueChange = onValueChange,
+                            onImeFixup = onImeFixup,
+                            onToggleTask = onToggleTask,
+                            onOpenLink = openLink,
+                            onFormat = onFormat,
+                            onBackspaceAtStart = if (readOnly) null else jumpToTitle,
+                            focusRequester = focusRequester,
+                            showFormatPopup = showFormatPopup && !readOnly,
+                            readOnly = readOnly,
+                            continueLists = continueLists,
+                            revealRequest = state.revealRequest,
+                            viewportHeight = viewportHeight,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .trackOffsetIn(scrollContentOrigin, fieldTopPx),
+                            onUndo = onUndo,
+                            onRedo = onRedo,
+                            findMatches = findMatches,
+                            activeFindMatchIndex = activeFindMatchIndex,
+                            viewportTopPx = fieldViewportTopPx,
+                        )
+                    } else {
+                        val fullText = state.value.text
+                        val segments = remember(baseSegments, state.document.text, fullText) {
+                            projectSegments(baseSegments, state.document.text, fullText)
+                        }
+                        segments.forEachIndexed { index, segment ->
+                            if (index > 0) {
+                                val prevKind = trailingKindOf(segments[index - 1])
+                                val currKind = leadingKindOf(segment)
+                                val gapEm = collapsedGapEm(prevKind, currKind)
+                                if (gapEm > 0f) {
+                                    Spacer(modifier = Modifier.height((bodyFontSizeSp * gapEm).dp))
+                                }
+                            }
+                            when (segment) {
+                                is DocumentSegment.Text -> {
+                                    val segStart = segment.range.start.coerceIn(0, fullText.length)
+                                    val segEnd = segment.range.end.coerceIn(segStart, fullText.length)
+                                    val localText = fullText.substring(segStart, segEnd)
+                                    val localDocument = remember(localText) {
+                                        segmentParser.parse(localText, includeBlocks = false)
+                                    }
+                                    val globalSelection = state.value.selection
+                                    val localSelection = if (
+                                        globalSelection.min in segStart..segEnd &&
+                                        globalSelection.max in segStart..segEnd
+                                    ) {
+                                        TextRange(
+                                            start = (globalSelection.start - segStart).coerceIn(0, localText.length),
+                                            end = (globalSelection.end - segStart).coerceIn(0, localText.length),
+                                        )
+                                    } else {
+                                        TextRange(0)
+                                    }
+                                    val localComposition = state.value.composition?.let { comp ->
+                                        if (comp.min >= segStart && comp.max <= segEnd) {
+                                            TextRange(
+                                                start = (comp.start - segStart).coerceIn(0, localText.length),
+                                                end = (comp.end - segStart).coerceIn(0, localText.length),
+                                            )
+                                        } else {
+                                            null
+                                        }
+                                    }
+                                    val localValue = TextFieldValue(
+                                        text = localText,
+                                        selection = localSelection,
+                                        composition = localComposition,
+                                    )
+                                    val localMatches = remember(findMatches, segStart, segEnd) {
+                                        findMatches.mapIndexedNotNull { matchIndex, match ->
+                                            if (match.first >= segStart && match.last < segEnd) {
+                                                matchIndex to ((match.first - segStart)..(match.last - segStart))
+                                            } else {
+                                                null
+                                            }
+                                        }
+                                    }
+                                    val localMatchRanges = remember(localMatches) {
+                                        localMatches.map { it.second }
+                                    }
+                                    val localActiveMatch = remember(localMatches, activeFindMatchIndex) {
+                                        localMatches.indexOfFirst { it.first == activeFindMatchIndex }
+                                    }
+                                    val localReveal = state.revealRequest?.takeIf {
+                                        it.offset in segStart..segEnd
+                                    }?.let { it.copy(offset = it.offset - segStart) }
 
-                EditorMode.Raw -> RawMarkdownField(
-                    value = state.value,
-                    onValueChange = onValueChange,
-                    onImeFixup = onImeFixup,
-                    onFormat = onFormat,
-                    onBackspaceAtStart = if (readOnly) null else jumpToTitle,
-                    focusRequester = focusRequester,
-                    readOnly = readOnly,
-                    continueLists = continueLists,
-                    revealRequest = state.revealRequest,
-                    viewportHeight = viewportHeight,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                                    fun mapLocalFieldChange(
+                                        nextLocal: TextFieldValue,
+                                        dispatch: (TextFieldValue) -> Unit
+                                    ) {
+                                        val latestFull = currentValue.text
+                                        val clampedStart = segStart.coerceIn(0, latestFull.length)
+                                        val clampedEnd = segEnd.coerceIn(clampedStart, latestFull.length)
+                                        if (nextLocal.text != localText) {
+                                            val updatedFull =
+                                                latestFull.replaceRange(clampedStart, clampedEnd, nextLocal.text)
+                                            val globalSel = TextRange(
+                                                start = (clampedStart + nextLocal.selection.start).coerceIn(
+                                                    0,
+                                                    updatedFull.length
+                                                ),
+                                                end = (clampedStart + nextLocal.selection.end).coerceIn(
+                                                    0,
+                                                    updatedFull.length
+                                                ),
+                                            )
+                                            val globalComp = nextLocal.composition?.let { comp ->
+                                                TextRange(
+                                                    start = (clampedStart + comp.start).coerceIn(0, updatedFull.length),
+                                                    end = (clampedStart + comp.end).coerceIn(0, updatedFull.length),
+                                                )
+                                            }
+                                            dispatch(TextFieldValue(updatedFull, globalSel, globalComp))
+                                        } else {
+                                            val globalSel = TextRange(
+                                                start = (clampedStart + nextLocal.selection.start).coerceIn(
+                                                    0,
+                                                    latestFull.length
+                                                ),
+                                                end = (clampedStart + nextLocal.selection.end).coerceIn(
+                                                    0,
+                                                    latestFull.length
+                                                ),
+                                            )
+                                            if (globalSel != currentValue.selection) {
+                                                dispatch(currentValue.copy(selection = globalSel))
+                                            }
+                                        }
+                                    }
+
+                                    val segmentTopPx = remember(path, index) { mutableFloatStateOf(0f) }
+                                    val segmentViewportTopPx: () -> Float = {
+                                        scrollState.value.toFloat() - segmentTopPx.floatValue
+                                    }
+                                    MarkdownModeField(
+                                        isLive = isLive,
+                                        value = localValue,
+                                        document = localDocument,
+                                        onValueChange = { next -> mapLocalFieldChange(next, onValueChange) },
+                                        onImeFixup = { next -> mapLocalFieldChange(next, onImeFixup) },
+                                        onToggleTask = { localRange, checked ->
+                                            onToggleTask(
+                                                MdRange(segStart + localRange.start, segStart + localRange.end),
+                                                checked,
+                                            )
+                                        },
+                                        onOpenLink = openLink,
+                                        onFormat = { action -> onFormat(offsetFormatAction(action, segStart)) },
+                                        onBackspaceAtStart = if (index == 0 && !readOnly) jumpToTitle else null,
+                                        focusRequester = if (index == 0) focusRequester else null,
+                                        showFormatPopup = showFormatPopup && !readOnly,
+                                        readOnly = readOnly,
+                                        continueLists = continueLists,
+                                        revealRequest = localReveal,
+                                        viewportHeight = viewportHeight,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .trackOffsetIn(scrollContentOrigin, segmentTopPx),
+                                        onUndo = onUndo,
+                                        onRedo = onRedo,
+                                        findMatches = localMatchRanges,
+                                        activeFindMatchIndex = localActiveMatch,
+                                        viewportTopPx = segmentViewportTopPx,
+                                    )
+                                }
+
+                                is DocumentSegment.Table -> {
+                                    MarkdownTableBlock(
+                                        data = segment.data,
+                                        readOnly = readOnly,
+                                        onDataChange = { updated ->
+                                            onEvent(EditorEvent.ReplaceRange(segment.range, updated.toMarkdown()))
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+
+                                is DocumentSegment.Image -> {
+                                    MarkdownImageBlock(
+                                        image = segment.image,
+                                        readOnly = readOnly,
+                                        onOpenLink = openLink,
+                                        onReplaceMarkdown = { replacement ->
+                                            onEvent(EditorEvent.ReplaceRange(segment.range, replacement))
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                EditorMode.Raw -> {
+                    val rawFieldTopPx = remember(path) { mutableFloatStateOf(0f) }
+                    val rawViewportTopPx: () -> Float = { scrollState.value.toFloat() - rawFieldTopPx.floatValue }
+                    RawMarkdownField(
+                        value = state.value,
+                        onValueChange = onValueChange,
+                        onImeFixup = onImeFixup,
+                        onFormat = onFormat,
+                        onBackspaceAtStart = if (readOnly) null else jumpToTitle,
+                        focusRequester = focusRequester,
+                        readOnly = readOnly,
+                        continueLists = continueLists,
+                        revealRequest = state.revealRequest,
+                        viewportHeight = viewportHeight,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .trackOffsetIn(scrollContentOrigin, rawFieldTopPx),
+                        onUndo = onUndo,
+                        onRedo = onRedo,
+                        findMatches = findMatches,
+                        activeFindMatchIndex = activeFindMatchIndex,
+                        viewportTopPx = rawViewportTopPx,
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(VerseTheme.sizes.editorBottomPadding))
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(VerseTheme.sizes.editorBottomPadding)
+                    .then(
+                        if (readOnly) {
+                            Modifier
+                        } else {
+                            Modifier.pointerInput(readOnly) {
+                                detectTapGestures {
+                                    val latest = currentValue
+                                    currentOnValueChange(latest.copy(selection = TextRange(latest.text.length)))
+                                    focusRequester.requestFocus()
+                                }
+                            }
+                        },
+                    ),
+            )
+        }
+
+        if (isDesktop) {
+            VerseVerticalScrollbar(
+                scrollState = scrollState,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
         }
     }
+}
+
+private class CoordinatesHolder {
+    var coordinates: LayoutCoordinates? = null
+}
+
+private fun Modifier.trackOffsetIn(
+    origin: CoordinatesHolder,
+    target: MutableFloatState,
+): Modifier = onGloballyPositioned { coords ->
+    val root = origin.coordinates
+    if (root != null && root.isAttached && coords.isAttached) {
+        target.floatValue = root.localPositionOf(coords, Offset.Zero).y
+    }
+}
+
+@Composable
+private fun MarkdownModeField(
+    isLive: Boolean,
+    value: TextFieldValue,
+    document: com.github.adibfara.verse.core.markdown.MdDocument,
+    onValueChange: (TextFieldValue) -> Unit,
+    onImeFixup: (TextFieldValue) -> Unit,
+    onToggleTask: (MdRange, Boolean) -> Unit,
+    onOpenLink: (String) -> Unit,
+    onFormat: (FormatAction) -> Unit,
+    onBackspaceAtStart: (() -> Unit)?,
+    focusRequester: FocusRequester?,
+    showFormatPopup: Boolean,
+    readOnly: Boolean,
+    continueLists: Boolean,
+    revealRequest: com.github.adibfara.verse.feature.editor.RevealRequest?,
+    viewportHeight: Dp,
+    modifier: Modifier,
+    onUndo: (() -> Unit)?,
+    onRedo: (() -> Unit)?,
+    findMatches: List<IntRange>,
+    activeFindMatchIndex: Int,
+    viewportTopPx: () -> Float,
+) {
+    if (isLive) {
+        LiveMarkdownField(
+            value = value,
+            document = document,
+            onValueChange = onValueChange,
+            onImeFixup = onImeFixup,
+            onToggleTask = onToggleTask,
+            onOpenLink = onOpenLink,
+            onFormat = onFormat,
+            onBackspaceAtStart = onBackspaceAtStart,
+            focusRequester = focusRequester,
+            showFormatPopup = showFormatPopup,
+            readOnly = readOnly,
+            continueLists = continueLists,
+            revealRequest = revealRequest,
+            viewportHeight = viewportHeight,
+            modifier = modifier,
+            onUndo = onUndo,
+            onRedo = onRedo,
+            findMatches = findMatches,
+            activeFindMatchIndex = activeFindMatchIndex,
+            viewportTopPx = viewportTopPx,
+        )
+    } else {
+        RenderedMarkdownField(
+            value = value,
+            document = document,
+            onValueChange = onValueChange,
+            onImeFixup = onImeFixup,
+            onToggleTask = onToggleTask,
+            onOpenLink = onOpenLink,
+            onFormat = onFormat,
+            onBackspaceAtStart = onBackspaceAtStart,
+            focusRequester = focusRequester,
+            showFormatPopup = showFormatPopup,
+            readOnly = readOnly,
+            continueLists = continueLists,
+            revealRequest = revealRequest,
+            viewportHeight = viewportHeight,
+            modifier = modifier,
+            onUndo = onUndo,
+            onRedo = onRedo,
+            findMatches = findMatches,
+            activeFindMatchIndex = activeFindMatchIndex,
+            viewportTopPx = viewportTopPx,
+        )
+    }
+}
+
+private fun leadingKindOf(segment: DocumentSegment): SpacingBlockKind? = when (segment) {
+    is DocumentSegment.Text -> segment.leadingKind
+    is DocumentSegment.Table -> SpacingBlockKind.Table
+    is DocumentSegment.Image -> SpacingBlockKind.BlockImage
+}
+
+private fun trailingKindOf(segment: DocumentSegment): SpacingBlockKind? = when (segment) {
+    is DocumentSegment.Text -> segment.trailingKind
+    is DocumentSegment.Table -> SpacingBlockKind.Table
+    is DocumentSegment.Image -> SpacingBlockKind.BlockImage
+}
+
+private fun offsetFormatAction(action: FormatAction, offset: Int): FormatAction = when (action) {
+    is FormatAction.ToggleInline -> action.copy(
+        range = MdRange(offset + action.range.start, offset + action.range.end),
+    )
+
+    is FormatAction.SetHeading -> action.copy(offset = offset + action.offset)
+    is FormatAction.ToggleLink -> action.copy(
+        range = MdRange(offset + action.range.start, offset + action.range.end),
+    )
+
+    is FormatAction.ContinueList -> action.copy(caretOffset = offset + action.caretOffset)
+    is FormatAction.DeleteTaskMarker -> action.copy(caretOffset = offset + action.caretOffset)
+    else -> action
 }
 
 @Composable
@@ -478,6 +1006,7 @@ private fun rememberInlineToolbarState(state: EditorUiState): FormatPopupState {
 private fun PersistentFormatToolbar(
     state: EditorUiState,
     onFormat: (FormatAction) -> Unit,
+    attachActions: AttachActions? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = VerseTheme.colors
@@ -491,6 +1020,9 @@ private fun PersistentFormatToolbar(
         horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
     ) {
         FormatToolbarButtons(state = state, onFormat = onFormat)
+        attachActions?.let { actions ->
+            EditorAttachButton(actions = actions)
+        }
     }
 }
 
@@ -498,6 +1030,7 @@ private fun PersistentFormatToolbar(
 private fun MobileFormatToolbar(
     state: EditorUiState,
     onFormat: (FormatAction) -> Unit,
+    onAttach: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = VerseTheme.colors
@@ -510,6 +1043,13 @@ private fun MobileFormatToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
     ) {
+        onAttach?.let { openAttach ->
+            VerseIconButton(
+                icon = VerseIcons.Paperclip,
+                contentDescription = "Attach",
+                onClick = openAttach,
+            )
+        }
         FormatToolbarButtons(state = state, onFormat = onFormat)
     }
 }

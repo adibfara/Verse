@@ -57,6 +57,7 @@ data class AppSettings(
     val lockBehavior: LockBehavior = LockBehavior.RememberPerFile,
     val rememberLocked: Boolean = false,
     val keyBindingOverrides: Map<String, KeyBinding?> = emptyMap(),
+    val themeId: String? = null,
 ) {
     val commandBindingOverrides: Map<CommandId, KeyBinding?>
         get() = keyBindingOverrides.mapKeys { (id, _) -> CommandId(id) }

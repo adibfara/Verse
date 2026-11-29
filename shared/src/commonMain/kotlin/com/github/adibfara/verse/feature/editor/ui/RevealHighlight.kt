@@ -26,6 +26,7 @@ private const val BreathePeak = 0.85f
 
 internal class RevealHighlight {
     val strength = Animatable(0f)
+    internal val paint = Paint()
     var range by mutableStateOf<MdRange?>(null)
         private set
 
@@ -63,10 +64,8 @@ internal fun Modifier.drawRevealHighlight(
     )
     clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
         drawIntoCanvas { canvas ->
-            val paint = Paint().apply {
-                colorFilter = ColorFilter.tint(color.copy(alpha = amount), BlendMode.SrcIn)
-            }
-            canvas.saveLayer(bounds, paint)
+            highlight.paint.colorFilter = ColorFilter.tint(color.copy(alpha = amount), BlendMode.SrcIn)
+            canvas.saveLayer(bounds, highlight.paint)
             layout.multiParagraph.paint(canvas)
             canvas.restore()
         }

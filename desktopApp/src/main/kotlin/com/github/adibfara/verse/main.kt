@@ -13,13 +13,18 @@ import com.github.adibfara.verse.app.AppRoot
 import com.github.adibfara.verse.app.LaunchArguments
 import com.github.adibfara.verse.app.WindowChrome
 import com.github.adibfara.verse.app.di.externalOpenRequests
+import com.github.adibfara.verse.app.di.flushApplicationState
 import com.github.adibfara.verse.app.di.initializeDependencies
 import java.awt.datatransfer.DataFlavor
 import java.awt.dnd.DnDConstants
 import java.awt.dnd.DropTarget
-import java.awt.dnd.DropTargetDropEvent
 import java.awt.dnd.DropTargetAdapter
+import java.awt.dnd.DropTargetDropEvent
 import java.io.File
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val ExitFlushTimeoutMillis = 1500L
 
 fun main(args: Array<String>) {
     initializeDependencies()
@@ -34,8 +39,16 @@ fun main(args: Array<String>) {
     application {
         val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
         val windowIcon = painterResource("verse-icon.png")
+        val flushAndExit = {
+            runBlocking {
+                withTimeoutOrNull(ExitFlushTimeoutMillis) {
+                    flushApplicationState()
+                }
+            }
+            exitApplication()
+        }
         Window(
-            onCloseRequest = ::exitApplication,
+            onCloseRequest = flushAndExit,
             state = windowState,
             title = "Verse",
             icon = windowIcon,
@@ -55,7 +68,7 @@ fun main(args: Array<String>) {
                             WindowPlacement.Maximized
                         }
                     },
-                    onClose = ::exitApplication,
+                    onClose = flushAndExit,
                     draggableArea = { content -> WindowDraggableArea { content() } },
                 )
             }

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.adibfara.verse.core.common.Debouncer
 import com.github.adibfara.verse.core.common.DispatcherProvider
+import com.github.adibfara.verse.core.filesystem.SpaceFileSystem
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.MdDocument
@@ -24,12 +25,17 @@ import com.github.adibfara.verse.core.persistence.SettingsStore
 import com.github.adibfara.verse.feature.explorer.usecase.NameValidation
 import com.github.adibfara.verse.feature.explorer.usecase.validateName
 import com.github.adibfara.verse.feature.space.SpaceRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.TimeSource
@@ -46,7 +52,9 @@ private class EditorSession(
     var isLoaded: Boolean,
     var isFavorite: Boolean = false,
     var isLocked: Boolean = false,
+    var icon: String? = null,
     val history: EditHistory,
+    var saveGeneration: Long = 0L,
 ) {
     val isDirty: Boolean get() = value.text != savedText
 
@@ -61,6 +69,31 @@ private fun breadcrumbOf(path: FilePath): List<String> {
     return segments.dropLast(1) + path.nameWithoutExtension
 }
 
+private fun lineStartOffset(text: String, lineNumber: Int): Int {
+    if (lineNumber <= 1 || text.isEmpty()) return 0
+    var currentLine = 1
+    var lastLineStart = 0
+    for (index in text.indices) {
+        if (text[index] == '\n') {
+            currentLine++
+            lastLineStart = index + 1
+            if (currentLine == lineNumber) return lastLineStart
+        }
+    }
+    return lastLineStart.coerceAtMost(text.length)
+}
+
+private fun isPlainTextFormatAction(action: FormatAction): Boolean = when (action) {
+    is FormatAction.Indent,
+    is FormatAction.MoveLines,
+    FormatAction.DuplicateLines,
+    is FormatAction.WrapSelection,
+    is FormatAction.InsertText,
+        -> true
+
+    else -> false
+}
+
 data class DirtyChange(val path: FilePath, val isDirty: Boolean)
 
 class EditorViewModel(
@@ -71,11 +104,18 @@ class EditorViewModel(
 
     private val parser = MarkdownParser()
     private val sessions = mutableMapOf<FilePath, EditorSession>()
+    private val loadingJobs = mutableMapOf<FilePath, Job>()
     private var activePath: FilePath? = null
     private var pendingFocusPath: FilePath? = null
+    private var deferredLineJump: Pair<FilePath, Int>? = null
+    private var pendingLineJump: LineJumpRequest? = null
+    private var findOpen: Boolean = false
+    private var findShowReplace: Boolean = false
+    private var findFocusNonce: Long = 0L
     private var focusRequestCounter = 0
     private var titleFocusCounter = 0
     private var revealCounter = 0
+    private var lineJumpCounter = 0L
     private val clockOrigin = TimeSource.Monotonic.markNow()
     private val clock: () -> Long = { clockOrigin.elapsedNow().inWholeMilliseconds }
 
@@ -89,10 +129,31 @@ class EditorViewModel(
     val actions: SharedFlow<EditorAction> = mutableActions.asSharedFlow()
 
     private val parseDebouncer = Debouncer(viewModelScope, ParseDebounceMillis)
-    private val saveDebouncer = Debouncer(
-        viewModelScope,
-        settingsStore.settings.value.autoSaveDelayMillis,
-    )
+    private var saveJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            spaceRepository.current.collectLatest { opened ->
+                val iconsRepo = opened?.icons ?: return@collectLatest
+                iconsRepo.icons.collect { iconMap ->
+                    var activeUpdated = false
+                    sessions.values.forEach { session ->
+                        val nextIcon = iconMap[session.path]
+                        if (session.icon != nextIcon) {
+                            session.icon = nextIcon
+                            if (activePath == session.path) activeUpdated = true
+                        }
+                    }
+                    if (activeUpdated) {
+                        val active = activeSession()
+                        if (active != null) {
+                            mutableState.value = mutableState.value.copy(icon = active.icon)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fun onEvent(event: EditorEvent) {
         when (event) {
@@ -100,6 +161,9 @@ class EditorViewModel(
             is EditorEvent.RequestFocusContent -> requestFocusContent(event.path)
             is EditorEvent.Close -> closeSession(event.path)
             is EditorEvent.TextChanged -> fieldChanged(event.value, event.parseNow)
+            is EditorEvent.ReplaceText -> replaceText(event.text, event.selection)
+            is EditorEvent.ReplaceRange -> replaceRange(event.range, event.replacement)
+            is EditorEvent.SetIcon -> setIcon(event.icon)
             is EditorEvent.SetMode -> setMode(event.mode)
             EditorEvent.ToggleLivePreview -> toggleLivePreview()
             EditorEvent.ToggleRawMode -> toggleRawMode()
@@ -107,6 +171,10 @@ class EditorViewModel(
             is EditorEvent.ToggleTask -> toggleTask(event.range, event.checked)
             is EditorEvent.JumpToAnchor -> jumpToAnchor(event.target)
             is EditorEvent.JumpToHeading -> jumpToOffset(event.offset)
+            is EditorEvent.JumpToLine -> jumpToLine(event.path, event.lineNumber)
+            EditorEvent.ConsumeLineJump -> consumeLineJump()
+            is EditorEvent.OpenFind -> openFind(event.showReplace)
+            EditorEvent.CloseFind -> closeFind()
             is EditorEvent.ApplyFormat -> applyFormat(event.action)
             is EditorEvent.Renamed -> renamed(event.from, event.to)
             is EditorEvent.ReportError -> mutableState.value =
@@ -126,13 +194,76 @@ class EditorViewModel(
         }
     }
 
+    private fun openFind(showReplace: Boolean) {
+        if (activePath == null) return
+        findOpen = true
+        findShowReplace = showReplace
+        findFocusNonce++
+        mutableState.value = mutableState.value.copy(
+            findOpen = true,
+            findShowReplace = showReplace,
+            findFocusNonce = findFocusNonce,
+        )
+    }
+
+    private fun closeFind() {
+        findOpen = false
+        findShowReplace = false
+        mutableState.value = mutableState.value.copy(
+            findOpen = false,
+            findShowReplace = false,
+        )
+    }
+
+    private fun consumeLineJump() {
+        pendingLineJump = null
+        mutableState.value = mutableState.value.copy(pendingLineJump = null)
+    }
+
+    private fun jumpToLine(path: FilePath, lineNumber: Int) {
+        val session = sessions[path]
+        if (activePath == path && session != null && session.isLoaded) {
+            deferredLineJump = null
+            applyLineJump(session, lineNumber)
+        } else {
+            deferredLineJump = path to lineNumber
+        }
+    }
+
+    private fun applyDeferredLineJumpIfReady(session: EditorSession) {
+        val pending = deferredLineJump ?: return
+        if (pending.first != session.path) return
+        deferredLineJump = null
+        applyLineJump(session, pending.second)
+    }
+
+    private fun applyLineJump(session: EditorSession, lineNumber: Int) {
+        if (!session.kind.isEditable) return
+        val offset = lineStartOffset(session.value.text, lineNumber)
+        session.value = session.value.copy(selection = TextRange(offset))
+        lineJumpCounter++
+        revealCounter++
+        val request = LineJumpRequest(
+            path = session.path,
+            lineNumber = lineNumber,
+            nonce = lineJumpCounter,
+        )
+        pendingLineJump = request
+        mutableState.value = stateOf(session).copy(
+            revealRequest = RevealRequest(offset, revealCounter),
+            pendingLineJump = request,
+        )
+    }
+
     private fun jumpToTitle() {
         val session = activeSession() ?: return
         if (!session.isLocked) {
             val text = session.value.text
             if (text.startsWith('\n')) {
                 val updated = text.substring(1)
-                if (session.kind == FileKind.Markdown) session.document = parser.parse(updated)
+                if (session.kind == FileKind.Markdown) {
+                    session.document = parser.parse(updated, includeBlocks = false)
+                }
                 textChanged(TextFieldValue(updated, TextRange(0)), reparse = false, boundary = true)
             }
         }
@@ -146,7 +277,9 @@ class EditorViewModel(
         val text = session.value.text
         val updated = if (text.isEmpty() || text.startsWith('\n')) text else "\n$text"
         if (updated == text && session.value.selection == TextRange(0)) return
-        if (session.kind == FileKind.Markdown) session.document = parser.parse(updated)
+        if (session.kind == FileKind.Markdown) {
+            session.document = parser.parse(updated, includeBlocks = false)
+        }
         textChanged(TextFieldValue(updated, TextRange(0)), reparse = false, boundary = true)
     }
 
@@ -172,6 +305,7 @@ class EditorViewModel(
                 )
                 return@launch
             }
+            loadingJobs.remove(from)?.cancel()
             sessions.remove(from)
             val updated = EditorSession(
                 path = renamed,
@@ -183,7 +317,9 @@ class EditorViewModel(
                 isLoaded = session.isLoaded,
                 isFavorite = session.isFavorite,
                 isLocked = session.isLocked,
+                icon = session.icon,
                 history = session.history,
+                saveGeneration = session.saveGeneration,
             )
             sessions[renamed] = updated
             if (activePath == from) {
@@ -229,15 +365,41 @@ class EditorViewModel(
         LockBehavior.RememberPerFile -> spaceRepository.current.value?.locked?.isLocked(path) ?: false
     }
 
+    suspend fun flushAndCloseSpace() {
+        val pending = sessions.values.toList()
+        val fileSystem = spaceRepository.current.value?.fileSystem
+        resetSpaceState()
+        pending.forEach { save(it, fileSystem) }
+    }
+
     fun closeSpace() {
-        viewModelScope.launch { flushAll() }
+        val pending = sessions.values.toList()
+        val fileSystem = spaceRepository.current.value?.fileSystem
+        resetSpaceState()
+        viewModelScope.launch { pending.forEach { save(it, fileSystem) } }
+    }
+
+    private fun resetSpaceState() {
+        parseDebouncer.cancel()
+        saveJob?.cancel()
+        saveJob = null
+        loadingJobs.values.forEach { it.cancel() }
+        loadingJobs.clear()
         sessions.clear()
         activePath = null
+        pendingFocusPath = null
+        deferredLineJump = null
+        pendingLineJump = null
+        findOpen = false
+        findShowReplace = false
         mutableState.value = EditorUiState()
     }
 
     private fun clearActive() {
         activePath = null
+        pendingLineJump = null
+        findOpen = false
+        findShowReplace = false
         mutableState.value = EditorUiState()
     }
 
@@ -254,15 +416,26 @@ class EditorViewModel(
     }
 
     private fun open(path: FilePath, kind: FileKind) {
-        if (activePath == path && sessions[path]?.isLoaded == true) return
-        activePath = path
-        val existing = sessions[path]
-        if (existing != null && existing.isLoaded) {
-            publish(existing)
+        val switchingPath = activePath != path
+        if (switchingPath) {
+            findOpen = false
+            findShowReplace = false
+            if (pendingLineJump?.path != path) pendingLineJump = null
+        }
+        val currentSession = sessions[path]
+        if (!switchingPath && currentSession?.isLoaded == true) {
             consumePendingFocus(path)
+            applyDeferredLineJumpIfReady(currentSession)
             return
         }
-        val session = existing ?: EditorSession(
+        activePath = path
+        if (currentSession != null && currentSession.isLoaded) {
+            publish(currentSession)
+            consumePendingFocus(path)
+            applyDeferredLineJumpIfReady(currentSession)
+            return
+        }
+        val session = currentSession ?: EditorSession(
             path = path,
             kind = kind,
             value = TextFieldValue(""),
@@ -274,9 +447,41 @@ class EditorViewModel(
         ).also { sessions[path] = it }
 
         mutableState.value = stateOf(session).copy(isLoading = true)
-        viewModelScope.launch {
-            val fileSystem = spaceRepository.current.value?.fileSystem ?: return@launch
-            val text = runCatching { fileSystem.readText(path) }.getOrElse { failure ->
+        if (loadingJobs[path]?.isActive == true) return
+
+        val job = viewModelScope.launch {
+            val opened = spaceRepository.current.value ?: return@launch
+            val fileSystem = opened.fileSystem
+            if (!kind.isEditable) {
+                val (isFavorite, isLocked, icon) = coroutineScope {
+                    val favoriteDeferred = async { opened.favorites.isFavorite(path) }
+                    val lockedDeferred = async { initialLocked(path) }
+                    val iconDeferred = async { opened.icons.iconFor(path) }
+                    Triple(favoriteDeferred.await(), lockedDeferred.await(), iconDeferred.await())
+                }
+                session.value = TextFieldValue("")
+                session.savedText = ""
+                session.document = MdDocument.Empty
+                session.absolutePath = fileSystem.absolutePathOf(path)
+                session.isFavorite = isFavorite
+                session.isLocked = isLocked
+                session.icon = icon
+                session.isLoaded = true
+                if (activePath == path) {
+                    publish(session)
+                    consumePendingFocus(path)
+                }
+                return@launch
+            }
+
+            val (textResult, isFavorite, isLocked) = coroutineScope {
+                val textDeferred = async { runCatching { fileSystem.readText(path) } }
+                val favoriteDeferred = async { opened.favorites.isFavorite(path) }
+                val lockedDeferred = async { initialLocked(path) }
+                Triple(textDeferred.await(), favoriteDeferred.await(), lockedDeferred.await())
+            }
+            val initialIcon = opened.icons.iconFor(path)
+            val text = textResult.getOrElse { failure ->
                 val missing = runCatching { fileSystem.exists(path) }.getOrDefault(true).not()
                 if (missing && activePath == path) {
                     sessions.remove(path)
@@ -285,26 +490,34 @@ class EditorViewModel(
                     mutableActions.tryEmit(EditorAction.Missing(path))
                     return@launch
                 }
-                mutableState.value = mutableState.value.copy(
-                    isLoading = false,
-                    errorMessage = failure.message ?: "Could not open this file",
-                )
+                if (activePath == path) {
+                    mutableState.value = mutableState.value.copy(
+                        isLoading = false,
+                        errorMessage = failure.message ?: "Could not open this file",
+                    )
+                }
                 return@launch
             }
             session.value = TextFieldValue(text, TextRange(0))
             session.savedText = text
             session.isLoaded = true
             session.document = if (session.kind == FileKind.Markdown) {
-                withContext(dispatchers.default) { parser.parse(text) }
+                withContext(dispatchers.default) { parser.parse(text, includeBlocks = false) }
             } else {
                 MdDocument.Empty.copy(text = text, stats = computeStats(text))
             }
-            session.isFavorite = spaceRepository.current.value?.favorites?.isFavorite(path) ?: false
-            session.isLocked = initialLocked(path)
+            session.isFavorite = isFavorite
+            session.isLocked = isLocked
+            session.icon = initialIcon
             if (activePath == path) {
                 publish(session)
                 consumePendingFocus(path)
+                applyDeferredLineJumpIfReady(session)
             }
+        }
+        loadingJobs[path] = job
+        job.invokeOnCompletion {
+            if (loadingJobs[path] === job) loadingJobs.remove(path)
         }
     }
 
@@ -314,10 +527,12 @@ class EditorViewModel(
     }
 
     private fun closeSession(path: FilePath) {
-        viewModelScope.launch {
-            sessions[path]?.let { save(it) }
-            sessions.remove(path)
-            if (activePath == path) clearActive()
+        loadingJobs.remove(path)?.cancel()
+        val session = sessions.remove(path)
+        val fileSystem = spaceRepository.current.value?.fileSystem
+        if (activePath == path) clearActive()
+        if (session != null) {
+            viewModelScope.launch { save(session, fileSystem) }
         }
     }
 
@@ -325,8 +540,73 @@ class EditorViewModel(
         val session = activeSession() ?: return
         if (!parseNow || session.kind != FileKind.Markdown) return textChanged(value)
         if (session.isLocked && value.text != session.value.text) return
-        if (value.text != session.value.text) session.document = parser.parse(value.text)
+        if (value.text != session.value.text) {
+            session.document = parser.parse(value.text, includeBlocks = false)
+        }
         textChanged(value, reparse = false)
+    }
+
+    private fun replaceText(text: String, selection: TextRange) {
+        val session = activeSession() ?: return
+        if (session.isLocked || !session.kind.isEditable) return
+        val start = selection.start.coerceIn(0, text.length)
+        val end = selection.end.coerceIn(0, text.length)
+        val updated = TextFieldValue(text = text, selection = TextRange(start, end))
+        session.document = if (session.kind == FileKind.Markdown) {
+            parser.parse(text, includeBlocks = false)
+        } else {
+            MdDocument.Empty.copy(text = text, stats = computeStats(text))
+        }
+        textChanged(updated, reparse = false, boundary = true)
+    }
+
+    private fun replaceRange(range: MdRange, replacement: String) {
+        val session = activeSession() ?: return
+        if (session.isLocked || !session.kind.isEditable) return
+        val text = session.value.text
+        val start = range.start.coerceIn(0, text.length)
+        val end = range.end.coerceIn(start, text.length)
+        val updatedText = text.replaceRange(start, end, replacement)
+        if (updatedText == text) return
+        val delta = replacement.length - (end - start)
+        val prevSelection = session.value.selection
+        val mappedStart = mapOffsetThroughReplace(prevSelection.start, start, end, delta, updatedText.length)
+        val mappedEnd = mapOffsetThroughReplace(prevSelection.end, start, end, delta, updatedText.length)
+        val updated = TextFieldValue(
+            text = updatedText,
+            selection = TextRange(mappedStart, mappedEnd),
+        )
+        session.document = if (session.kind == FileKind.Markdown) {
+            parser.parse(updatedText, includeBlocks = false)
+        } else {
+            MdDocument.Empty.copy(text = updatedText, stats = computeStats(updatedText))
+        }
+        textChanged(updated, reparse = false, boundary = true)
+    }
+
+    private fun mapOffsetThroughReplace(
+        offset: Int,
+        start: Int,
+        end: Int,
+        delta: Int,
+        maxLength: Int,
+    ): Int = when {
+        offset <= start -> offset.coerceIn(0, maxLength)
+        offset >= end -> (offset + delta).coerceIn(0, maxLength)
+        else -> (start + (end - start) + delta).coerceIn(0, maxLength)
+    }
+
+    private fun setIcon(icon: String?) {
+        val session = activeSession() ?: return
+        val icons = spaceRepository.current.value?.icons ?: return
+        val normalized = icon?.trim()?.takeIf { it.isNotEmpty() }
+        session.icon = normalized
+        if (activePath == session.path) {
+            mutableState.value = mutableState.value.copy(icon = normalized)
+        }
+        viewModelScope.launch {
+            icons.setIcon(session.path, normalized)
+        }
     }
 
     private fun textChanged(
@@ -341,6 +621,7 @@ class EditorViewModel(
         val textChanged = session.value.text != value.text
         val wasDirty = session.isDirty
         if (record && textChanged) session.history.record(session.value, value, boundary)
+        if (textChanged) session.saveGeneration++
         session.value = value
         publish(session)
 
@@ -352,12 +633,14 @@ class EditorViewModel(
 
         if (session.kind == FileKind.Markdown) {
             if (!reparse) {
-                saveDebouncer.submit { flushAll() }
+                scheduleSave()
                 return
             }
             parseDebouncer.submit {
                 val snapshot = session.value.text
-                val parsed = withContext(dispatchers.default) { parser.parse(snapshot) }
+                val parsed = withContext(dispatchers.default) {
+                    parser.parse(snapshot, includeBlocks = false)
+                }
                 if (session.value.text == snapshot) {
                     session.document = parsed
                     if (activePath == session.path) publish(session)
@@ -371,7 +654,16 @@ class EditorViewModel(
             publish(session)
         }
 
-        saveDebouncer.submit { flushAll() }
+        scheduleSave()
+    }
+
+    private fun scheduleSave() {
+        saveJob?.cancel()
+        val delayMillis = settingsStore.settings.value.autoSaveDelayMillis.coerceAtLeast(0L)
+        saveJob = viewModelScope.launch {
+            delay(delayMillis)
+            flushAll()
+        }
     }
 
     private fun setMode(mode: EditorMode) {
@@ -400,7 +692,7 @@ class EditorViewModel(
         if (text.substring(range.start, range.end) == replacement) return
         val updated = text.replaceRange(range.start, range.end, replacement)
         session.document = documentWithTaskToggled(session.document, updated, range, checked)
-        textChanged(session.value.copy(text = updated), force = true, boundary = true)
+        textChanged(session.value.copy(text = updated), reparse = false, force = true, boundary = true)
     }
 
     private fun jumpToAnchor(target: String) {
@@ -408,7 +700,7 @@ class EditorViewModel(
         val document = if (session.document.text == session.value.text) {
             session.document
         } else {
-            parser.parse(session.value.text).also { session.document = it }
+            parser.parse(session.value.text, includeBlocks = false).also { session.document = it }
         }
         val offset = anchorOffsetIn(document, target) ?: return
         jumpToOffset(offset)
@@ -430,8 +722,8 @@ class EditorViewModel(
 
     private fun applyFormat(action: FormatAction) {
         val session = activeSession() ?: return
-        if (session.isLocked) return
-        if (session.kind != FileKind.Markdown) return
+        if (session.isLocked || !session.kind.isEditable) return
+        if (session.kind != FileKind.Markdown && !isPlainTextFormatAction(action)) return
         val current = session.value
         applyFormatTo(
             session = session,
@@ -458,7 +750,9 @@ class EditorViewModel(
     }
 
     private fun restore(session: EditorSession, target: TextFieldValue) {
-        if (session.kind == FileKind.Markdown) session.document = parser.parse(target.text)
+        if (session.kind == FileKind.Markdown) {
+            session.document = parser.parse(target.text, includeBlocks = false)
+        }
         textChanged(target, reparse = false, record = false)
     }
 
@@ -483,7 +777,11 @@ class EditorViewModel(
         boundary: Boolean = false,
     ): Boolean {
         if (edit.text == text && edit.selection == selection) return false
-        session.document = parser.parse(edit.text)
+        session.document = if (session.kind == FileKind.Markdown) {
+            parser.parse(edit.text, includeBlocks = false)
+        } else {
+            MdDocument.Empty.copy(text = edit.text, stats = computeStats(edit.text))
+        }
         val composition = session.value.composition?.let {
             compositionThroughEdit(
                 before = text,
@@ -513,6 +811,7 @@ class EditorViewModel(
     }
 
     private fun renamed(from: FilePath, to: FilePath) {
+        loadingJobs.remove(from)?.cancel()
         val session = sessions.remove(from) ?: return
         val moved = EditorSession(
             path = to,
@@ -524,7 +823,9 @@ class EditorViewModel(
             isLoaded = session.isLoaded,
             isFavorite = session.isFavorite,
             isLocked = session.isLocked,
+            icon = session.icon,
             history = session.history,
+            saveGeneration = session.saveGeneration,
         )
         sessions[to] = moved
         if (activePath == from) {
@@ -535,20 +836,33 @@ class EditorViewModel(
 
     private fun activeSession(): EditorSession? = activePath?.let { sessions[it] }
 
-    private suspend fun save(session: EditorSession) {
+    private suspend fun save(
+        session: EditorSession,
+        explicitFileSystem: SpaceFileSystem? = null,
+    ) {
         if (!session.isLoaded || !session.isDirty) return
-        val fileSystem = spaceRepository.current.value?.fileSystem ?: return
+        val fileSystem = explicitFileSystem ?: spaceRepository.current.value?.fileSystem ?: return
         val snapshot = session.value.text
+        val generation = session.saveGeneration
         runCatching { fileSystem.writeText(session.path, snapshot) }
             .onSuccess {
-                session.savedText = snapshot
-                mutableDirtyChanges.tryEmit(DirtyChange(session.path, session.isDirty))
-                if (activePath == session.path) publish(session)
+                if (session.saveGeneration == generation) {
+                    session.savedText = snapshot
+                    mutableDirtyChanges.tryEmit(DirtyChange(session.path, session.isDirty))
+                    if (activePath == session.path) {
+                        mutableState.value = mutableState.value.copy(
+                            isDirty = session.isDirty,
+                            errorMessage = null,
+                        )
+                    }
+                }
             }
             .onFailure { failure ->
-                mutableState.value = mutableState.value.copy(
-                    errorMessage = failure.message ?: "Could not save this file",
-                )
+                if (activePath == session.path) {
+                    mutableState.value = mutableState.value.copy(
+                        errorMessage = failure.message ?: "Could not save this file",
+                    )
+                }
             }
     }
 
@@ -577,14 +891,22 @@ class EditorViewModel(
             isDirty = session.isDirty,
             isFavorite = session.isFavorite,
             isLocked = session.isLocked,
+            icon = session.icon,
             canUndo = session.history.canUndo,
             canRedo = session.history.canRedo,
+            pendingLineJump = pendingLineJump,
+            findOpen = findOpen,
+            findShowReplace = findShowReplace,
+            findFocusNonce = findFocusNonce,
         )
     }
 
     override fun onCleared() {
         parseDebouncer.cancel()
-        saveDebouncer.cancel()
+        saveJob?.cancel()
+        saveJob = null
+        loadingJobs.values.forEach { it.cancel() }
+        loadingJobs.clear()
         super.onCleared()
     }
 }

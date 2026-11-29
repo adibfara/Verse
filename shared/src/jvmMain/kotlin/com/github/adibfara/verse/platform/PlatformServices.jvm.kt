@@ -2,57 +2,147 @@ package com.github.adibfara.verse.core.platform
 
 import androidx.compose.runtime.Composable
 import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.UnsupportedFlavorException
 import java.io.File
 import java.net.URI
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.JFileChooser
+import javax.swing.SwingUtilities
 import javax.swing.UIManager
+import javax.swing.filechooser.FileNameExtensionFilter
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+
+private class FileListTransferable(private val files: List<File>) : Transferable {
+    override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(DataFlavor.javaFileListFlavor)
+
+    override fun isDataFlavorSupported(flavor: DataFlavor): Boolean =
+        DataFlavor.javaFileListFlavor.equals(flavor)
+
+    override fun getTransferData(flavor: DataFlavor): Any {
+        if (!isDataFlavorSupported(flavor)) throw UnsupportedFlavorException(flavor)
+        return files
+    }
+}
 
 private class JvmSystemOpener : SystemOpener {
 
     private val desktop: Desktop? =
         if (Desktop.isDesktopSupported()) Desktop.getDesktop() else null
 
+    private val lookAndFeelInstalled = AtomicBoolean(false)
+
+    private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool { runnable ->
+        Thread(runnable, "verse-system-opener").apply { isDaemon = true }
+    }
+
     override fun openInDefaultApplication(absolutePath: String) {
-        val file = File(absolutePath)
-        if (!file.exists()) return
-        runCatching { desktop?.open(file) }
+        backgroundExecutor.execute {
+            val file = File(absolutePath)
+            if (!file.exists()) return@execute
+            runCatching { desktop?.open(file) }
+        }
     }
 
     override fun revealInFileManager(absolutePath: String) {
-        val file = File(absolutePath)
-        if (!file.exists()) return
-        val revealed = runCatching {
-            val osName = System.getProperty("os.name").orEmpty().lowercase()
-            when {
-                osName.contains("win") -> {
-                    ProcessBuilder("explorer.exe", "/select,", file.absolutePath).start()
-                    true
-                }
+        backgroundExecutor.execute {
+            val file = File(absolutePath)
+            if (!file.exists()) return@execute
+            val revealed = runCatching {
+                val osName = System.getProperty("os.name").orEmpty().lowercase()
+                when {
+                    osName.contains("win") -> {
+                        ProcessBuilder("explorer.exe", "/select,${file.absolutePath}").start()
+                        true
+                    }
 
-                osName.contains("mac") -> {
-                    ProcessBuilder("open", "-R", file.absolutePath).start()
-                    true
-                }
+                    osName.contains("mac") -> {
+                        ProcessBuilder("open", "-R", file.absolutePath).start()
+                        true
+                    }
 
-                else -> false
+                    else -> false
+                }
+            }.getOrDefault(false)
+            if (!revealed) {
+                runCatching { desktop?.open(file.parentFile ?: file) }
             }
-        }.getOrDefault(false)
-        if (!revealed) {
-            runCatching { desktop?.open(file.parentFile ?: file) }
         }
     }
 
     override fun openUrl(url: String) {
-        runCatching { desktop?.browse(URI(url)) }
+        backgroundExecutor.execute {
+            runCatching { desktop?.browse(URI(url)) }
+        }
     }
 
     override fun shareText(title: String, text: String) {
         runCatching {
-            val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
-            clipboard.setContents(java.awt.datatransfer.StringSelection(text), null)
+            val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+            clipboard.setContents(StringSelection(text), null)
         }
+    }
+
+    override suspend fun shareFile(suggestedFileName: String, mimeType: String, bytes: ByteArray): Boolean {
+        val targetFile = suspendCancellableCoroutine<File?> { continuation ->
+            SwingUtilities.invokeLater {
+                if (!continuation.isActive) return@invokeLater
+                val chosen = runCatching {
+                    if (lookAndFeelInstalled.compareAndSet(false, true)) {
+                        runCatching {
+                            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+                        }
+                    }
+                    val chooser = JFileChooser().apply {
+                        dialogTitle = "Save File"
+                        fileSelectionMode = JFileChooser.FILES_ONLY
+                        isMultiSelectionEnabled = false
+                        selectedFile = File(suggestedFileName)
+                        if (mimeType == "application/pdf" || suggestedFileName.endsWith(".pdf", ignoreCase = true)) {
+                            fileFilter = FileNameExtensionFilter("PDF Document (*.pdf)", "pdf")
+                        }
+                    }
+                    val result = chooser.showSaveDialog(null)
+                    if (result == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+                }.getOrNull()
+                if (continuation.isActive) {
+                    continuation.resume(chosen)
+                }
+            }
+        } ?: return false
+
+        val suggestedExt = suggestedFileName.substringAfterLast('.', missingDelimiterValue = "")
+        val resolvedFile = if (suggestedExt.isNotEmpty() && !targetFile.name.contains('.')) {
+            File(targetFile.parentFile, "${targetFile.name}.$suggestedExt")
+        } else {
+            targetFile
+        }
+
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                resolvedFile.parentFile?.mkdirs()
+                resolvedFile.writeBytes(bytes)
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    override fun copyFileToClipboard(absolutePath: String): Boolean {
+        val file = File(absolutePath)
+        if (!file.exists()) return false
+        return runCatching {
+            val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+            clipboard.setContents(FileListTransferable(listOf(file)), null)
+            true
+        }.getOrDefault(false)
     }
 }
 
@@ -76,23 +166,35 @@ private class JvmAppPaths : AppPaths {
 
 private class JvmLocationPicker : LocationPicker {
 
+    private val lookAndFeelInstalled = AtomicBoolean(false)
+
     override suspend fun pickDirectory(title: String): String? =
         choose(title, JFileChooser.DIRECTORIES_ONLY)
 
     override suspend fun pickFile(title: String): String? =
         choose(title, JFileChooser.FILES_ONLY)
 
-    private suspend fun choose(title: String, mode: Int): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+    private suspend fun choose(title: String, mode: Int): String? = suspendCancellableCoroutine { continuation ->
+        SwingUtilities.invokeLater {
+            if (!continuation.isActive) return@invokeLater
+            val selected = runCatching {
+                if (lookAndFeelInstalled.compareAndSet(false, true)) {
+                    runCatching {
+                        UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+                    }
+                }
+                val chooser = JFileChooser().apply {
+                    dialogTitle = title
+                    fileSelectionMode = mode
+                    isMultiSelectionEnabled = false
+                }
+                val result = chooser.showOpenDialog(null)
+                if (result == JFileChooser.APPROVE_OPTION) chooser.selectedFile?.absolutePath else null
+            }.getOrNull()
+            if (continuation.isActive) {
+                continuation.resume(selected)
+            }
         }
-        val chooser = JFileChooser().apply {
-            dialogTitle = title
-            fileSelectionMode = mode
-            isMultiSelectionEnabled = false
-        }
-        val result = chooser.showOpenDialog(null)
-        if (result == JFileChooser.APPROVE_OPTION) chooser.selectedFile?.absolutePath else null
     }
 }
 
@@ -106,6 +208,61 @@ private class JvmSpeechRecognition : SpeechRecognition {
     override suspend fun recognizeSpeech(): String? = null
 }
 
+private class JvmImagePicker : ImagePicker {
+
+    private val lookAndFeelInstalled = AtomicBoolean(false)
+
+    override val supportsCamera: Boolean = false
+
+    override suspend fun pickFromGallery(): PickedImage? {
+        val selectedFile = suspendCancellableCoroutine<File?> { continuation ->
+            SwingUtilities.invokeLater {
+                if (!continuation.isActive) return@invokeLater
+                val picked = runCatching {
+                    if (lookAndFeelInstalled.compareAndSet(false, true)) {
+                        runCatching {
+                            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+                        }
+                    }
+                    val chooser = JFileChooser().apply {
+                        dialogTitle = "Choose image"
+                        fileSelectionMode = JFileChooser.FILES_ONLY
+                        isMultiSelectionEnabled = false
+                        isAcceptAllFileFilterUsed = true
+                        fileFilter = FileNameExtensionFilter(
+                            "Images (PNG, JPG, GIF, WebP, BMP, SVG)",
+                            "png",
+                            "jpg",
+                            "jpeg",
+                            "gif",
+                            "webp",
+                            "bmp",
+                            "svg",
+                        )
+                    }
+                    val result = chooser.showOpenDialog(null)
+                    if (result == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+                }.getOrNull()
+                if (continuation.isActive) {
+                    continuation.resume(picked)
+                }
+            }
+        } ?: return null
+
+        val bytes = withContext(Dispatchers.IO) {
+            runCatching { selectedFile.readBytes() }.getOrNull()
+        } ?: return null
+
+        return PickedImage(
+            fileName = selectedFile.name,
+            bytes = bytes,
+            sourceAbsolutePath = selectedFile.absolutePath,
+        )
+    }
+
+    override suspend fun captureFromCamera(): PickedImage? = null
+}
+
 actual fun createSystemOpener(): SystemOpener = JvmSystemOpener()
 
 actual fun createAppPaths(): AppPaths = JvmAppPaths()
@@ -115,6 +272,8 @@ actual fun createLocationPicker(): LocationPicker = JvmLocationPicker()
 actual fun createStoragePermission(): StoragePermission = JvmStoragePermission()
 
 actual fun createSpeechRecognition(): SpeechRecognition = JvmSpeechRecognition()
+
+actual fun createImagePicker(): ImagePicker = JvmImagePicker()
 
 actual fun currentPlatformKind(): PlatformKind = PlatformKind.Desktop
 

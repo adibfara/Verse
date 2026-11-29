@@ -45,4 +45,26 @@ class OutlineTest {
         val outline = outlineOf(parser.parse("```\n# not a heading\n```\n\n# Real\n"))
         assertEquals(listOf("Real"), outline.map { it.title })
     }
+
+    @Test
+    fun setextHeadingsAppearInOutlineWithoutUnderlineMarkers() {
+        val text = "Title\n=====\n\nSubtitle\n-----\n"
+        val document = parser.parse(text)
+        val outline = outlineOf(document)
+        assertEquals(listOf("Title", "Subtitle"), outline.map { it.title })
+        assertEquals(listOf(1, 2), outline.map { it.level })
+        assertEquals(0, outline[0].offset)
+        assertEquals(text.indexOf("Subtitle"), outline[1].offset)
+        assertEquals(outline[0].offset, anchorOffsetIn(document, "#title"))
+        assertEquals(outline[1].offset, anchorOffsetIn(document, "#subtitle"))
+    }
+
+    @Test
+    fun wikiLinksInsideHeadingsUseVisibleTextInOutline() {
+        val text = "## See [[My Note|Alias]]\n"
+        val document = parser.parse(text)
+        val entry = outlineOf(document).single()
+        assertEquals("See Alias", entry.title)
+        assertEquals(entry.offset, anchorOffsetIn(document, "#see-alias"))
+    }
 }

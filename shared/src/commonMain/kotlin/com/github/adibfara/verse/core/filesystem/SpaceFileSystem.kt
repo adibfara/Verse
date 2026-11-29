@@ -30,6 +30,8 @@ interface SpaceFileSystem {
 
     suspend fun writeText(path: FilePath, content: String)
 
+    suspend fun writeBytes(path: FilePath, content: ByteArray)
+
     suspend fun createFile(parent: FilePath, name: String): FilePath
 
     suspend fun createDirectory(parent: FilePath, name: String): FilePath

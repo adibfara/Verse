@@ -9,13 +9,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import com.github.adibfara.verse.core.designsystem.component.MenuEntry
+import com.github.adibfara.verse.core.designsystem.component.VerseContextMenu
+import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.model.OpenTab
 import com.github.adibfara.verse.core.model.TabId
 import com.github.adibfara.verse.feature.tabs.TabsEvent
 import com.github.adibfara.verse.feature.tabs.TabsUiState
+import kotlin.math.roundToInt
 
 private class TabBounds {
     private val lefts = mutableMapOf<TabId, Float>()
@@ -26,55 +42,242 @@ private class TabBounds {
         rights[id] = right
     }
 
-    fun indexAt(order: List<TabId>, pointerX: Float): Int? {
-        order.forEachIndexed { index, id ->
-            val left = lefts[id] ?: return@forEachIndexed
-            val right = rights[id] ?: return@forEachIndexed
-            if (pointerX >= left && pointerX <= right) return index
-        }
-        return null
+    fun prune(activeIds: Set<TabId>) {
+        lefts.keys.retainAll(activeIds)
+        rights.keys.retainAll(activeIds)
+    }
+
+    fun rangeOf(id: TabId): Pair<Float, Float>? {
+        val left = lefts[id] ?: return null
+        val right = rights[id] ?: return null
+        return left to right
+    }
+
+    fun centerOf(id: TabId): Float? {
+        val left = lefts[id] ?: return null
+        val right = rights[id] ?: return null
+        return (left + right) / 2f
     }
 }
+
+private data class TabContextMenuState(
+    val tab: OpenTab,
+    val offset: IntOffset,
+)
 
 @Composable
 fun TabStrip(
     state: TabsUiState,
     onEvent: (TabsEvent) -> Unit,
     modifier: Modifier = Modifier,
+    onCloseOthers: ((TabId) -> Unit)? = null,
+    onCloseAll: (() -> Unit)? = null,
+    onRevealInFileManager: ((FilePath) -> Unit)? = null,
+    customIcons: Map<FilePath, String> = emptyMap(),
 ) {
     val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val density = LocalDensity.current
     val bounds = remember { TabBounds() }
     val scrollState = rememberScrollState()
-    val draggingIndex = remember { mutableListOf<Int>() }
+    val latestTabs by rememberUpdatedState(state.tabs)
+    val latestOnEvent by rememberUpdatedState(onEvent)
+
+    var draggingTabId by remember { mutableStateOf<TabId?>(null) }
+    var dragStartPointerX by remember { mutableFloatStateOf(0f) }
+    var dragStartCenterX by remember { mutableFloatStateOf(0f) }
+    var totalDragX by remember { mutableFloatStateOf(0f) }
+    var contextMenu by remember { mutableStateOf<TabContextMenuState?>(null) }
+
+    LaunchedEffect(state.tabs) {
+        val ids = state.tabs.map { it.id }.toSet()
+        bounds.prune(ids)
+        if (contextMenu != null && contextMenu?.tab?.id !in ids) {
+            contextMenu = null
+        }
+        if (draggingTabId != null && draggingTabId !in ids) {
+            draggingTabId = null
+            totalDragX = 0f
+        }
+    }
+
+    LaunchedEffect(state.activeTabId, state.tabs.size) {
+        val activeId = state.activeTabId ?: return@LaunchedEffect
+        var range = bounds.rangeOf(activeId)
+        if (range == null) {
+            withFrameNanos { }
+            range = bounds.rangeOf(activeId)
+        }
+        val (left, right) = range ?: return@LaunchedEffect
+        val viewport = scrollState.viewportSize
+        if (viewport <= 0) return@LaunchedEffect
+        val marginPx = with(density) { spacing.sm.toPx() }
+        val currentScroll = scrollState.value.toFloat()
+        val targetScroll = when {
+            left - marginPx < currentScroll ->
+                (left - marginPx).roundToInt().coerceAtLeast(0)
+
+            right + marginPx > currentScroll + viewport ->
+                (right + marginPx - viewport).roundToInt().coerceIn(0, scrollState.maxValue)
+
+            else -> null
+        }
+        if (targetScroll != null && targetScroll != scrollState.value) {
+            scrollState.animateScrollTo(targetScroll)
+        }
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(VerseTheme.sizes.tabHeight + VerseTheme.spacing.sm)
+            .height(VerseTheme.sizes.tabHeight + spacing.sm)
             .background(colors.window)
             .horizontalScroll(scrollState)
-            .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        state.tabs.forEachIndexed { index, tab ->
-            TabItem(
-                tab = tab,
-                isActive = tab.id == state.activeTabId,
-                onActivate = { onEvent(TabsEvent.Activate(tab.id)) },
-                onClose = { onEvent(TabsEvent.Close(tab.id)) },
-                onBoundsChanged = { left, right -> bounds.update(tab.id, left, right) },
-                onDragTo = { pointerX ->
-                    val from = draggingIndex.lastOrNull() ?: index
-                    val target = bounds.indexAt(state.tabs.map { it.id }, pointerX)
-                    if (target != null && target != from) {
-                        draggingIndex.clear()
-                        draggingIndex.add(target)
-                        onEvent(TabsEvent.Move(from, target))
-                    }
-                },
-                onDragEnd = { draggingIndex.clear() },
+        state.tabs.forEach { tab ->
+            key(tab.id) {
+                val isDragging = draggingTabId == tab.id
+                val visualOffsetX = if (isDragging) {
+                    val virtualCenter = dragStartCenterX + totalDragX
+                    val currentCenter = bounds.centerOf(tab.id) ?: dragStartCenterX
+                    virtualCenter - currentCenter
+                } else {
+                    0f
+                }
+
+                TabItem(
+                    tab = tab,
+                    isActive = tab.id == state.activeTabId,
+                    customIcon = customIcons[tab.path],
+                    onActivate = { latestOnEvent(TabsEvent.Activate(tab.id)) },
+                    onClose = { latestOnEvent(TabsEvent.Close(tab.id)) },
+                    onBoundsChanged = { left, right -> bounds.update(tab.id, left, right) },
+                    isDragging = isDragging,
+                    dragOffsetX = visualOffsetX,
+                    onDragStart = { startPointerX ->
+                        contextMenu = null
+                        draggingTabId = tab.id
+                        dragStartPointerX = startPointerX
+                        dragStartCenterX = bounds.centerOf(tab.id) ?: startPointerX
+                        totalDragX = 0f
+                    },
+                    onDragTo = { pointerX ->
+                        if (draggingTabId != tab.id) return@TabItem
+                        totalDragX = pointerX - dragStartPointerX
+                        val virtualCenterX = dragStartCenterX + totalDragX
+                        val tabs = latestTabs
+                        val currentIndex = tabs.indexOfFirst { it.id == tab.id }
+                        if (currentIndex < 0) return@TabItem
+
+                        val rightNeighbor = tabs.getOrNull(currentIndex + 1)
+                        val rightMid = rightNeighbor?.let { bounds.centerOf(it.id) }
+                        val leftNeighbor = tabs.getOrNull(currentIndex - 1)
+                        val leftMid = leftNeighbor?.let { bounds.centerOf(it.id) }
+
+                        when {
+                            rightMid != null && virtualCenterX > rightMid ->
+                                latestOnEvent(TabsEvent.Move(currentIndex, currentIndex + 1))
+
+                            leftMid != null && virtualCenterX < leftMid ->
+                                latestOnEvent(TabsEvent.Move(currentIndex, currentIndex - 1))
+                        }
+                    },
+                    onDragEnd = {
+                        if (draggingTabId == tab.id) {
+                            draggingTabId = null
+                            totalDragX = 0f
+                        }
+                    },
+                    onSecondaryClick = { localOffset ->
+                        contextMenu = TabContextMenuState(
+                            tab = tab,
+                            offset = IntOffset(
+                                x = localOffset.x.roundToInt(),
+                                y = localOffset.y.roundToInt(),
+                            ),
+                        )
+                    },
+                    overlayContent = if (contextMenu?.tab?.id == tab.id) {
+                        {
+                            val menuState = contextMenu
+                            if (menuState != null) {
+                                TabContextMenu(
+                                    tabCount = state.tabs.size,
+                                    offset = menuState.offset,
+                                    onClose = { latestOnEvent(TabsEvent.Close(menuState.tab.id)) },
+                                    onCloseOthers = {
+                                        onCloseOthers?.invoke(menuState.tab.id)
+                                            ?: latestOnEvent(TabsEvent.CloseOthers(menuState.tab.id))
+                                    },
+                                    onCloseAll = {
+                                        onCloseAll?.invoke()
+                                            ?: latestOnEvent(TabsEvent.CloseAll)
+                                    },
+                                    onRevealInFileManager = onRevealInFileManager?.let { reveal ->
+                                        { reveal(menuState.tab.path) }
+                                    },
+                                    onDismiss = { contextMenu = null },
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabContextMenu(
+    tabCount: Int,
+    offset: IntOffset,
+    onClose: () -> Unit,
+    onCloseOthers: () -> Unit,
+    onCloseAll: () -> Unit,
+    onRevealInFileManager: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val entries = buildList {
+        add(
+            MenuEntry.Action(
+                label = "Close",
+                icon = VerseIcons.Close,
+                onClick = onClose,
+            ),
+        )
+        add(
+            MenuEntry.Action(
+                label = "Close others",
+                enabled = tabCount > 1,
+                onClick = onCloseOthers,
+            ),
+        )
+        add(
+            MenuEntry.Action(
+                label = "Close all",
+                enabled = tabCount > 0,
+                onClick = onCloseAll,
+            ),
+        )
+        if (onRevealInFileManager != null) {
+            add(MenuEntry.Separator)
+            add(
+                MenuEntry.Action(
+                    label = "Reveal in file manager",
+                    icon = VerseIcons.ExternalLink,
+                    onClick = onRevealInFileManager,
+                ),
             )
         }
     }
+    VerseContextMenu(
+        entries = entries,
+        offset = offset,
+        onDismiss = onDismiss,
+    )
 }

@@ -19,6 +19,7 @@ class InMemorySpaceFileSystem(
         val path: FilePath,
         val isDirectory: Boolean,
         var content: String = "",
+        var bytes: ByteArray? = null,
         var lastModified: Long = 0L,
     )
 
@@ -52,7 +53,7 @@ class InMemorySpaceFileSystem(
         isDirectory = entry.isDirectory,
         kind = if (entry.isDirectory) FileKind.Other else FileKind.fromExtension(entry.path.extension),
         lastModified = entry.lastModified,
-        size = entry.content.length.toLong(),
+        size = entry.bytes?.size?.toLong() ?: entry.content.length.toLong(),
     )
 
     private fun childrenOf(path: FilePath): List<Entry> = entries.values.filter { entry ->
@@ -67,12 +68,27 @@ class InMemorySpaceFileSystem(
         entries[path.value]?.content ?: throw FileSystemException("Not found: ${path.value}")
     }
 
-    override suspend fun readBytes(path: FilePath): ByteArray = readText(path).encodeToByteArray()
+    override suspend fun readBytes(path: FilePath): ByteArray = mutex.withLock {
+        val entry = entries[path.value] ?: throw FileSystemException("Not found: ${path.value}")
+        entry.bytes?.copyOf() ?: entry.content.encodeToByteArray()
+    }
 
     override suspend fun writeText(path: FilePath, content: String) {
         mutex.withLock {
             val entry = entries.getOrPut(path.value) { Entry(path, isDirectory = false) }
             entry.content = content
+            entry.bytes = null
+            entry.lastModified = clock++
+        }
+        changes.emit(FileChange.Modified(path))
+    }
+
+    override suspend fun writeBytes(path: FilePath, content: ByteArray) {
+        mutex.withLock {
+            createParents(path)
+            val entry = entries.getOrPut(path.value) { Entry(path, isDirectory = false) }
+            entry.bytes = content.copyOf()
+            entry.content = ""
             entry.lastModified = clock++
         }
         changes.emit(FileChange.Modified(path))
@@ -125,6 +141,7 @@ class InMemorySpaceFileSystem(
                     path = relocated,
                     isDirectory = entry.isDirectory,
                     content = entry.content,
+                    bytes = entry.bytes?.copyOf(),
                     lastModified = clock++,
                 )
             }
@@ -146,6 +163,7 @@ class InMemorySpaceFileSystem(
                     path = copied,
                     isDirectory = entry.isDirectory,
                     content = entry.content,
+                    bytes = entry.bytes?.copyOf(),
                     lastModified = clock++,
                 )
             }

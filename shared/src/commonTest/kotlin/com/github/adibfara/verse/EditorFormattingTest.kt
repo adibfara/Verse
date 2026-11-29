@@ -66,6 +66,17 @@ private class ReadFailingFileSystem(private val delegate: SpaceFileSystem) : Spa
     }
 }
 
+private class ReadCountingFileSystem(private val delegate: SpaceFileSystem) : SpaceFileSystem by delegate {
+    private val readPaths = mutableListOf<FilePath>()
+
+    val readTextPaths: List<FilePath> get() = readPaths
+
+    override suspend fun readText(path: FilePath): String {
+        readPaths.add(path)
+        return delegate.readText(path)
+    }
+}
+
 private class TestLocationResolver : LocationResolver {
     override fun nameOf(location: String): String = location.substringAfterLast('/')
     override fun parentOf(location: String): String? = location.substringBeforeLast('/')
@@ -724,6 +735,217 @@ class EditorFormattingTest {
             listOf("#", "*", "~", "[", "]").forEach { marker ->
                 assertFalse(marker in rendered, "\"$marker\" is visible in \"$rendered\"")
             }
+        }
+    }
+
+    @Test
+    fun closingSpaceFlushesDirtyBuffersBeforeDiscardingSessions() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(main)
+        try {
+            val dispatchers = TestDispatchers(main)
+            val settingsStore = SettingsStore(
+                storage = InMemoryFileStorage(),
+                appPaths = TestAppPaths(),
+                dispatchers = dispatchers,
+                scope = CoroutineScope(main),
+            )
+            val fileSystem = InMemorySpaceFileSystem(seed = mapOf(NotePath to "before"))
+            val spaceRepository = SpaceRepository(
+                fileSystemFactory = SingleFileSystemFactory(fileSystem),
+                locationResolver = TestLocationResolver(),
+                settingsStore = settingsStore,
+            )
+            spaceRepository.openFolder("memory://space")
+            val viewModel = EditorViewModel(spaceRepository, settingsStore, dispatchers)
+            viewModel.onEvent(EditorEvent.Open(FilePath(NotePath), FileKind.Markdown))
+            advanceUntilIdle()
+
+            viewModel.onEvent(EditorEvent.TextChanged(TextFieldValue("unsaved edits", TextRange(13))))
+            assertTrue(viewModel.state.value.isDirty)
+
+            viewModel.closeSpace()
+            advanceUntilIdle()
+
+            assertFalse(viewModel.state.value.hasFile)
+            assertEquals("unsaved edits", fileSystem.readText(FilePath(NotePath)))
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun flushAndCloseSpacePersistsDirtyBuffersBeforeReturning() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(main)
+        try {
+            val dispatchers = TestDispatchers(main)
+            val settingsStore = SettingsStore(
+                storage = InMemoryFileStorage(),
+                appPaths = TestAppPaths(),
+                dispatchers = dispatchers,
+                scope = CoroutineScope(main),
+            )
+            val fileSystem = InMemorySpaceFileSystem(seed = mapOf(NotePath to "initial"))
+            val spaceRepository = SpaceRepository(
+                fileSystemFactory = SingleFileSystemFactory(fileSystem),
+                locationResolver = TestLocationResolver(),
+                settingsStore = settingsStore,
+            )
+            spaceRepository.openFolder("memory://space")
+            val viewModel = EditorViewModel(spaceRepository, settingsStore, dispatchers)
+            viewModel.onEvent(EditorEvent.Open(FilePath(NotePath), FileKind.Markdown))
+            advanceUntilIdle()
+
+            viewModel.onEvent(EditorEvent.TextChanged(TextFieldValue("flushed edits", TextRange(13))))
+            viewModel.flushAndCloseSpace()
+
+            assertFalse(viewModel.state.value.hasFile)
+            assertEquals("flushed edits", fileSystem.readText(FilePath(NotePath)))
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun openingAnImageDoesNotCallReadTextOnTheFileSystem() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(main)
+        try {
+            val dispatchers = TestDispatchers(main)
+            val settingsStore = SettingsStore(
+                storage = InMemoryFileStorage(),
+                appPaths = TestAppPaths(),
+                dispatchers = dispatchers,
+                scope = CoroutineScope(main),
+            )
+            val countingFileSystem = ReadCountingFileSystem(
+                InMemorySpaceFileSystem(seed = mapOf("photo.png" to "binary-payload")),
+            )
+            val spaceRepository = SpaceRepository(
+                fileSystemFactory = SingleFileSystemFactory(countingFileSystem),
+                locationResolver = TestLocationResolver(),
+                settingsStore = settingsStore,
+            )
+            spaceRepository.openFolder("memory://space")
+            val viewModel = EditorViewModel(spaceRepository, settingsStore, dispatchers)
+
+            viewModel.onEvent(EditorEvent.Open(FilePath("photo.png"), FileKind.Image))
+            advanceUntilIdle()
+
+            assertFalse(FilePath("photo.png") in countingFileSystem.readTextPaths)
+            assertTrue(viewModel.state.value.hasFile)
+            assertFalse(viewModel.state.value.isLoading)
+            assertEquals(FileKind.Image, viewModel.state.value.kind)
+            assertEquals("", viewModel.state.value.value.text)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun indentToggleTaskAtCaretAndReplaceTextSynchronouslyParseWithoutRawMarkers() {
+        val indented = stateAfter("- item", FormatAction.Indent(outdent = false), MdRange(6, 6))
+        assertEquals("  - item", indented.value.text)
+        assertEquals(indented.value.text, indented.document.text)
+        assertFalse("-" in renderedTextOf(indented))
+
+        val toggledTask = stateAfter("buy milk", FormatAction.ToggleTaskAtCaret, MdRange(0, 0))
+        assertEquals("- [ ] buy milk", toggledTask.value.text)
+        assertEquals(toggledTask.value.text, toggledTask.document.text)
+        assertFalse("[" in renderedTextOf(toggledTask))
+        assertFalse("]" in renderedTextOf(toggledTask))
+
+        val viewModel = viewModelFor("hello world")
+        viewModel.onEvent(EditorEvent.ReplaceText("hello **bold**", TextRange(14)))
+        val replaced = viewModel.state.value
+        assertEquals("hello **bold**", replaced.value.text)
+        assertEquals(replaced.value.text, replaced.document.text)
+        assertEquals("hello bold", renderedTextOf(replaced))
+        assertTrue(replaced.canUndo)
+    }
+
+    @Test
+    fun jumpToLinePositionsCaretAtRequestedLineAndSetsPendingLineJump() {
+        val viewModel = viewModelFor("first\nsecond\nthird")
+        val path = FilePath(NotePath)
+
+        viewModel.onEvent(EditorEvent.JumpToLine(path, 3))
+
+        val state = viewModel.state.value
+        assertEquals(TextRange(13), state.value.selection)
+        assertEquals(path, state.pendingLineJump?.path)
+        assertEquals(3, state.pendingLineJump?.lineNumber)
+        assertEquals(13, state.revealRequest?.offset)
+
+        viewModel.onEvent(EditorEvent.ConsumeLineJump)
+        assertNull(viewModel.state.value.pendingLineJump)
+        assertEquals(13, viewModel.state.value.revealRequest?.offset)
+    }
+
+    @Test
+    fun openFindAndCloseFindUpdateEditorUiState() {
+        val viewModel = viewModelFor("alpha beta alpha")
+        assertFalse(viewModel.state.value.findOpen)
+
+        viewModel.onEvent(EditorEvent.OpenFind(showReplace = true))
+        val opened = viewModel.state.value
+        assertTrue(opened.findOpen)
+        assertTrue(opened.findShowReplace)
+        assertTrue(opened.findFocusNonce > 0L)
+
+        viewModel.onEvent(EditorEvent.CloseFind)
+        val closed = viewModel.state.value
+        assertFalse(closed.findOpen)
+        assertFalse(closed.findShowReplace)
+    }
+
+    @Test
+    fun savingAndAutosavingPreserveMiddleCaretSelectionAndClearDirty() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(main)
+        try {
+            val dispatchers = TestDispatchers(main)
+            val settingsStore = SettingsStore(
+                storage = InMemoryFileStorage(),
+                appPaths = TestAppPaths(),
+                dispatchers = dispatchers,
+                scope = CoroutineScope(main),
+            )
+            val fileSystem = InMemorySpaceFileSystem(seed = mapOf(NotePath to "alpha beta gamma"))
+            val spaceRepository = SpaceRepository(
+                fileSystemFactory = SingleFileSystemFactory(fileSystem),
+                locationResolver = TestLocationResolver(),
+                settingsStore = settingsStore,
+            )
+            spaceRepository.openFolder("memory://space")
+            val viewModel = EditorViewModel(spaceRepository, settingsStore, dispatchers)
+            viewModel.onEvent(EditorEvent.Open(FilePath(NotePath), FileKind.Markdown))
+            advanceUntilIdle()
+
+            val middleSelection = TextRange(9, 9)
+            viewModel.onEvent(EditorEvent.TextChanged(TextFieldValue("alpha Xbeta gamma", middleSelection)))
+            assertTrue(viewModel.state.value.isDirty)
+            assertEquals(middleSelection, viewModel.state.value.value.selection)
+
+            viewModel.onEvent(EditorEvent.Save)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.state.value.isDirty)
+            assertEquals(middleSelection, viewModel.state.value.value.selection)
+            assertEquals("alpha Xbeta gamma", fileSystem.readText(FilePath(NotePath)))
+
+            val rangeSelection = TextRange(6, 11)
+            viewModel.onEvent(EditorEvent.TextChanged(TextFieldValue("alpha Ybeta gamma", rangeSelection)))
+            assertTrue(viewModel.state.value.isDirty)
+            advanceTimeBy(2_000)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.state.value.isDirty)
+            assertEquals(rangeSelection, viewModel.state.value.value.selection)
+            assertEquals("alpha Ybeta gamma", fileSystem.readText(FilePath(NotePath)))
+        } finally {
+            Dispatchers.resetMain()
         }
     }
 }

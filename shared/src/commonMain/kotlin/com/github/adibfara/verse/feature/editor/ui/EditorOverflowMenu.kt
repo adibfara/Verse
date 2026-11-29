@@ -33,6 +33,8 @@ fun EditorOverflowButton(
     leadingEntries: List<MenuEntry> = emptyList(),
     fontSize: Float? = null,
     onAdjustFontSize: ((Float) -> Unit)? = null,
+    showShare: Boolean = true,
+    hasFile: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
@@ -45,46 +47,66 @@ fun EditorOverflowButton(
             fun act(action: EditorOverflowAction) {
                 onAction(action)
             }
-            val trailingEntries = listOf(
-                MenuEntry.Action(
-                    label = "Find",
-                    icon = VerseIcons.Search,
-                    onClick = { act(EditorOverflowAction.Find) },
-                ),
-                MenuEntry.Action(
-                    label = "Replace",
-                    icon = VerseIcons.Search,
-                    onClick = { act(EditorOverflowAction.Replace) },
-                ),
-                MenuEntry.Separator,
-                MenuEntry.Action(
-                    label = "Rename...",
-                    icon = VerseIcons.Pencil,
-                    onClick = { act(EditorOverflowAction.Rename) },
-                ),
-                MenuEntry.Action(
-                    label = "Move to...",
-                    icon = VerseIcons.MoveTo,
-                    onClick = { act(EditorOverflowAction.Move) },
-                ),
-                MenuEntry.Action(
-                    label = "Copy path",
-                    icon = VerseIcons.Copy,
-                    onClick = { act(EditorOverflowAction.CopyPath) },
-                ),
-                MenuEntry.Action(
-                    label = "Share",
-                    icon = VerseIcons.Share,
-                    onClick = { act(EditorOverflowAction.Share) },
-                ),
-                MenuEntry.Separator,
-                MenuEntry.Action(
-                    label = "Delete",
-                    icon = VerseIcons.Trash,
-                    danger = true,
-                    onClick = { act(EditorOverflowAction.Delete) },
-                ),
-            )
+            val trailingEntries = if (hasFile) {
+                buildList {
+                    add(
+                        MenuEntry.Action(
+                            label = "Find",
+                            icon = VerseIcons.Search,
+                            onClick = { act(EditorOverflowAction.Find) },
+                        ),
+                    )
+                    add(
+                        MenuEntry.Action(
+                            label = "Replace",
+                            icon = VerseIcons.Search,
+                            onClick = { act(EditorOverflowAction.Replace) },
+                        ),
+                    )
+                    add(MenuEntry.Separator)
+                    add(
+                        MenuEntry.Action(
+                            label = "Rename...",
+                            icon = VerseIcons.Pencil,
+                            onClick = { act(EditorOverflowAction.Rename) },
+                        ),
+                    )
+                    add(
+                        MenuEntry.Action(
+                            label = "Move to...",
+                            icon = VerseIcons.MoveTo,
+                            onClick = { act(EditorOverflowAction.Move) },
+                        ),
+                    )
+                    add(
+                        MenuEntry.Action(
+                            label = "Copy path",
+                            icon = VerseIcons.Copy,
+                            onClick = { act(EditorOverflowAction.CopyPath) },
+                        ),
+                    )
+                    if (showShare) {
+                        add(
+                            MenuEntry.Action(
+                                label = "Share",
+                                icon = VerseIcons.Share,
+                                onClick = { act(EditorOverflowAction.Share) },
+                            ),
+                        )
+                    }
+                    add(MenuEntry.Separator)
+                    add(
+                        MenuEntry.Action(
+                            label = "Delete",
+                            icon = VerseIcons.Trash,
+                            danger = true,
+                            onClick = { act(EditorOverflowAction.Delete) },
+                        ),
+                    )
+                }
+            } else {
+                emptyList()
+            }
             val entries = buildList {
                 if (fontSize != null && onAdjustFontSize != null) {
                     add(
@@ -97,11 +119,15 @@ fun EditorOverflowButton(
                             increaseEnabled = fontSize < MaxEditorFontSize,
                         ),
                     )
-                    add(MenuEntry.Separator)
+                    if (leadingEntries.isNotEmpty() || trailingEntries.isNotEmpty()) {
+                        add(MenuEntry.Separator)
+                    }
                 }
                 if (leadingEntries.isNotEmpty()) {
                     addAll(leadingEntries)
-                    add(MenuEntry.Separator)
+                    if (trailingEntries.isNotEmpty()) {
+                        add(MenuEntry.Separator)
+                    }
                 }
                 addAll(trailingEntries)
             }

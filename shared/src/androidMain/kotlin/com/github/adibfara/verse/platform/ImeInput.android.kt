@@ -1,6 +1,5 @@
 package com.github.adibfara.verse.core.platform
 
-import android.util.Log
 import android.view.KeyEvent
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.CorrectionInfo
@@ -19,31 +18,20 @@ import com.github.adibfara.verse.core.markdown.imeBatchFixup
 import com.github.adibfara.verse.core.markdown.imeKeyEdit
 import com.github.adibfara.verse.core.markdown.textChangeBetween
 
-private const val ImeLogTag = "VerseIme"
-
-private fun imeLog(message: () -> String) {
-    Log.i(ImeLogTag, message())
-}
-
-private fun String.visible(): String = takeLast(24).replace("\n", "⏎")
-
 @Composable
 actual fun ListAwareImeInput(
     mirror: ImeBufferMirror,
     enabled: Boolean,
     content: @Composable () -> Unit,
 ) {
-    imeLog { "ListAwareImeInput composed enabled=$enabled" }
     if (!enabled) {
         content()
         return
     }
     val interceptor = remember(mirror) {
         PlatformTextInputInterceptor { request, nextHandler ->
-            imeLog { "interceptStartInputMethod ${request::class.simpleName}" }
             nextHandler.startInputMethod(
                 PlatformTextInputMethodRequest { outAttributes ->
-                    imeLog { "connection created" }
                     ListAwareInputConnection(request.createInputConnection(outAttributes), mirror)
                 },
             )
@@ -77,12 +65,10 @@ private class ListAwareInputConnection(
         textBeforeBatch = null
         val after = mirror.text
         val fixup = imeBatchFixup(before, after, mirror.selection)
-        imeLog { "batch closed before='${before.visible()}' after='${after.visible()}' fixup=${fixup != null}" }
         fixup?.let(::applyEdit)
     }
 
-    private inline fun tracked(name: String, block: () -> Boolean): Boolean {
-        imeLog { name }
+    private inline fun tracked(block: () -> Boolean): Boolean {
         opened()
         try {
             return block()
@@ -93,7 +79,6 @@ private class ListAwareInputConnection(
 
     private fun applyEdit(edit: TextEdit) {
         val change = textChangeBetween(mirror.text, edit.text)
-        imeLog { "apply ${change.start}..${change.end} '${change.inserted.visible()}' caret=${edit.selection}" }
         fixing = true
         mirror.applyingFixup = true
         try {
@@ -109,46 +94,39 @@ private class ListAwareInputConnection(
             fixing = false
             if (depth == 0) mirror.applyingFixup = false
         }
-        imeLog { "applied, mirror='${mirror.text.visible()}'" }
     }
 
     override fun beginBatchEdit(): Boolean {
-        imeLog { "beginBatchEdit depth=$depth" }
         opened()
         return super.beginBatchEdit()
     }
 
     override fun endBatchEdit(): Boolean {
         val result = super.endBatchEdit()
-        imeLog { "endBatchEdit depth=$depth" }
         closed()
         return result
     }
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
-        tracked("commitText '${text?.toString()?.visible()}'") { super.commitText(text, newCursorPosition) }
+        tracked { super.commitText(text, newCursorPosition) }
 
     @RequiresApi(33)
     override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean =
-        tracked("commitText(attr) '${text.toString().visible()}'") {
-            super.commitText(text, newCursorPosition, textAttribute)
-        }
+        tracked { super.commitText(text, newCursorPosition, textAttribute) }
 
     override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
-        tracked("setComposingText '${text?.toString()?.visible()}'") { super.setComposingText(text, newCursorPosition) }
+        tracked { super.setComposingText(text, newCursorPosition) }
 
     @RequiresApi(33)
     override fun setComposingText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean =
-        tracked("setComposingText(attr) '${text.toString().visible()}'") {
-            super.setComposingText(text, newCursorPosition, textAttribute)
-        }
+        tracked { super.setComposingText(text, newCursorPosition, textAttribute) }
 
     override fun setComposingRegion(start: Int, end: Int): Boolean =
-        tracked("setComposingRegion $start..$end") { super.setComposingRegion(start, end) }
+        tracked { super.setComposingRegion(start, end) }
 
     @RequiresApi(33)
     override fun setComposingRegion(start: Int, end: Int, textAttribute: TextAttribute?): Boolean =
-        tracked("setComposingRegion(attr) $start..$end") { super.setComposingRegion(start, end, textAttribute) }
+        tracked { super.setComposingRegion(start, end, textAttribute) }
 
     @RequiresApi(34)
     override fun replaceText(
@@ -157,34 +135,29 @@ private class ListAwareInputConnection(
         text: CharSequence,
         newCursorPosition: Int,
         textAttribute: TextAttribute?,
-    ): Boolean = tracked("replaceText $start..$end '${text.toString().visible()}'") {
+    ): Boolean = tracked {
         super.replaceText(start, end, text, newCursorPosition, textAttribute)
     }
 
     override fun finishComposingText(): Boolean =
-        tracked("finishComposingText") { super.finishComposingText() }
+        tracked { super.finishComposingText() }
 
     override fun commitCompletion(text: CompletionInfo?): Boolean =
-        tracked("commitCompletion") { super.commitCompletion(text) }
+        tracked { super.commitCompletion(text) }
 
     override fun commitCorrection(correctionInfo: CorrectionInfo?): Boolean =
-        tracked("commitCorrection") { super.commitCorrection(correctionInfo) }
+        tracked { super.commitCorrection(correctionInfo) }
 
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
-        tracked("deleteSurroundingText $beforeLength,$afterLength") {
-            super.deleteSurroundingText(beforeLength, afterLength)
-        }
+        tracked { super.deleteSurroundingText(beforeLength, afterLength) }
 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
-        tracked("deleteSurroundingTextInCodePoints $beforeLength,$afterLength") {
-            super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
-        }
+        tracked { super.deleteSurroundingTextInCodePoints(beforeLength, afterLength) }
 
     override fun setSelection(start: Int, end: Int): Boolean =
-        tracked("setSelection $start..$end") { super.setSelection(start, end) }
+        tracked { super.setSelection(start, end) }
 
     override fun sendKeyEvent(event: KeyEvent?): Boolean {
-        imeLog { "sendKeyEvent ${event?.action} ${event?.keyCode}" }
         if (event == null || fixing) return super.sendKeyEvent(event)
         val key = imeKeyOf(event) ?: return super.sendKeyEvent(event)
         if (event.action == KeyEvent.ACTION_UP) {
@@ -194,7 +167,6 @@ private class ListAwareInputConnection(
         }
         if (event.action != KeyEvent.ACTION_DOWN) return super.sendKeyEvent(event)
         val edit = imeKeyEdit(mirror.text, mirror.selection, key)
-        imeLog { "key $key on '${mirror.text.visible()}' caret=${mirror.selection} edit=${edit != null}" }
         if (edit == null) return super.sendKeyEvent(event)
         applyEdit(edit)
         if (depth > 0) textBeforeBatch = null
@@ -203,7 +175,6 @@ private class ListAwareInputConnection(
     }
 
     override fun closeConnection() {
-        imeLog { "closeConnection" }
         depth = 0
         textBeforeBatch = null
         mirror.applyingFixup = false

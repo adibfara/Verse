@@ -24,6 +24,8 @@ sealed interface ExplorerEvent {
 
     data class RequestNewNote(val parent: FilePath?) : ExplorerEvent
 
+    data class RequestNewLinkedNote(val parent: FilePath?) : ExplorerEvent
+
     data class RequestNewFolder(val parent: FilePath?) : ExplorerEvent
 
     data class RequestRename(val node: FileNode) : ExplorerEvent
@@ -67,6 +69,14 @@ sealed interface ExplorerEvent {
     data object RefreshList : ExplorerEvent
 
     data class RevealFolder(val path: FilePath) : ExplorerEvent
+
+    data class LinkInCurrentNote(val node: FileNode) : ExplorerEvent
+
+    data class RequestPickIcon(val node: FileNode) : ExplorerEvent
+
+    data class SetNodeIcon(val path: FilePath, val icon: String?) : ExplorerEvent
+
+    data class CopyFile(val node: FileNode) : ExplorerEvent
 }
 
 sealed interface ExplorerAction {
@@ -74,4 +84,6 @@ sealed interface ExplorerAction {
     data class OpenFileInNewTab(val node: FileNode) : ExplorerAction
     data class FileRenamed(val from: FilePath, val to: FilePath) : ExplorerAction
     data class FileDeleted(val path: FilePath) : ExplorerAction
+    data class LinkInCurrentNote(val node: FileNode) : ExplorerAction
+    data class LinkedNoteCreated(val node: FileNode) : ExplorerAction
 }

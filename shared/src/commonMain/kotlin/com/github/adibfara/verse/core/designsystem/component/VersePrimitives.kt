@@ -1,11 +1,15 @@
 package com.github.adibfara.verse.core.designsystem.component
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -13,25 +17,39 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import kotlinx.coroutines.delay
+
+private const val TooltipShowDelayMillis = 420L
 
 @Composable
 fun VerseText(
@@ -97,16 +115,45 @@ fun VerseIconButton(
     selected: Boolean = false,
     selectedIcon: ImageVector? = null,
     iconSize: Dp = VerseTheme.sizes.icon,
+    tooltip: String? = null,
+    shortcut: String? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     val colors = VerseTheme.colors
-    val background = if (hovered && enabled) colors.surfaceHover else Color.Transparent
-    val tint = when {
+    val motion = VerseTheme.motion
+    val targetBackground = when {
+        !enabled -> colors.surfaceHover.copy(alpha = 0f)
+        pressed -> colors.surfaceSelected
+        hovered -> colors.surfaceHover
+        else -> colors.surfaceHover.copy(alpha = 0f)
+    }
+    val targetTint = when {
         !enabled -> colors.textMuted
         selected -> colors.accent
+        hovered -> colors.textPrimary
         else -> colors.textSecondary
     }
+    val background by animateColorAsState(
+        targetValue = targetBackground,
+        animationSpec = tween(motion.fastMillis),
+    )
+    val tint by animateColorAsState(
+        targetValue = targetTint,
+        animationSpec = tween(motion.fastMillis),
+    )
+
+    var showTooltip by remember { mutableStateOf(false) }
+    LaunchedEffect(hovered, pressed, enabled, tooltip) {
+        if (tooltip != null && hovered && !pressed && enabled) {
+            delay(TooltipShowDelayMillis)
+            showTooltip = true
+        } else {
+            showTooltip = false
+        }
+    }
+
     Box(
         modifier = modifier
             .size(VerseTheme.sizes.iconButton)
@@ -126,6 +173,82 @@ fun VerseIconButton(
             tint = tint,
             size = iconSize,
         )
+        if (showTooltip && tooltip != null) {
+            VerseTooltipPopup(label = tooltip, shortcut = shortcut)
+        }
+    }
+}
+
+@Composable
+private fun VerseTooltipPopup(
+    label: String,
+    shortcut: String?,
+) {
+    val colors = VerseTheme.colors
+    val shapes = VerseTheme.shapes
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val motion = VerseTheme.motion
+    val offsetPx = with(LocalDensity.current) { sizes.tooltipOffset.roundToPx() }
+    val provider = remember(offsetPx) { TooltipPositionProvider(offsetPx) }
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        alpha.animateTo(1f, tween(motion.fastMillis))
+    }
+
+    Popup(
+        popupPositionProvider = provider,
+        properties = PopupProperties(focusable = false),
+    ) {
+        Row(
+            modifier = Modifier
+                .graphicsLayer { this.alpha = alpha.value }
+                .shadow(
+                    elevation = VerseTheme.elevation.popup,
+                    shape = shapes.small,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
+                )
+                .background(colors.surfaceRaised, shapes.small)
+                .border(sizes.borderWidth, colors.border, shapes.small)
+                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            VerseText(
+                text = label,
+                style = VerseTheme.typography.uiSmall,
+                color = colors.textPrimary,
+                maxLines = 1,
+            )
+            if (shortcut != null) {
+                VerseKeycap(text = shortcut)
+            }
+        }
+    }
+}
+
+private class TooltipPositionProvider(
+    private val gapPx: Int,
+) : PopupPositionProvider {
+
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val centeredX = anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
+        val maxX = (windowSize.width - popupContentSize.width - gapPx).coerceAtLeast(gapPx)
+        val x = centeredX.coerceIn(gapPx, maxX)
+        val belowY = anchorBounds.bottom + gapPx
+        val fitsBelow = belowY + popupContentSize.height + gapPx <= windowSize.height
+        val y = if (fitsBelow) {
+            belowY
+        } else {
+            (anchorBounds.top - popupContentSize.height - gapPx).coerceAtLeast(gapPx)
+        }
+        return IntOffset(x, y)
     }
 }
 
@@ -139,6 +262,12 @@ fun VerseFloatingBar(
     Row(
         modifier = modifier
             .height(VerseTheme.sizes.floatingBarHeight)
+            .shadow(
+                elevation = VerseTheme.elevation.popup,
+                shape = shape,
+                ambientColor = colors.shadow,
+                spotColor = colors.shadow,
+            )
             .background(colors.surfaceRaised, shape)
             .border(VerseTheme.sizes.borderWidth, colors.border, shape)
             .padding(horizontal = VerseTheme.spacing.xs),
@@ -168,18 +297,24 @@ fun VerseListRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     val colors = VerseTheme.colors
-    val background = when {
+    val targetBackground = when {
         selected -> colors.surfaceSelected
+        pressed -> colors.surfaceSelected
         hovered -> colors.surfaceHover
-        else -> Color.Transparent
+        else -> colors.surfaceHover.copy(alpha = 0f)
     }
+    val background by animateColorAsState(
+        targetValue = targetBackground,
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(VerseTheme.sizes.rowHeight)
             .padding(horizontal = VerseTheme.spacing.xs)
-            .background(background, RoundedCornerShape(4.dp))
+            .background(background, VerseTheme.shapes.small)
             .hoverable(interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,

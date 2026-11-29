@@ -5,14 +5,23 @@ import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.github.adibfara.verse.app.AppRoot
+import com.github.adibfara.verse.app.di.flushApplicationState
 import com.github.adibfara.verse.app.di.initializeDependencies
+import com.github.adibfara.verse.core.platform.AndroidImageBridge
 import com.github.adibfara.verse.core.platform.AndroidPermissionBridge
 import com.github.adibfara.verse.core.platform.AndroidPlatform
 import com.github.adibfara.verse.core.platform.AndroidSpeechBridge
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val allFilesAccessLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -35,6 +44,18 @@ class MainActivity : ComponentActivity() {
         AndroidSpeechBridge.complete(text)
     }
 
+    private val pickImageLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        AndroidImageBridge.completeGallery(uri)
+    }
+
+    private val takePictureLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicture(),
+    ) { captured ->
+        AndroidImageBridge.completeCamera(captured)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -43,10 +64,30 @@ class MainActivity : ComponentActivity() {
         AndroidPermissionBridge.launchAllFilesIntent = { allFilesAccessLauncher.launch(it) }
         AndroidPermissionBridge.launchLegacyRequest = { legacyPermissionsLauncher.launch(it) }
         AndroidSpeechBridge.launchSpeechIntent = { speechRecognitionLauncher.launch(it) }
+        AndroidImageBridge.launchGallery = {
+            pickImageLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }
+        AndroidImageBridge.launchCamera = { uri -> takePictureLauncher.launch(uri) }
         initializeDependencies()
 
         setContent {
             AppRoot()
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        flushScope.launch { flushApplicationState() }
+    }
+
+    override fun onDestroy() {
+        AndroidPermissionBridge.launchAllFilesIntent = null
+        AndroidPermissionBridge.launchLegacyRequest = null
+        AndroidSpeechBridge.launchSpeechIntent = null
+        AndroidImageBridge.launchGallery = null
+        AndroidImageBridge.launchCamera = null
+        super.onDestroy()
     }
 }

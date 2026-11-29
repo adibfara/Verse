@@ -14,6 +14,7 @@ import com.github.adibfara.verse.core.markdown.compositionThroughEdit
 import com.github.adibfara.verse.core.markdown.continueListAfterNewline
 import com.github.adibfara.verse.core.markdown.headingLevelAt
 import com.github.adibfara.verse.core.markdown.inlineFormatsCovering
+import com.github.adibfara.verse.core.markdown.inlineLinkAt
 import com.github.adibfara.verse.core.markdown.insertedNewlineOffset
 import com.github.adibfara.verse.core.markdown.lineMarkerKindAt
 import com.github.adibfara.verse.core.markdown.specialSpanAt
@@ -720,5 +721,134 @@ class MarkdownFormattingTest {
             "loud",
             restored.text.substring(restored.selection.start, restored.selection.end),
         )
+    }
+
+    @Test
+    fun indentAndOutdentAdjustLinesAndPreserveCaret() {
+        val indented = applyFormatAction(
+            text = "- item",
+            selection = MdRange(4, 4),
+            action = FormatAction.Indent(outdent = false),
+        )
+        assertEquals("  - item", indented.text)
+        assertEquals(MdRange(6, 6), indented.selection)
+
+        val multiIndented = applyFormatAction(
+            text = "one\ntwo",
+            selection = MdRange(0, 7),
+            action = FormatAction.Indent(outdent = false),
+        )
+        assertEquals("  one\n  two", multiIndented.text)
+        assertEquals(MdRange(2, 11), multiIndented.selection)
+
+        val outdented = applyFormatAction(
+            text = "  - item\n\tsecond\n third\nplain",
+            selection = MdRange(0, 29),
+            action = FormatAction.Indent(outdent = true),
+        )
+        assertEquals("- item\nsecond\nthird\nplain", outdented.text)
+
+        val noopOutdent = applyFormatAction(
+            text = "plain",
+            selection = MdRange(2, 2),
+            action = FormatAction.Indent(outdent = true),
+        )
+        assertEquals("plain", noopOutdent.text)
+        assertEquals(MdRange(2, 2), noopOutdent.selection)
+    }
+
+    @Test
+    fun moveLinesSwapsWithNeighborsAndRespectsBoundaries() {
+        val text = "first\nsecond\nthird"
+        val movedUp = applyFormatAction(text, MdRange(9, 9), FormatAction.MoveLines(up = true))
+        assertEquals("second\nfirst\nthird", movedUp.text)
+        assertEquals(MdRange(3, 3), movedUp.selection)
+        assertEquals("sec", movedUp.text.substring(0, movedUp.selection.start))
+
+        val topBoundary = applyFormatAction(text, MdRange(2, 2), FormatAction.MoveLines(up = true))
+        assertEquals(text, topBoundary.text)
+        assertEquals(MdRange(2, 2), topBoundary.selection)
+
+        val movedDown = applyFormatAction(text, MdRange(2, 2), FormatAction.MoveLines(up = false))
+        assertEquals("second\nfirst\nthird", movedDown.text)
+        assertEquals(MdRange(9, 9), movedDown.selection)
+        assertEquals("second\nfi", movedDown.text.substring(0, movedDown.selection.start))
+
+        val bottomBoundary = applyFormatAction(text, MdRange(15, 15), FormatAction.MoveLines(up = false))
+        assertEquals(text, bottomBoundary.text)
+        assertEquals(MdRange(15, 15), bottomBoundary.selection)
+
+        val multiMoved = applyFormatAction(
+            text = "a\nb\nc\nd",
+            selection = MdRange(2, 5),
+            action = FormatAction.MoveLines(up = true),
+        )
+        assertEquals("b\nc\na\nd", multiMoved.text)
+        assertEquals(MdRange(0, 3), multiMoved.selection)
+    }
+
+    @Test
+    fun duplicateLinesCopiesSelectedLinesBelowAndShiftsSelection() {
+        val single = applyFormatAction("hello\nworld", MdRange(2, 2), FormatAction.DuplicateLines)
+        assertEquals("hello\nhello\nworld", single.text)
+        assertEquals(MdRange(8, 8), single.selection)
+
+        val multi = applyFormatAction("a\nb\nc", MdRange(0, 3), FormatAction.DuplicateLines)
+        assertEquals("a\nb\na\nb\nc", multi.text)
+        assertEquals(MdRange(4, 7), multi.selection)
+    }
+
+    @Test
+    fun toggleTaskAtCaretFlipsCheckboxOrConvertsLine() {
+        val checked = applyFormatAction("- [ ] milk", MdRange(8, 8), FormatAction.ToggleTaskAtCaret)
+        assertEquals("- [x] milk", checked.text)
+        assertEquals(MdRange(8, 8), checked.selection)
+
+        val unchecked = applyFormatAction("- [x] milk", MdRange(8, 8), FormatAction.ToggleTaskAtCaret)
+        assertEquals("- [ ] milk", unchecked.text)
+        assertEquals(MdRange(8, 8), unchecked.selection)
+
+        val fromBullet = applyFormatAction("- milk", MdRange(4, 4), FormatAction.ToggleTaskAtCaret)
+        assertEquals("- [ ] milk", fromBullet.text)
+        assertEquals(MdRange(8, 8), fromBullet.selection)
+
+        val fromPlain = applyFormatAction("  milk", MdRange(4, 4), FormatAction.ToggleTaskAtCaret)
+        assertEquals("  - [ ] milk", fromPlain.text)
+        assertEquals(MdRange(10, 10), fromPlain.selection)
+
+        val fromEmpty = applyFormatAction("", MdRange(0, 0), FormatAction.ToggleTaskAtCaret)
+        assertEquals("- [ ] ", fromEmpty.text)
+        assertEquals(MdRange(6, 6), fromEmpty.selection)
+    }
+
+    @Test
+    fun wrapSelectionWrapsNonCollapsedSelectionAndKeepsInnerSelected() {
+        val wrapped = applyFormatAction(
+            text = "hello world",
+            selection = MdRange(0, 5),
+            action = FormatAction.WrapSelection("(", ")"),
+        )
+        assertEquals("(hello) world", wrapped.text)
+        assertEquals(MdRange(1, 6), wrapped.selection)
+
+        val collapsed = applyFormatAction(
+            text = "hello",
+            selection = MdRange(2, 2),
+            action = FormatAction.WrapSelection("\"", "\""),
+        )
+        assertEquals("hello", collapsed.text)
+        assertEquals(MdRange(2, 2), collapsed.selection)
+    }
+
+    @Test
+    fun inlineLinkAtIgnoresPrecedingBracketsAndHandlesBalancedParens() {
+        val text = "[foo] plain [Kotlin](https://en.wikipedia.org/wiki/Kotlin_(programming_language)) end"
+        assertNull(inlineLinkAt(text, 2))
+        assertNull(inlineLinkAt(text, 8))
+
+        val expectedStart = text.indexOf("[Kotlin]")
+        val expectedEnd = text.indexOf(" end")
+        assertEquals(MdRange(expectedStart, expectedEnd), inlineLinkAt(text, expectedStart + 3))
+        assertEquals(MdRange(expectedStart, expectedEnd), inlineLinkAt(text, text.indexOf("programming")))
     }
 }

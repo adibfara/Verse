@@ -5,6 +5,7 @@ enum class InlineFormat(val marker: String) {
     Italic("*"),
     Strikethrough("~~"),
     Code("`"),
+    Highlight("=="),
 }
 
 enum class LineMarkerKind {
@@ -28,9 +29,28 @@ sealed interface FormatAction {
     data class ContinueList(val caretOffset: Int) : FormatAction
 
     data class DeleteTaskMarker(val caretOffset: Int) : FormatAction
+
+    data class Indent(val outdent: Boolean) : FormatAction
+
+    data class MoveLines(val up: Boolean) : FormatAction
+
+    data object DuplicateLines : FormatAction
+
+    data object ToggleTaskAtCaret : FormatAction
+
+    data class WrapSelection(val open: String, val close: String) : FormatAction
+
+    data class InsertText(val text: String) : FormatAction
 }
 
 fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): TextEdit {
+    if (action is FormatAction.InsertText) {
+        val start = selection.start.coerceIn(0, text.length)
+        val end = selection.end.coerceIn(start, text.length)
+        val updated = text.replaceRange(start, end, action.text)
+        val caret = start + action.text.length
+        return TextEdit(updated, MdRange(caret, caret))
+    }
     if (action is FormatAction.ToggleInline && action.range.length == 0) {
         return collapsedInlineEdit(text, action.range.start, action.format)
     }
@@ -44,13 +64,25 @@ fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): T
     if (action is FormatAction.DeleteTaskMarker) {
         return taskMarkerDeletionEdit(text, action.caretOffset, selection)
     }
+    if (action is FormatAction.MoveLines) {
+        return moveLinesEdit(text, selection, action.up)
+    }
+    if (action is FormatAction.DuplicateLines) {
+        return duplicateLinesEdit(text, selection)
+    }
     val splices = when (action) {
         is FormatAction.ToggleInline -> inlineSplices(text, action.range, action.format)
         is FormatAction.SetHeading -> headingSplices(text, action.offset, action.level)
         is FormatAction.SetLineMarker -> lineMarkerSplices(text, selection, action.kind)
+        is FormatAction.Indent -> indentSplices(text, selection, action.outdent)
+        is FormatAction.ToggleTaskAtCaret -> toggleTaskSplices(text, selection)
+        is FormatAction.WrapSelection -> wrapSelectionSplices(text, selection, action.open, action.close)
         is FormatAction.ToggleLink,
         is FormatAction.ContinueList,
         is FormatAction.DeleteTaskMarker,
+        is FormatAction.MoveLines,
+        is FormatAction.DuplicateLines,
+        is FormatAction.InsertText,
         -> emptyList()
     }
     return applySplices(text, splices, selection)
@@ -110,7 +142,6 @@ private fun removedRange(before: String, after: String): MdRange? {
     return MdRange(prefix, end)
 }
 
-
 fun compositionThroughEdit(before: String, after: String, composition: MdRange): MdRange? {
     if (before == after) return composition
     val limit = minOf(before.length, after.length)
@@ -133,24 +164,65 @@ fun compositionThroughEdit(before: String, after: String, composition: MdRange):
 
 fun inlineLinkAt(text: String, offset: Int): MdRange? {
     val caret = offset.coerceIn(0, text.length)
-    var open = -1
-    var index = caret
-    while (index > 0) {
-        index--
-        if (text[index] == '\n') return null
-        if (text[index] == '[') {
-            open = index
-            break
+    val line = lineRangeAt(text, caret)
+    var pos = line.start
+    while (pos < line.end && pos <= caret) {
+        if (text[pos] != '[') {
+            pos++
+            continue
+        }
+        var labelScan = pos + 1
+        var closeBracket = -1
+        var nestedOpen = -1
+        while (labelScan < line.end) {
+            val ch = text[labelScan]
+            if (ch == '\\' && labelScan + 1 < line.end) {
+                labelScan += 2
+                continue
+            }
+            if (ch == '[') {
+                nestedOpen = labelScan
+                break
+            }
+            if (ch == ']') {
+                closeBracket = labelScan
+                break
+            }
+            labelScan++
+        }
+        if (nestedOpen >= 0) {
+            pos = nestedOpen
+            continue
+        }
+        if (closeBracket < 0) return null
+        if (closeBracket + 1 >= line.end || text[closeBracket + 1] != '(') {
+            pos = closeBracket + 1
+            continue
+        }
+        var urlScan = closeBracket + 2
+        var parenDepth = 1
+        while (urlScan < line.end && parenDepth > 0) {
+            val ch = text[urlScan]
+            if (ch == '\\' && urlScan + 1 < line.end) {
+                urlScan += 2
+                continue
+            }
+            when (ch) {
+                '(' -> parenDepth++
+                ')' -> parenDepth--
+            }
+            urlScan++
+        }
+        if (parenDepth == 0) {
+            if (caret in pos..urlScan) {
+                return MdRange(pos, urlScan)
+            }
+            pos = urlScan
+        } else {
+            pos = closeBracket + 2
         }
     }
-    if (open < 0) return null
-    val close = text.indexOf("](", startIndex = open)
-    if (close < 0 || close >= text.length) return null
-    val end = text.indexOf(')', startIndex = close + 2)
-    if (end < 0) return null
-    if (text.substring(open, end).contains('\n')) return null
-    if (caret > end + 1) return null
-    return MdRange(open, end + 1)
+    return null
 }
 
 private fun linkEdit(text: String, range: MdRange): TextEdit {
@@ -206,6 +278,106 @@ private fun inlineSplices(text: String, range: MdRange, format: InlineFormat): L
         )
     }
     return listOf(Splice(start, start, marker), Splice(end, end, marker))
+}
+
+private fun indentSplices(text: String, selection: MdRange, outdent: Boolean): List<Splice> {
+    val lines = selectedLines(text, selection)
+    if (!outdent) {
+        return lines.map { line -> Splice(line.start, line.start, "  ") }
+    }
+    return lines.mapNotNull { line ->
+        if (line.start < line.end && text[line.start] == '\t') {
+            Splice(line.start, line.start + 1, "")
+        } else {
+            var spaces = 0
+            while (spaces < 2 && line.start + spaces < line.end && text[line.start + spaces] == ' ') {
+                spaces++
+            }
+            if (spaces > 0) Splice(line.start, line.start + spaces, "") else null
+        }
+    }
+}
+
+private fun moveLinesEdit(text: String, selection: MdRange, up: Boolean): TextEdit {
+    val lines = selectedLines(text, selection)
+    val blockStart = lines.first().start
+    val blockEnd = lines.last().end
+    if (up) {
+        if (blockStart == 0) return TextEdit(text, selection)
+        val above = lineRangeAt(text, blockStart - 1)
+        val updated = StringBuilder(text.length)
+            .appendRange(text, 0, above.start)
+            .appendRange(text, blockStart, blockEnd)
+            .append('\n')
+            .appendRange(text, above.start, above.end)
+            .appendRange(text, blockEnd, text.length)
+            .toString()
+        val delta = -(blockStart - above.start)
+        val newStart = (selection.start + delta).coerceIn(0, updated.length)
+        val newEnd = (selection.end + delta).coerceIn(newStart, updated.length)
+        return TextEdit(updated, MdRange(newStart, newEnd))
+    } else {
+        if (blockEnd >= text.length) return TextEdit(text, selection)
+        val below = lineRangeAt(text, blockEnd + 1)
+        val updated = StringBuilder(text.length)
+            .appendRange(text, 0, blockStart)
+            .appendRange(text, below.start, below.end)
+            .append('\n')
+            .appendRange(text, blockStart, blockEnd)
+            .appendRange(text, below.end, text.length)
+            .toString()
+        val delta = below.length + 1
+        val newStart = (selection.start + delta).coerceIn(0, updated.length)
+        val newEnd = (selection.end + delta).coerceIn(newStart, updated.length)
+        return TextEdit(updated, MdRange(newStart, newEnd))
+    }
+}
+
+private fun duplicateLinesEdit(text: String, selection: MdRange): TextEdit {
+    val lines = selectedLines(text, selection)
+    val blockStart = lines.first().start
+    val blockEnd = lines.last().end
+    val blockLength = blockEnd - blockStart
+    val shift = blockLength + 1
+    val updated = StringBuilder(text.length + shift)
+        .appendRange(text, 0, blockEnd)
+        .append('\n')
+        .appendRange(text, blockStart, blockEnd)
+        .appendRange(text, blockEnd, text.length)
+        .toString()
+    val newStart = (selection.start + shift).coerceIn(0, updated.length)
+    val newEnd = (selection.end + shift).coerceIn(newStart, updated.length)
+    return TextEdit(updated, MdRange(newStart, newEnd))
+}
+
+private fun toggleTaskSplices(text: String, selection: MdRange): List<Splice> {
+    val lines = selectedLines(text, selection)
+    val targets = if (lines.size == 1) {
+        lines
+    } else {
+        lines.filter { !text.substring(it.start, it.end).isBlank() }
+    }
+    return targets.map { line ->
+        val scan = scanLinePrefix(text, line)
+        if (scan.checkBox != null) {
+            val replacement = if (scan.checkBox == ' ') "[x]" else "[ ]"
+            Splice(scan.checkBoxEnd - 3, scan.checkBoxEnd, replacement)
+        } else {
+            lineMarkerSplice(text, line, LineMarkerKind.Task, orderedNumber = null, orderedSeparator = '.')
+        }
+    }
+}
+
+private fun wrapSelectionSplices(
+    text: String,
+    selection: MdRange,
+    open: String,
+    close: String,
+): List<Splice> {
+    val start = selection.start.coerceIn(0, text.length)
+    val end = selection.end.coerceIn(start, text.length)
+    if (end <= start) return emptyList()
+    return listOf(Splice(start, start, open), Splice(end, end, close))
 }
 
 private fun headingSplices(text: String, offset: Int, level: Int): List<Splice> {
@@ -427,6 +599,7 @@ private val FormatsByKind = mapOf(
     StyleKind.Italic to InlineFormat.Italic,
     StyleKind.Strikethrough to InlineFormat.Strikethrough,
     StyleKind.InlineCode to InlineFormat.Code,
+    StyleKind.Highlight to InlineFormat.Highlight,
 )
 
 fun inlineFormatsCovering(styles: List<StyledRange>, range: MdRange): Set<InlineFormat> {
@@ -470,6 +643,7 @@ fun specialSpanAt(styles: List<StyledRange>, text: String, offset: Int): Special
             StyleKind.Italic,
             StyleKind.Strikethrough,
             StyleKind.InlineCode,
+            StyleKind.Highlight,
             StyleKind.Link,
             -> {
                 val current = innermost
@@ -549,10 +723,23 @@ private class Splice(val start: Int, val end: Int, val replacement: String)
 
 private fun applySplices(text: String, splices: List<Splice>, selection: MdRange): TextEdit {
     if (splices.isEmpty()) return TextEdit(text, selection)
-    var updated = text
-    splices.asReversed().forEach { splice ->
-        updated = updated.replaceRange(splice.start, splice.end, splice.replacement)
+    var newLength = text.length
+    splices.forEach { splice ->
+        newLength += splice.replacement.length - (splice.end - splice.start)
     }
+    val builder = StringBuilder(newLength.coerceAtLeast(0))
+    var cursor = 0
+    splices.forEach { splice ->
+        if (splice.start > cursor) {
+            builder.appendRange(text, cursor, splice.start)
+        }
+        builder.append(splice.replacement)
+        cursor = splice.end
+    }
+    if (cursor < text.length) {
+        builder.appendRange(text, cursor, text.length)
+    }
+    val updated = builder.toString()
     val start = mapOffset(selection.start, splices).coerceIn(0, updated.length)
     val end = if (selection.length == 0) {
         start

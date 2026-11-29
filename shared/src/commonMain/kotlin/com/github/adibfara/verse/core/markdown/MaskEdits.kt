@@ -13,7 +13,13 @@ private val ContentBearingKinds = setOf(
     StyleKind.InlineCode,
     StyleKind.CodeBlock,
     StyleKind.Link,
+    StyleKind.ImageAlt,
     StyleKind.Quote,
+    StyleKind.Highlight,
+    StyleKind.Superscript,
+    StyleKind.Subscript,
+    StyleKind.Underline,
+    StyleKind.KeyboardKey,
 )
 
 private val HeadingKinds = setOf(
@@ -30,8 +36,12 @@ private val QuoteIndent = " ".repeat(QuoteIndentSpaces)
 private fun endsWithSpace(text: String, marker: MdRange): Boolean =
     marker.end in 1..text.length && text[marker.end - 1] == ' '
 
-fun maskEditsFor(document: MdDocument): List<MaskEdit> {
-    if (document.markers.isEmpty()) return document.decorations
+fun maskEditsFor(
+    document: MdDocument,
+    collapseBlankLines: Boolean = false,
+): List<MaskEdit> {
+    val blankEdits = if (collapseBlankLines) blankLineCollapseEdits(document) else emptyList()
+    if (document.markers.isEmpty()) return document.decorations + blankEdits
     val revealed = emptyConstructMarkers(document)
     val hidden = if (revealed.isEmpty()) {
         document.markers
@@ -39,7 +49,65 @@ fun maskEditsFor(document: MdDocument): List<MaskEdit> {
         document.markers.filterNot { it in revealed }
     }
     val quotes = document.quoteMarkers.toSet()
-    return hidden.map { MaskEdit(it, if (it in quotes) QuoteIndent else "") } + document.decorations
+    return hidden.map { MaskEdit(it, if (it in quotes) QuoteIndent else "") } +
+            document.decorations +
+            blankEdits
+}
+
+private fun blankLineCollapseEdits(document: MdDocument): List<MaskEdit> {
+    val text = document.text
+    if (text.isEmpty()) return emptyList()
+    val codeRanges = document.codeBlocks.map { it.range }
+    val ruleRanges = document.rules
+    val lines = mutableListOf<BlankLineCandidate>()
+    var lineStart = 0
+    val length = text.length
+    while (lineStart < length) {
+        var contentEnd = lineStart
+        while (contentEnd < length && text[contentEnd] != '\n') contentEnd++
+        val hasNewline = contentEnd < length
+        val rangeEnd = if (hasNewline) contentEnd + 1 else contentEnd
+        val isBlank = isHorizontalBlankRange(text, lineStart, contentEnd)
+        val inCode = codeRanges.any { lineStart >= it.start && contentEnd <= it.end }
+        val isRule = ruleRanges.any { it.start in lineStart..contentEnd && it.end <= rangeEnd }
+        lines.add(
+            BlankLineCandidate(
+                start = lineStart,
+                end = rangeEnd,
+                hasNewline = hasNewline,
+                isBlank = isBlank && !inCode && !isRule,
+            ),
+        )
+        lineStart = rangeEnd
+    }
+    val firstNonBlank = lines.indexOfFirst { !it.isBlank }
+    val lastNonBlank = lines.indexOfLast { !it.isBlank }
+    if (firstNonBlank < 0 || lastNonBlank <= firstNonBlank) return emptyList()
+    val edits = mutableListOf<MaskEdit>()
+    for (index in (firstNonBlank + 1) until lastNonBlank) {
+        val candidate = lines[index]
+        if (candidate.isBlank && candidate.hasNewline) {
+            edits.add(MaskEdit(MdRange(candidate.start, candidate.end), ""))
+        }
+    }
+    return edits
+}
+
+private class BlankLineCandidate(
+    val start: Int,
+    val end: Int,
+    val hasNewline: Boolean,
+    val isBlank: Boolean,
+)
+
+private fun isHorizontalBlankRange(text: String, start: Int, end: Int): Boolean {
+    var index = start
+    while (index < end) {
+        val ch = text[index]
+        if (ch != ' ' && ch != '\t' && ch != '\r') return false
+        index++
+    }
+    return true
 }
 
 private fun emptyConstructMarkers(document: MdDocument): Set<MdRange> {
@@ -49,6 +117,11 @@ private fun emptyConstructMarkers(document: MdDocument): Set<MdRange> {
         val enclosed = markersWithin(document.markers, styled.range)
         if (enclosed.isEmpty()) return@forEach
         if (styled.kind in HeadingKinds && enclosed.all { endsWithSpace(document.text, it) }) return@forEach
+        if (styled.kind == StyleKind.ImageAlt &&
+            document.images.any { it.range == styled.range && it.target.isNotEmpty() }
+        ) {
+            return@forEach
+        }
         if (hasVisibleContent(document.text, styled.range, enclosed)) return@forEach
         revealed.addAll(enclosed)
     }

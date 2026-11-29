@@ -19,13 +19,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.IntOffset
-import com.github.adibfara.verse.core.designsystem.component.VerseContextMenu
+import com.github.adibfara.verse.core.designsystem.component.MenuEntry
+import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.designsystem.component.VerseText
-import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
@@ -107,25 +107,38 @@ private fun SpaceSwitcher(
         }
         if (expanded) {
             val others = recentSpaces.filter { it.name != spaceName }
-            VerseContextMenu(
-                entries = others.map { recent ->
-                    MenuEntry.Action(
-                        label = recent.name,
-                        icon = VerseIcons.Folder,
-                        onClick = { onOpenSpace(recent) },
+            val entries = buildList<MenuEntry> {
+                others.forEach { recent ->
+                    add(
+                        MenuEntry.Action(
+                            label = recent.name,
+                            icon = VerseIcons.Folder,
+                            onClick = { onOpenSpace(recent) },
+                        ),
                     )
-                } + MenuEntry.Separator + MenuEntry.Action(
-                    label = "Add a space...",
-                    icon = VerseIcons.FolderPlus,
-                    onClick = onAddSpace,
-                ) + MenuEntry.Action(
-                    label = "Options...",
-                    icon = VerseIcons.Sliders,
-                    onClick = onOpenSettings,
-                ),
-                offset = IntOffset.Zero,
-                onDismiss = { expanded = false },
-            )
+                }
+                if (others.isNotEmpty()) add(MenuEntry.Separator)
+                add(
+                    MenuEntry.Action(
+                        label = "Add a space...",
+                        icon = VerseIcons.FolderPlus,
+                        onClick = onAddSpace,
+                    ),
+                )
+                add(
+                    MenuEntry.Action(
+                        label = "Options...",
+                        icon = VerseIcons.Sliders,
+                        onClick = onOpenSettings,
+                    ),
+                )
+            }
+            VerseBottomSheet(onDismiss = { expanded = false }) {
+                VerseMenuSheetList(
+                    entries = entries,
+                    onEntryClicked = { expanded = false },
+                )
+            }
         }
     }
 }

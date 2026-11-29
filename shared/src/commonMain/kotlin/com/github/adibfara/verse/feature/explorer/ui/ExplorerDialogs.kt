@@ -1,10 +1,16 @@
 package com.github.adibfara.verse.feature.explorer.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -12,36 +18,42 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.VerseButton
 import com.github.adibfara.verse.core.designsystem.component.VerseDialog
+import com.github.adibfara.verse.core.designsystem.component.VerseIcon
+import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseTextField
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.explorer.ExplorerDialog
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
+import com.github.adibfara.verse.feature.icons.ui.IconPickerBottomSheet
+import com.github.adibfara.verse.feature.icons.ui.IconPickerDialog
 
 @Composable
 fun ExplorerDialogHost(
     dialog: ExplorerDialog,
     onEvent: (ExplorerEvent) -> Unit,
-    onChooseFolder: () -> Unit,
+    onChooseFolder: (() -> Unit)? = null,
 ) {
     when (dialog) {
         is ExplorerDialog.NewNote -> NamedDialog(
-            title = "New note",
+            title = if (dialog.linkIntoActiveNote) "New linked note" else "New note",
             label = "Name",
             value = dialog.name,
             location = dialog.parent,
             errorMessage = dialog.errorMessage,
-            confirmLabel = "Create",
+            confirmLabel = if (dialog.linkIntoActiveNote) "Create & link" else "Create",
             onEvent = onEvent,
-            onChooseFolder = onChooseFolder,
         )
 
         is ExplorerDialog.NewFolder -> NamedDialog(
@@ -52,7 +64,6 @@ fun ExplorerDialogHost(
             errorMessage = dialog.errorMessage,
             confirmLabel = "Create",
             onEvent = onEvent,
-            onChooseFolder = onChooseFolder,
         )
 
         is ExplorerDialog.Rename -> NamedDialog(
@@ -63,12 +74,31 @@ fun ExplorerDialogHost(
             errorMessage = dialog.errorMessage,
             confirmLabel = "Rename",
             onEvent = onEvent,
-            onChooseFolder = null,
         )
 
         is ExplorerDialog.Move -> MoveDialog(dialog = dialog, onEvent = onEvent)
 
-        is ExplorerDialog.ConfirmDelete -> DeleteDialog(node = dialog.target, onEvent = onEvent)
+        is ExplorerDialog.ConfirmDelete -> DeleteDialog(dialog = dialog, onEvent = onEvent)
+
+        is ExplorerDialog.PickIcon -> {
+            val onSelect: (String?) -> Unit = { icon ->
+                onEvent(ExplorerEvent.SetNodeIcon(dialog.target.path, icon))
+            }
+            val onDismiss: () -> Unit = { onEvent(ExplorerEvent.DismissDialog) }
+            if (currentPlatformKind() == PlatformKind.Mobile) {
+                IconPickerBottomSheet(
+                    currentIcon = dialog.currentIcon,
+                    onSelect = onSelect,
+                    onDismiss = onDismiss,
+                )
+            } else {
+                IconPickerDialog(
+                    currentIcon = dialog.currentIcon,
+                    onSelect = onSelect,
+                    onDismiss = onDismiss,
+                )
+            }
+        }
     }
 }
 
@@ -81,7 +111,6 @@ private fun NamedDialog(
     errorMessage: String?,
     confirmLabel: String,
     onEvent: (ExplorerEvent) -> Unit,
-    onChooseFolder: (() -> Unit)?,
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -117,7 +146,7 @@ private fun NamedDialog(
                 style = VerseTheme.typography.uiLabel,
                 color = VerseTheme.colors.textSecondary,
             )
-            LocationRow(location = location, onChooseFolder = onChooseFolder)
+            LocationRow(location = location)
             errorMessage?.let {
                 VerseText(
                     text = it,
@@ -130,23 +159,28 @@ private fun NamedDialog(
 }
 
 @Composable
-private fun LocationRow(location: FilePath, onChooseFolder: (() -> Unit)?) {
+private fun LocationRow(location: FilePath) {
     val colors = VerseTheme.colors
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.surfaceHover, VerseTheme.shapes.small)
             .padding(VerseTheme.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
     ) {
+        VerseIcon(
+            icon = VerseIcons.Folder,
+            contentDescription = null,
+            tint = colors.textMuted,
+            size = VerseTheme.sizes.iconSmall,
+        )
         VerseText(
             text = if (location.isRoot) "Space root" else location.value,
             style = VerseTheme.typography.uiBody,
             color = colors.textPrimary,
             maxLines = 1,
         )
-    }
-    onChooseFolder?.let {
-        VerseButton(label = "Choose folder...", onClick = it)
     }
 }
 
@@ -183,7 +217,7 @@ private fun MoveDialog(dialog: ExplorerDialog.Move, onEvent: (ExplorerEvent) -> 
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 280.dp)
+                    .heightIn(max = VerseTheme.sizes.dialogMaxListHeight)
                     .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.small),
             ) {
                 items(items = filtered, key = { it.path.value }) { folder ->
@@ -194,20 +228,50 @@ private fun MoveDialog(dialog: ExplorerDialog.Move, onEvent: (ExplorerEvent) -> 
                     )
                 }
             }
+            dialog.errorMessage?.let { error ->
+                VerseText(
+                    text = error,
+                    style = VerseTheme.typography.uiSmall,
+                    color = colors.danger,
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun FolderOption(folder: FileNode, isSelected: Boolean, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
     val colors = VerseTheme.colors
-    Column(
+    val background by animateColorAsState(
+        targetValue = when {
+            isSelected -> colors.surfaceSelected
+            hovered -> colors.surfaceHover
+            else -> colors.surfaceRaised
+        },
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (isSelected) colors.surfaceSelected else colors.surfaceRaised)
-            .clickable(onClick = onClick)
+            .background(background)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(VerseTheme.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
     ) {
+        VerseIcon(
+            icon = VerseIcons.Folder,
+            contentDescription = null,
+            tint = if (isSelected) colors.accent else colors.textMuted,
+            size = VerseTheme.sizes.iconSmall,
+        )
         VerseText(
             text = if (folder.path.isRoot) folder.name else folder.path.value,
             style = VerseTheme.typography.uiBody,
@@ -218,7 +282,8 @@ private fun FolderOption(folder: FileNode, isSelected: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun DeleteDialog(node: FileNode, onEvent: (ExplorerEvent) -> Unit) {
+private fun DeleteDialog(dialog: ExplorerDialog.ConfirmDelete, onEvent: (ExplorerEvent) -> Unit) {
+    val node = dialog.target
     VerseDialog(
         title = "Delete \"${node.name}\"?",
         onDismiss = { onEvent(ExplorerEvent.DismissDialog) },
@@ -232,14 +297,23 @@ private fun DeleteDialog(node: FileNode, onEvent: (ExplorerEvent) -> Unit) {
             )
         },
     ) {
-        VerseText(
-            text = if (node.isDirectory) {
-                "This folder and everything inside it will be deleted from disk."
-            } else {
-                "This file will be deleted from disk."
-            },
-            style = VerseTheme.typography.uiBody,
-            color = VerseTheme.colors.textSecondary,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm)) {
+            VerseText(
+                text = if (node.isDirectory) {
+                    "This folder and everything inside it will be deleted from disk."
+                } else {
+                    "This file will be deleted from disk."
+                },
+                style = VerseTheme.typography.uiBody,
+                color = VerseTheme.colors.textSecondary,
+            )
+            dialog.errorMessage?.let { error ->
+                VerseText(
+                    text = error,
+                    style = VerseTheme.typography.uiSmall,
+                    color = VerseTheme.colors.danger,
+                )
+            }
+        }
     }
 }

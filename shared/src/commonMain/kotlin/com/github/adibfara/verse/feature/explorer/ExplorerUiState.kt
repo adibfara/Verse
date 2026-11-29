@@ -23,6 +23,7 @@ sealed interface ExplorerDialog {
         val parent: FilePath,
         val name: String,
         val errorMessage: String? = null,
+        val linkIntoActiveNote: Boolean = false,
     ) : ExplorerDialog
 
     data class NewFolder(
@@ -42,9 +43,18 @@ sealed interface ExplorerDialog {
         val query: String,
         val destinations: List<FileNode>,
         val selected: FilePath,
+        val errorMessage: String? = null,
     ) : ExplorerDialog
 
-    data class ConfirmDelete(val target: FileNode) : ExplorerDialog
+    data class ConfirmDelete(
+        val target: FileNode,
+        val errorMessage: String? = null,
+    ) : ExplorerDialog
+
+    data class PickIcon(
+        val target: FileNode,
+        val currentIcon: String?,
+    ) : ExplorerDialog
 }
 
 data class ContextMenuTarget(
@@ -75,6 +85,9 @@ data class ExplorerUiState(
     val dualPaneFiles: List<FileNode> = emptyList(),
     val favoritesFilterEnabled: Boolean = false,
     val favoritedPaths: Set<FilePath> = emptySet(),
+    val lockedPaths: Set<FilePath> = emptySet(),
+    val customIcons: Map<FilePath, String> = emptyMap(),
+    val favoriteRows: List<TreeRow> = emptyList(),
     val listMode: ExplorerListMode = ExplorerListMode.All,
     val recentFiles: List<FileNode> = emptyList(),
     val favoriteNodes: List<FileNode> = emptyList(),

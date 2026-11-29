@@ -2,7 +2,9 @@ package com.github.adibfara.verse
 
 import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.StyleKind
+import com.github.adibfara.verse.core.markdown.buildMaskedText
 import com.github.adibfara.verse.core.markdown.documentWithTaskToggled
+import com.github.adibfara.verse.core.markdown.maskEditsFor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -135,5 +137,68 @@ class TaskAndLinkTest {
 
         assertEquals(reparsed.styles, optimistic.styles)
         assertEquals(reparsed.tasks, optimistic.tasks)
+    }
+
+    @Test
+    fun tasksInsideFencedCodeBlocksAreIgnored() {
+        val text = "```markdown\n- [ ] example open\n- [x] example done\n```\n- [ ] real task\n"
+        val document = parser.parse(text)
+        assertEquals(1, document.tasks.size)
+        assertEquals(text.lastIndexOf("[ ]"), document.tasks.single().range.start)
+    }
+
+    @Test
+    fun tasksInsideIndentedCodeBlocksAreIgnored() {
+        val text = "Paragraph\n\n    - [ ] indented code task\n\n- [ ] real task\n"
+        val document = parser.parse(text)
+        assertEquals(1, document.tasks.size)
+        assertEquals(text.lastIndexOf("[ ]"), document.tasks.single().range.start)
+    }
+
+    @Test
+    fun wikiLinksParsePlainAliasedAndAnchoredTargets() {
+        val text = "See [[Note]], [[My Note|alias]], [[Guide#Setup]], and [[Guide#Setup|jump]]."
+        val document = parser.parse(text)
+        assertEquals(
+            listOf("Note", "My Note", "Guide#Setup", "Guide#Setup"),
+            document.links.map { it.target },
+        )
+        val rendered = buildMaskedText(text, maskEditsFor(document), null).transformedText
+        assertEquals("See Note, alias, Guide#Setup, and jump.", rendered)
+    }
+
+    @Test
+    fun wikiLinksInsideCodeAreIgnored() {
+        val text = "Inline `[[NotALink]]`\n\n```\n[[Fenced]]\n```\n\n    [[Indented]]\n"
+        val document = parser.parse(text)
+        assertTrue(document.links.isEmpty(), "unexpected links: ${document.links}")
+    }
+
+    @Test
+    fun malformedWikiLinksAreIgnored() {
+        val text = "[[]] [[   ]] [[line1\nline2]] [[bad]bracket]] [[Note|]]"
+        val document = parser.parse(text)
+        assertTrue(document.links.isEmpty(), "unexpected links: ${document.links}")
+    }
+
+    @Test
+    fun wikiLinksMaintainMonotonicOffsetMapping() {
+        val text = "Start [[First Note]] then [[Second Note|Display]] and [[Third#Section]] end."
+        val document = parser.parse(text)
+        val mask = buildMaskedText(text, maskEditsFor(document), null)
+        var prev = -1
+        for (offset in 0..text.length) {
+            val mapped = mask.originalToTransformed(offset)
+            assertTrue(mapped in 0..mask.transformedText.length)
+            assertTrue(mapped >= prev)
+            prev = mapped
+        }
+        prev = -1
+        for (offset in 0..mask.transformedText.length) {
+            val mapped = mask.transformedToOriginal(offset)
+            assertTrue(mapped in 0..text.length)
+            assertTrue(mapped >= prev)
+            prev = mapped
+        }
     }
 }

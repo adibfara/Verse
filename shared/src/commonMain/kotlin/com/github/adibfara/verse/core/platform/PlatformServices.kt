@@ -7,6 +7,8 @@ interface SystemOpener {
     fun revealInFileManager(absolutePath: String)
     fun openUrl(url: String)
     fun shareText(title: String, text: String)
+    suspend fun shareFile(suggestedFileName: String, mimeType: String, bytes: ByteArray): Boolean = false
+    fun copyFileToClipboard(absolutePath: String): Boolean = false
 }
 
 interface AppPaths {
@@ -29,6 +31,18 @@ interface SpeechRecognition {
     suspend fun recognizeSpeech(): String?
 }
 
+class PickedImage(
+    val fileName: String,
+    val bytes: ByteArray,
+    val sourceAbsolutePath: String? = null,
+)
+
+interface ImagePicker {
+    val supportsCamera: Boolean
+    suspend fun pickFromGallery(): PickedImage?
+    suspend fun captureFromCamera(): PickedImage?
+}
+
 enum class PlatformKind {
     Desktop,
     Mobile;
@@ -45,6 +59,8 @@ expect fun createLocationPicker(): LocationPicker
 expect fun createStoragePermission(): StoragePermission
 
 expect fun createSpeechRecognition(): SpeechRecognition
+
+expect fun createImagePicker(): ImagePicker
 
 expect fun currentPlatformKind(): PlatformKind
 

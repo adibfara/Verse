@@ -1,16 +1,22 @@
 package com.github.adibfara.verse.core.platform
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.core.content.FileProvider
 import java.io.File
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object AndroidPlatform {
     private var applicationContext: Context? = null
@@ -128,6 +134,47 @@ private class AndroidSystemOpener : SystemOpener {
         }
         runCatching { context.startActivity(chooser) }
     }
+
+    override suspend fun shareFile(suggestedFileName: String, mimeType: String, bytes: ByteArray): Boolean {
+        val context = AndroidPlatform.require()
+        val safeName = sanitizeExportFileName(suggestedFileName)
+        val exportFile = withContext(Dispatchers.IO) {
+            runCatching {
+                val directory = File(context.cacheDir, "exports").apply { mkdirs() }
+                File(directory, safeName).apply { writeBytes(bytes) }
+            }.getOrNull()
+        } ?: return false
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", exportFile)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(safeName, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, safeName).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun copyFileToClipboard(absolutePath: String): Boolean = false
+
+    private fun sanitizeExportFileName(raw: String): String {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\')
+        val cleaned = buildString(base.length) {
+            base.forEach { ch ->
+                if (ch.isLetterOrDigit() || ch == '.' || ch == '-' || ch == '_' || ch == ' ') {
+                    append(ch)
+                } else {
+                    append('_')
+                }
+            }
+        }.trim()
+        return cleaned.ifEmpty { "export.pdf" }
+    }
 }
 
 private class AndroidAppPaths : AppPaths {
@@ -158,6 +205,97 @@ private class AndroidStoragePermission : StoragePermission {
     }
 }
 
+object AndroidImageBridge {
+    private var pendingGallery: CompletableDeferred<Uri?>? = null
+    private var pendingCamera: CompletableDeferred<Boolean>? = null
+
+    var launchGallery: (() -> Unit)? = null
+    var launchCamera: ((Uri) -> Unit)? = null
+
+    suspend fun pickFromGallery(): PickedImage? {
+        val launcher = launchGallery ?: return null
+        val deferred = CompletableDeferred<Uri?>()
+        pendingGallery = deferred
+        val launched = runCatching { launcher() }.isSuccess
+        if (!launched) {
+            pendingGallery = null
+            return null
+        }
+        val uri = deferred.await() ?: return null
+        return withContext(Dispatchers.IO) {
+            val context = AndroidPlatform.require()
+            val resolver = context.contentResolver
+            val bytes = runCatching {
+                resolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull() ?: return@withContext null
+            val displayName = resolveDisplayName(context, uri)
+            PickedImage(fileName = displayName, bytes = bytes)
+        }
+    }
+
+    suspend fun captureFromCamera(): PickedImage? {
+        val launcher = launchCamera ?: return null
+        val context = AndroidPlatform.require()
+        val photoFile = withContext(Dispatchers.IO) {
+            val directory = File(context.cacheDir, "camera").apply { mkdirs() }
+            File(directory, "photo_${System.currentTimeMillis()}.jpg")
+        }
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+        }.getOrNull() ?: return null
+        val deferred = CompletableDeferred<Boolean>()
+        pendingCamera = deferred
+        return try {
+            val launched = runCatching { launcher(uri) }.isSuccess
+            if (!launched) {
+                pendingCamera = null
+                return null
+            }
+            val captured = deferred.await()
+            if (!captured) return null
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching { photoFile.readBytes() }.getOrNull()
+            } ?: return null
+            if (bytes.isEmpty()) return null
+            PickedImage(fileName = photoFile.name, bytes = bytes)
+        } finally {
+            withContext(Dispatchers.IO) { runCatching { photoFile.delete() } }
+        }
+    }
+
+    fun completeGallery(uri: Uri?) {
+        pendingGallery?.complete(uri)
+        pendingGallery = null
+    }
+
+    fun completeCamera(captured: Boolean) {
+        pendingCamera?.complete(captured)
+        pendingCamera = null
+    }
+
+    private fun resolveDisplayName(context: Context, uri: Uri): String {
+        val resolver = context.contentResolver
+        val queried = runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+            }
+        }.getOrNull()
+        if (!queried.isNullOrBlank()) return queried
+        val mime = runCatching { resolver.getType(uri) }.getOrNull()
+        val ext = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+            ?.takeIf { it.isNotBlank() }
+            ?: "jpg"
+        return "image_${System.currentTimeMillis()}.$ext"
+    }
+}
+
+private class AndroidImagePicker : ImagePicker {
+    override val supportsCamera: Boolean = true
+    override suspend fun pickFromGallery(): PickedImage? = AndroidImageBridge.pickFromGallery()
+    override suspend fun captureFromCamera(): PickedImage? = AndroidImageBridge.captureFromCamera()
+}
+
 private class AndroidSpeechRecognition : SpeechRecognition {
     override val isSupported: Boolean = true
     override suspend fun recognizeSpeech(): String? = AndroidSpeechBridge.recognize()
@@ -166,6 +304,8 @@ private class AndroidSpeechRecognition : SpeechRecognition {
 actual fun createSystemOpener(): SystemOpener = AndroidSystemOpener()
 
 actual fun createSpeechRecognition(): SpeechRecognition = AndroidSpeechRecognition()
+
+actual fun createImagePicker(): ImagePicker = AndroidImagePicker()
 
 actual fun createAppPaths(): AppPaths = AndroidAppPaths()
 

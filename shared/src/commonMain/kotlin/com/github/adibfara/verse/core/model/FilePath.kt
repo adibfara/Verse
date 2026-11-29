@@ -23,7 +23,7 @@ value class FilePath(val value: String) {
         if (isRoot) FilePath(childName) else FilePath("$value/$childName")
 
     fun isDescendantOf(other: FilePath): Boolean =
-        other.isRoot || value.startsWith(other.value + "/")
+        if (other.isRoot) !isRoot else value.startsWith(other.value + "/")
 
     fun withName(newName: String): FilePath = parent?.child(newName) ?: FilePath(newName)
 

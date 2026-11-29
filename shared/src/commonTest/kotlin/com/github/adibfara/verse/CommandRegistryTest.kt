@@ -4,8 +4,11 @@ import com.github.adibfara.verse.core.command.CommandRegistry
 import com.github.adibfara.verse.core.command.Commands
 import com.github.adibfara.verse.core.command.KeyBinding
 import com.github.adibfara.verse.core.command.ShortcutKey
+import com.github.adibfara.verse.core.command.fuzzyMatch
+import com.github.adibfara.verse.core.command.fuzzyScore
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -139,5 +142,54 @@ class CommandRegistryTest {
             registry.resolve(KeyBinding(ShortcutKey.Equals, control = true)),
         )
         assertEquals(emptyList(), registry.conflictingBindings())
+    }
+
+    @Test
+    fun newEditingAndViewCommandsResolveCleanlyWithNoCollisions() {
+        assertEquals(emptyList(), registry.duplicateIds())
+        assertEquals(emptyList(), registry.conflictingBindings())
+        assertEquals(Commands.ToggleSidebar.id, registry.resolve(KeyBinding(ShortcutKey.Backslash, control = true)))
+        assertEquals(Commands.ToggleBold.id, registry.resolve(KeyBinding(ShortcutKey.B, control = true)))
+        assertEquals(Commands.ToggleInlineCode.id, registry.resolve(KeyBinding(ShortcutKey.Backtick, control = true)))
+        assertEquals(Commands.ResetFontSize.id, registry.resolve(KeyBinding(ShortcutKey.Digit0, control = true)))
+        assertEquals(Commands.ToggleFocusMode.id, registry.resolve(KeyBinding(ShortcutKey.F11)))
+        assertEquals(Commands.MoveLineUp.id, registry.resolve(KeyBinding(ShortcutKey.ArrowUp, alt = true)))
+        assertEquals(Commands.MoveLineDown.id, registry.resolve(KeyBinding(ShortcutKey.ArrowDown, alt = true)))
+        assertEquals(Commands.OpenDailyNote.id, registry.resolve(KeyBinding(ShortcutKey.D, control = true, alt = true)))
+        assertEquals("Ctrl+`", Commands.ToggleInlineCode.binding?.label)
+        assertEquals("Ctrl+0", Commands.ResetFontSize.binding?.label)
+        assertEquals("F11", Commands.ToggleFocusMode.binding?.label)
+        (1..6).forEach { level ->
+            assertEquals(level, Commands.headingLevelOf(Commands.headingId(level)))
+        }
+        assertNull(Commands.headingLevelOf(Commands.NewNote.id))
+    }
+
+    @Test
+    fun fuzzyMatchReturnsOptimalIndicesAndRanksBoundariesAboveScatteredMatches() {
+        val camel = fuzzyMatch("SettingsViewModel.kt", "svm")
+        assertNotNull(camel)
+        assertEquals(listOf(0, 8, 12), camel.matchedIndices)
+        assertEquals(camel.score, fuzzyScore("SettingsViewModel.kt", "svm"))
+
+        val exact = fuzzyScore("note", "note")!!
+        val prefix = fuzzyScore("note.md", "note")!!
+        val pathStart = fuzzyScore("dir/note.md", "note")!!
+        val wordStart = fuzzyScore("my_note.md", "note")!!
+        val midWord = fuzzyScore("anote.md", "note")!!
+        val scattered = fuzzyScore("n_o_t_e.md", "note")!!
+
+        assertTrue(exact < prefix)
+        assertTrue(prefix < pathStart)
+        assertTrue(pathStart <= wordStart)
+        assertTrue(wordStart < midWord)
+        assertTrue(wordStart < scattered)
+
+        val acronym = fuzzyScore("Toggle sidebar", "ts")!!
+        val midSuffix = fuzzyScore("artists", "ts")!!
+        assertTrue(acronym < midSuffix)
+
+        assertEquals(0, fuzzyScore("anything", ""))
+        assertNull(fuzzyMatch("abc", "xyz"))
     }
 }

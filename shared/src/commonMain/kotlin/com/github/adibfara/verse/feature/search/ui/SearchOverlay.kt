@@ -1,44 +1,86 @@
 package com.github.adibfara.verse.feature.search.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseKeycap
+import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
 import com.github.adibfara.verse.core.designsystem.component.VerseText
-import com.github.adibfara.verse.core.designsystem.component.VerseTextField
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.model.FileKind
+import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentPlatformKind
+import com.github.adibfara.verse.feature.search.SearchEvent
+import com.github.adibfara.verse.feature.search.SearchMode
 import com.github.adibfara.verse.feature.search.SearchResult
 import com.github.adibfara.verse.feature.search.SearchUiState
+
+private const val EnterInitialScale = 0.98f
+private const val PageJumpCount = 8
+
+private val SearchModeOrder = listOf(
+    SearchMode.QuickOpen,
+    SearchMode.CommandPalette,
+    SearchMode.ContentSearch,
+)
 
 @Composable
 fun SearchOverlay(
@@ -48,15 +90,33 @@ fun SearchOverlay(
     onActivate: (SearchResult) -> Unit,
     onActivateSelected: () -> Unit,
     onDismiss: () -> Unit,
+    onEvent: (SearchEvent) -> Unit = {},
 ) {
     val mode = state.mode ?: return
     val colors = VerseTheme.colors
+    val shapes = VerseTheme.shapes
+    val spacing = VerseTheme.spacing
+    val motion = VerseTheme.motion
+    val isMobile = currentPlatformKind() == PlatformKind.Mobile
     val focusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
 
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(motion.standardMillis, easing = FastOutSlowInEasing),
+    )
+    val enterScale by animateFloatAsState(
+        targetValue = if (entered) 1f else EnterInitialScale,
+        animationSpec = tween(motion.standardMillis, easing = FastOutSlowInEasing),
+    )
+
     LaunchedEffect(mode) { focusRequester.requestFocus() }
     LaunchedEffect(state.selectedIndex) {
-        if (state.results.isNotEmpty()) listState.animateScrollToItem(state.selectedIndex)
+        if (state.results.isNotEmpty() && state.selectedIndex in state.results.indices) {
+            listState.animateScrollToItem(state.selectedIndex)
+        }
     }
 
     Popup(
@@ -78,17 +138,28 @@ fun SearchOverlay(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(VerseTheme.spacing.md)
+                    .padding(horizontal = spacing.md, vertical = spacing.xl)
                     .fillMaxWidth()
                     .widthIn(max = VerseTheme.sizes.searchPanelWidth)
-                    .background(colors.surfaceRaised, VerseTheme.shapes.large)
-                    .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.large)
+                    .graphicsLayer {
+                        alpha = enterAlpha
+                        scaleX = enterScale
+                        scaleY = enterScale
+                    }
+                    .shadow(
+                        elevation = VerseTheme.elevation.overlay,
+                        shape = shapes.large,
+                        ambientColor = colors.shadow,
+                        spotColor = colors.shadow,
+                    )
+                    .clip(shapes.large)
+                    .background(colors.surfaceRaised, shapes.large)
+                    .border(VerseTheme.sizes.borderWidth, colors.borderStrong, shapes.large)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},
                     )
-                    .padding(VerseTheme.spacing.md)
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (event.key) {
@@ -99,6 +170,16 @@ fun SearchOverlay(
 
                             Key.DirectionUp -> {
                                 onMoveSelection(-1)
+                                true
+                            }
+
+                            Key.PageDown -> {
+                                onMoveSelection(PageJumpCount)
+                                true
+                            }
+
+                            Key.PageUp -> {
+                                onMoveSelection(-PageJumpCount)
                                 true
                             }
 
@@ -115,56 +196,286 @@ fun SearchOverlay(
                             else -> false
                         }
                     },
-                verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VerseText(
-                        text = mode.title,
-                        modifier = Modifier.weight(1f),
-                        style = VerseTheme.typography.uiSmall,
-                        color = colors.textMuted,
-                    )
-                    VerseIconButton(
-                        icon = VerseIcons.Close,
-                        contentDescription = "Close search",
-                        onClick = onDismiss,
-                    )
-                }
-                VerseTextField(
-                    value = state.query,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = mode.placeholder,
+                SpotlightHeader(
+                    mode = mode,
+                    query = state.query,
+                    isMobile = isMobile,
                     focusRequester = focusRequester,
+                    onQueryChange = onQueryChange,
+                    onSelectMode = { onEvent(SearchEvent.SwitchMode(it)) },
+                    onSubmit = onActivateSelected,
+                    onDismiss = onDismiss,
                 )
-                if (state.results.isEmpty()) {
+
+                VerseDivider()
+
+                state.errorMessage?.let { error ->
                     VerseText(
-                        text = if (state.isSearching) "Searching..." else "No matches",
+                        text = error,
                         style = VerseTheme.typography.uiSmall,
-                        color = colors.textMuted,
-                        modifier = Modifier.padding(VerseTheme.spacing.sm),
+                        color = colors.danger,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.md, vertical = spacing.xs),
                     )
+                    VerseDivider()
+                }
+
+                if (state.results.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.lg, vertical = spacing.xl),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VerseText(
+                            text = when {
+                                state.isSearching -> "Searching..."
+                                mode == SearchMode.ContentSearch && state.query.isBlank() ->
+                                    "Type to search across notes"
+
+                                else -> "No matches"
+                            },
+                            style = VerseTheme.typography.uiSmall,
+                            color = colors.textMuted,
+                        )
+                    }
                 } else {
-                    LazyColumn(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = VerseTheme.sizes.searchResultsHeight),
-                        state = listState,
                     ) {
-                        itemsIndexed(state.results) { index, result ->
-                            SearchResultRow(
-                                result = result,
-                                isSelected = index == state.selectedIndex,
-                                onClick = { onActivate(result) },
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = spacing.xs),
+                            state = listState,
+                        ) {
+                            itemsIndexed(state.results) { index, result ->
+                                SearchResultRow(
+                                    result = result,
+                                    isSelected = index == state.selectedIndex,
+                                    onClick = { onActivate(result) },
+                                )
+                            }
+                        }
+                        if (!isMobile) {
+                            VerseLazyVerticalScrollbar(
+                                listState = listState,
+                                modifier = Modifier.align(Alignment.CenterEnd),
                             )
                         }
                     }
                 }
+
+                if (!isMobile) {
+                    VerseDivider()
+                    SpotlightFooter(mode = mode)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun SpotlightHeader(
+    mode: SearchMode,
+    query: String,
+    isMobile: Boolean,
+    focusRequester: FocusRequester,
+    onQueryChange: (String) -> Unit,
+    onSelectMode: (SearchMode) -> Unit,
+    onSubmit: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            VerseIcon(
+                icon = VerseIcons.Search,
+                contentDescription = null,
+                tint = colors.textMuted,
+                size = VerseTheme.sizes.icon,
+            )
+            SpotlightInput(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = mode.placeholder,
+                focusRequester = focusRequester,
+                onSubmit = onSubmit,
+                modifier = Modifier.weight(1f),
+            )
+            if (!isMobile) {
+                ModePills(activeMode = mode, onSelectMode = onSelectMode)
+            }
+            VerseIconButton(
+                icon = VerseIcons.Close,
+                contentDescription = "Close search",
+                onClick = onDismiss,
+            )
+        }
+        if (isMobile) {
+            ModePills(activeMode = mode, onSelectMode = onSelectMode)
+        }
+    }
+}
+
+@Composable
+private fun SpotlightInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    focusRequester: FocusRequester,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = VerseTheme.colors
+    var fieldValue by remember {
+        mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length)))
+    }
+    var lastExternalValue by remember { mutableStateOf(value) }
+    if (lastExternalValue != value) {
+        lastExternalValue = value
+        if (value != fieldValue.text) {
+            fieldValue = TextFieldValue(text = value, selection = TextRange(value.length))
+        }
+    }
+
+    BasicTextField(
+        value = fieldValue,
+        onValueChange = { incoming ->
+            fieldValue = incoming
+            onValueChange(incoming.text)
+        },
+        modifier = modifier
+            .focusRequester(focusRequester)
+            .padding(vertical = VerseTheme.spacing.xs),
+        textStyle = VerseTheme.typography.uiTitle.copy(
+            fontWeight = FontWeight.Normal,
+            color = colors.textPrimary,
+        ),
+        singleLine = true,
+        cursorBrush = SolidColor(colors.caret),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+        decorationBox = { innerTextField ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (fieldValue.text.isEmpty()) {
+                    VerseText(
+                        text = placeholder,
+                        style = VerseTheme.typography.uiTitle.copy(fontWeight = FontWeight.Normal),
+                        color = colors.textMuted,
+                        maxLines = 1,
+                    )
+                }
+                innerTextField()
+            }
+        },
+    )
+}
+
+@Composable
+private fun ModePills(
+    activeMode: SearchMode,
+    onSelectMode: (SearchMode) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
+    ) {
+        SearchModeOrder.forEach { targetMode ->
+            ModePill(
+                label = targetMode.pillLabel,
+                selected = targetMode == activeMode,
+                onClick = { onSelectMode(targetMode) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val colors = VerseTheme.colors
+    val motion = VerseTheme.motion
+    val background by animateColorAsState(
+        targetValue = when {
+            selected -> colors.accentSubtle
+            hovered -> colors.surfaceHover
+            else -> colors.surfaceHover.copy(alpha = 0f)
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            selected -> colors.accent
+            hovered -> colors.textPrimary
+            else -> colors.textMuted
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    Box(
+        modifier = Modifier
+            .background(background, VerseTheme.shapes.small)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
+        contentAlignment = Alignment.Center,
+    ) {
+        VerseText(
+            text = label,
+            style = VerseTheme.typography.uiSmall.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = contentColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SpotlightFooter(mode: SearchMode) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val hint = when (mode) {
+        SearchMode.QuickOpen -> "\u2191\u2193 Navigate \u00B7 \u21B5 Open \u00B7 Esc Close \u00B7 > Commands \u00B7 / In Files"
+        SearchMode.CommandPalette -> "\u2191\u2193 Navigate \u00B7 \u21B5 Run \u00B7 Esc Close"
+        SearchMode.ContentSearch -> "\u2191\u2193 Navigate \u00B7 \u21B5 Open \u00B7 Esc Close"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.sidebar)
+            .padding(horizontal = spacing.md, vertical = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VerseText(
+            text = hint,
+            style = VerseTheme.typography.uiSmall,
+            color = colors.textMuted,
+            maxLines = 1,
+        )
     }
 }
 
@@ -174,53 +485,98 @@ private fun SearchResultRow(
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
     val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val background by animateColorAsState(
+        targetValue = when {
+            isSelected -> colors.surfaceSelected
+            hovered -> colors.surfaceHover
+            else -> colors.surfaceHover.copy(alpha = 0f)
+        },
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                if (isSelected) colors.surfaceSelected else colors.surfaceRaised,
-                VerseTheme.shapes.small,
+            .padding(horizontal = spacing.xs, vertical = spacing.none)
+            .background(background, VerseTheme.shapes.small)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.sm),
+            .padding(horizontal = spacing.sm, vertical = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         when (result) {
-            is SearchResult.File -> Column(modifier = Modifier.weight(1f)) {
-                VerseText(
-                    text = result.node.path.nameWithoutExtension,
-                    style = VerseTheme.typography.uiBody,
-                    color = colors.textPrimary,
-                    maxLines = 1,
+            is SearchResult.File -> {
+                VerseIcon(
+                    icon = if (result.node.kind == FileKind.Image) VerseIcons.Image else VerseIcons.FileText,
+                    contentDescription = null,
+                    tint = if (isSelected) colors.accent else colors.textMuted,
+                    size = sizes.iconSmall,
                 )
-                VerseText(
-                    text = result.node.path.value,
-                    style = VerseTheme.typography.uiSmall,
-                    color = colors.textMuted,
-                    maxLines = 1,
-                )
-            }
-
-            is SearchResult.Match -> Column(modifier = Modifier.weight(1f)) {
-                VerseText(
-                    text = result.line,
-                    style = VerseTheme.typography.uiBody,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                )
-                VerseText(
-                    text = "${result.path.value}:${result.lineNumber}",
-                    style = VerseTheme.typography.uiSmall,
-                    color = colors.textMuted,
-                    maxLines = 1,
-                )
-            }
-
-            is SearchResult.Action -> {
                 Column(modifier = Modifier.weight(1f)) {
                     VerseText(
-                        text = result.command.title,
+                        text = highlightedIndices(
+                            text = result.node.path.nameWithoutExtension,
+                            indices = result.matchedIndices,
+                            highlightColor = colors.accent,
+                        ),
+                        style = VerseTheme.typography.uiBody,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                    )
+                    VerseText(
+                        text = result.node.path.value,
+                        style = VerseTheme.typography.uiSmall,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            is SearchResult.Match -> {
+                VerseIcon(
+                    icon = VerseIcons.FileText,
+                    contentDescription = null,
+                    tint = if (isSelected) colors.accent else colors.textMuted,
+                    size = sizes.iconSmall,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    VerseText(
+                        text = highlightedRange(
+                            text = result.preview,
+                            range = result.matchRange,
+                            highlightColor = colors.accent,
+                        ),
+                        style = VerseTheme.typography.uiBody,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                    )
+                    VerseText(
+                        text = "${result.path.value}:${result.lineNumber}",
+                        style = VerseTheme.typography.uiSmall,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            is SearchResult.CommandItem -> {
+                Column(modifier = Modifier.weight(1f)) {
+                    VerseText(
+                        text = highlightedIndices(
+                            text = result.command.title,
+                            indices = result.matchedIndices,
+                            highlightColor = colors.accent,
+                        ),
                         style = VerseTheme.typography.uiBody,
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -232,13 +588,9 @@ private fun SearchResultRow(
                         maxLines = 1,
                     )
                 }
-                result.command.binding?.let { binding ->
-                    VerseText(
-                        text = binding.label,
-                        style = VerseTheme.typography.uiSmall,
-                        color = colors.textMuted,
-                        maxLines = 1,
-                    )
+                result.bindingLabel?.let { label ->
+                    Spacer(modifier = Modifier.width(spacing.xs))
+                    VerseKeycap(text = label)
                 }
             }
 
@@ -246,16 +598,50 @@ private fun SearchResultRow(
                 VerseIcon(
                     icon = VerseIcons.FilePlus,
                     contentDescription = null,
-                    tint = colors.textMuted,
+                    tint = colors.accent,
+                    size = sizes.iconSmall,
                 )
                 VerseText(
                     text = "Create note \"${result.name}\"",
                     style = VerseTheme.typography.uiBody,
                     color = colors.textPrimary,
                     maxLines = 1,
-                    modifier = Modifier.padding(start = VerseTheme.spacing.sm).weight(1f),
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
+    }
+}
+
+private fun highlightedIndices(
+    text: String,
+    indices: List<Int>,
+    highlightColor: Color,
+): AnnotatedString {
+    if (indices.isEmpty()) return AnnotatedString(text)
+    val style = SpanStyle(color = highlightColor, fontWeight = FontWeight.SemiBold)
+    return buildAnnotatedString {
+        append(text)
+        indices.forEach { index ->
+            if (index in text.indices) {
+                addStyle(style, index, index + 1)
+            }
+        }
+    }
+}
+
+private fun highlightedRange(
+    text: String,
+    range: IntRange,
+    highlightColor: Color,
+): AnnotatedString {
+    if (range.isEmpty()) return AnnotatedString(text)
+    val start = range.first.coerceIn(0, text.length)
+    val end = (range.last + 1).coerceIn(start, text.length)
+    if (start >= end) return AnnotatedString(text)
+    val style = SpanStyle(color = highlightColor, fontWeight = FontWeight.SemiBold)
+    return buildAnnotatedString {
+        append(text)
+        addStyle(style, start, end)
     }
 }

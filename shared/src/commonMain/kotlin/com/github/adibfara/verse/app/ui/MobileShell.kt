@@ -1,6 +1,12 @@
 package com.github.adibfara.verse.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,8 +49,10 @@ import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.platform.PlatformBackHandler
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
+import com.github.adibfara.verse.feature.editor.ui.AttachActions
 import com.github.adibfara.verse.feature.editor.ui.EditorPane
 import com.github.adibfara.verse.feature.editor.ui.PopupTextToolbar
+import com.github.adibfara.verse.feature.editor.ui.ShareBottomSheet
 import com.github.adibfara.verse.feature.editor.ui.TextToolbarPopup
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerUiState
@@ -88,15 +97,26 @@ fun MobileShell(
     modifier: Modifier = Modifier,
     fontSize: Float? = null,
     onAdjustFontSize: ((Float) -> Unit)? = null,
+    attachActions: AttachActions? = null,
+    shareSheetVisible: Boolean = false,
+    isExportingPdf: Boolean = false,
+    onShareMarkdown: () -> Unit = {},
+    onSharePdf: () -> Unit = {},
+    onCopyMarkdown: () -> Unit = {},
+    onDismissShareSheet: () -> Unit = {},
+    onPickEditorIcon: (() -> Unit)? = null,
 ) {
     var screen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
     var previousScreen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
     var drawerOpen by remember { mutableStateOf(false) }
+    var attachTrayOpen by remember { mutableStateOf(false) }
+    var attachSheetOpen by remember { mutableStateOf(false) }
 
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
     fun openDrawer() {
+        attachTrayOpen = false
         keyboardController?.hide()
         focusManager.clearFocus(force = true)
         drawerOpen = true
@@ -110,13 +130,15 @@ fun MobileShell(
     }
 
     fun openTabsGrid() {
+        attachTrayOpen = false
         previousScreen = screen
         screen = MobileScreen.TabsGrid
     }
 
-    val backHandlerEnabled = drawerOpen || screen == MobileScreen.TabsGrid
+    val backHandlerEnabled = attachTrayOpen || drawerOpen || screen == MobileScreen.TabsGrid
     PlatformBackHandler(enabled = backHandlerEnabled) {
         when {
+            attachTrayOpen -> attachTrayOpen = false
             drawerOpen -> drawerOpen = false
             screen == MobileScreen.TabsGrid -> screen = previousScreen
             else -> Unit
@@ -124,7 +146,11 @@ fun MobileShell(
     }
 
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) attachTrayOpen = false
+    }
     val textToolbar = remember { PopupTextToolbar() }
+    val canLinkInCurrentNote = editorState.hasFile && editorState.kind.isEditable && !editorState.isLocked
 
     CompositionLocalProvider(LocalTextToolbar provides textToolbar) {
         Box(modifier = modifier.fillMaxSize().background(VerseTheme.colors.sidebar)) {
@@ -172,6 +198,8 @@ fun MobileShell(
                                     showKeyboardToolbar = imeVisible,
                                     onCopyPath = onEditorCopyPath,
                                     onShare = onEditorShare,
+                                    showShare = true,
+                                    onPickIcon = onPickEditorIcon,
                                     onRequestRename = onEditorRequestRename,
                                     onRequestMove = onEditorRequestMove,
                                     onRequestDelete = onEditorRequestDelete,
@@ -194,9 +222,18 @@ fun MobileShell(
                                     compactHeader = true,
                                     showFormatPopup = false,
                                     onOpenSettings = onOpenSettings,
+                                    onNewNote = { onExplorerEvent(ExplorerEvent.RequestNewNote(null)) },
+                                    onQuickOpen = onOpenSearch,
                                     modifier = Modifier.weight(1f),
                                     fontSize = fontSize,
                                     onAdjustFontSize = onAdjustFontSize,
+                                    attachActions = attachActions,
+                                    onOpenMobileAttach = attachActions?.let {
+                                        {
+                                            keyboardController?.hide()
+                                            attachSheetOpen = true
+                                        }
+                                    },
                                 )
                             }
 
@@ -224,50 +261,129 @@ fun MobileShell(
                         }
                     }
 
-                    if (screen == MobileScreen.Note && !imeVisible) {
-                        MobileBottomBar(
-                            tabCount = tabsState.tabs.size,
-                            onSearch = onOpenSearch,
-                            onAdd = { onExplorerEvent(ExplorerEvent.RequestNewNote(null)) },
-                            onTabs = { openTabsGrid() },
-                            onMenu = { openDrawer() },
+                    val motion = VerseTheme.motion
+                    AnimatedVisibility(
+                        visible = attachTrayOpen && screen == MobileScreen.Note && !imeVisible,
+                        enter = fadeIn(tween(motion.standardMillis)),
+                        exit = fadeOut(tween(motion.fastMillis)),
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(bottom = VerseTheme.sizes.floatingBarInset),
+                                .fillMaxSize()
+                                .background(VerseTheme.colors.overlay)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { attachTrayOpen = false },
+                                ),
                         )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = VerseTheme.sizes.floatingBarInset),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+                    ) {
+                        if (attachActions != null) {
+                            AttachTray(
+                                visible = attachTrayOpen && screen == MobileScreen.Note && !imeVisible,
+                                actions = attachActions,
+                                canLinkInCurrentNote = canLinkInCurrentNote,
+                                onDismiss = { attachTrayOpen = false },
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = screen == MobileScreen.Note && !imeVisible,
+                            enter = fadeIn(tween(motion.standardMillis)) +
+                                    slideInVertically(tween(motion.standardMillis)) { it / 2 },
+                            exit = fadeOut(tween(motion.fastMillis)) +
+                                    slideOutVertically(tween(motion.fastMillis)) { it / 2 },
+                        ) {
+                            MobileBottomBar(
+                                tabCount = tabsState.tabs.size,
+                                onSearch = {
+                                    attachTrayOpen = false
+                                    onOpenSearch()
+                                },
+                                onAdd = {
+                                    attachTrayOpen = false
+                                    onExplorerEvent(ExplorerEvent.RequestNewNote(null))
+                                },
+                                onAttach = {
+                                    if (attachActions != null) {
+                                        attachTrayOpen = !attachTrayOpen
+                                    }
+                                },
+                                attachOpen = attachTrayOpen,
+                                onTabs = { openTabsGrid() },
+                                onMenu = { openDrawer() },
+                            )
+                        }
                     }
                 }
 
-                if (drawerOpen) {
+                if (drawerOpen || pushFraction > 0.01f) {
+                    val scrimAlpha = (pushFraction / 0.8f).coerceIn(0f, 1f)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer { alpha = scrimAlpha }
                             .background(VerseTheme.colors.overlay)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
+                                enabled = drawerOpen,
                             ) { drawerOpen = false },
                     )
                 }
             }
 
             explorerState.dialog?.let { dialog ->
-                ExplorerDialogHost(dialog = dialog, onEvent = onExplorerEvent, onChooseFolder = {})
+                ExplorerDialogHost(dialog = dialog, onEvent = onExplorerEvent)
             }
 
             explorerState.contextMenu?.let { target ->
                 FileActionsBottomSheet(
                     target = target,
-                    onEvent = onExplorerEvent,
+                    onEvent = { event ->
+                        if (event is ExplorerEvent.LinkInCurrentNote) {
+                            drawerOpen = false
+                            screen = MobileScreen.Note
+                        }
+                        onExplorerEvent(event)
+                    },
                     onCopyPath = onCopyPath,
                     absolutePathOf = { absolutePathOf(it.node.path) },
                     isFavorite = target.node.path in explorerState.favoritedPaths,
+                    hasCustomIcon = target.node.path in explorerState.customIcons,
+                    canLinkInCurrentNote = canLinkInCurrentNote && target.node.path != editorState.path,
                 )
             }
 
             if (explorerState.emptyAreaMenu != null) {
                 EmptyAreaActionsBottomSheet(onEvent = onExplorerEvent)
+            }
+
+            if (attachSheetOpen && attachActions != null) {
+                AttachBottomSheet(
+                    actions = attachActions,
+                    canLinkInCurrentNote = canLinkInCurrentNote,
+                    onDismiss = { attachSheetOpen = false },
+                )
+            }
+
+            if (shareSheetVisible) {
+                ShareBottomSheet(
+                    title = editorState.breadcrumb.lastOrNull().orEmpty(),
+                    isExportingPdf = isExportingPdf,
+                    onShareMarkdown = onShareMarkdown,
+                    onSharePdf = onSharePdf,
+                    onCopyMarkdown = onCopyMarkdown,
+                    onDismiss = onDismissShareSheet,
+                )
             }
 
             TextToolbarPopup(textToolbar)

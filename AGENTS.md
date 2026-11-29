@@ -8,12 +8,16 @@ Verse is an Obsidian-like markdown app built on Compose Multiplatform (Kotlin 2.
 
 ## Where to look first
 
-Every package documents its own seam in a nearby `AGENTS.md` — read that before grepping. They cover the files, the
-state/event API, who renders it, and the traps:
+Domain documentation lives on-demand under [`.docs/`](.docs/README.md) (instead of nested `AGENTS.md` files, so agents
+do not auto-load every package doc on every turn). Read **only** the doc(s) relevant to your task before grepping:
 
-`app/AGENTS.md`, `core/AGENTS.md`, `core/designsystem/AGENTS.md`, `core/platform/AGENTS.md`,
-`core/persistence/AGENTS.md`, and one per feature:
-`feature/{editor,explorer,tabs,space,favorites,references,locks,search,settings,viewer}/AGENTS.md`.
+- **Index:** [.docs/README.md](.docs/README.md)
+- **App, Hosts &
+  Tests:** [.docs/app.md](.docs/app.md) · [.docs/desktop.md](.docs/desktop.md) · [.docs/android.md](.docs/android.md) · [.docs/testing.md](.docs/testing.md)
+-
+**Core:** [.docs/core/overview.md](.docs/core/overview.md) · [.docs/core/markdown.md](.docs/core/markdown.md) · [.docs/core/filesystem.md](.docs/core/filesystem.md) · [.docs/core/command.md](.docs/core/command.md) · [.docs/core/designsystem.md](.docs/core/designsystem.md) · [.docs/core/persistence.md](.docs/core/persistence.md) · [.docs/core/platform.md](.docs/core/platform.md)
+-
+**Features:** [.docs/feature/editor.md](.docs/feature/editor.md) · [.docs/feature/explorer.md](.docs/feature/explorer.md) · [.docs/feature/search.md](.docs/feature/search.md) · [.docs/feature/tabs.md](.docs/feature/tabs.md) · [.docs/feature/space.md](.docs/feature/space.md) · [.docs/feature/favorites.md](.docs/feature/favorites.md) · [.docs/feature/locks.md](.docs/feature/locks.md) · [.docs/feature/references.md](.docs/feature/references.md) · [.docs/feature/settings.md](.docs/feature/settings.md) · [.docs/feature/viewer.md](.docs/feature/viewer.md)
 
 Rules with a mechanical definition are enforced by `HouseStyleTest`, which runs with the normal test task
 (`./gradlew :shared:jvmTest`): a `//` comment in any Kotlin file, a hard-coded colour literal outside
@@ -89,10 +93,12 @@ State ownership:
 
 `core/filesystem/SpaceFileSystem` is the only interface that touches storage; nothing else in the app performs I/O. `FilePath` is a value class holding a space-relative `/`-separated path, so no code above this interface sees platform path syntax.
 
-- Desktop: `JvmSpaceFileSystem` (java.nio + `WatchService`), atomic writes via temp file + move.
+- Desktop: `JvmSpaceFileSystem` (`java.nio` + one shared `WatchService` daemon thread with ref-counted registrations and
+  `OVERFLOW` handling; atomic hidden dot-prefixed writes serialized per path via `Mutex`).
 - Android: `AndroidSpaceFileSystem`, a `JvmSpaceFileSystem` subclass that polls for changes every 1500 ms and caches one
   instance per space location. `InMemorySpaceFileSystem` is only a test/demo fake now. Real Android storage (SAF
   document trees) is a deliberate later round — do not assume file paths work there.
+  See [.docs/core/filesystem.md](.docs/core/filesystem.md).
 
 Directories are listed **only when expanded**; there is never a recursive walk at startup. `watch()` invalidates just the affected directory.
 
@@ -124,15 +130,21 @@ Checkboxes are **drawn, not typed**. `[ ]` and `[x]` are both replaced by the sa
 
 Checkboxes and links **are** clickable, even though the editor is one text field: `MarkdownFields.kt` hit-tests taps against the transformed `TextLayoutResult` on `PointerEventPass.Initial` and consumes the gesture before the field places a caret. A checkbox is matched by the glyph's bounding box, a link by offset range. Everything else falls through to normal caret placement. The same hit-test drives `pointerHoverIcon`, which needs `overrideDescendants = true` to beat the field's own I-beam — and must go back to false off-target, or the whole editor loses the I-beam.
 
-A link target is opened by `rememberLinkOpener` in `WorkspaceHost.kt`: `http(s)`/`mailto` go to `SystemOpener.openUrl`, **not** `openInDefaultApplication` — that one stats the string as a `File` and silently returns for a URL. Anything else resolves against the space (relative to the active note first, then from the root, trying `target` then `target.md`) and opens as a tab. A relative target that resolves to nothing does nothing at all today.
+A link target is opened by `rememberLinkOpener` in `WorkspaceHost.kt`: `http(s)`/`mailto` go to `SystemOpener.openUrl`,
+**not** `openInDefaultApplication` — that one stats the string as a `File` and silently returns for a URL. Internal
+links support `#Heading` anchors, resolve relative to the active note first, then space root, then case-insensitive
+space-wide filename lookup for `[[wikilinks]]`. Clicking an unresolved internal note link creates and opens the note
+automatically.
 
 Toggling a checkbox goes through `documentWithTaskToggled`, which rewrites the parsed document in place rather than waiting for the debounced re-parse. `[ ]` → `[x]` is length-preserving, so every other range stays valid and only the task's own styles change. Without it the edit lands *inside* the checkbox's own decoration range, the projection drops that decoration as touched, and the literal `[x]` flashes on screen for 80 ms. `togglingATaskMatchesAFullReparse` asserts the shortcut equals a real parse.
 
-The **hover format toolbar** (`FormatPopup.kt`) is the third thing the hit-test drives. Hovering special text — emphasis, inline code, a link, a heading, a bullet or a checkbox — reports a `PopupAnchor(kind, offset)`, never a snapshot of the popup's contents: everything shown is re-derived from the *current* `MaskedDocument` plus text each composition (`popupStateFor` in `MarkdownFields.kt`). That is what makes the toolbar self-healing — after you click one of its buttons the text has changed, and the popup simply recomputes which formats are active and where its anchor glyph now sits instead of displaying a stale row. Plain text reports nothing, so the toolbar is only ever offered where there is something to toggle. A non-collapsed selection is the fallback anchor, which is how selecting text opens the same toolbar.
+The **format popup** (`FormatPopup.kt`) is selection- and caret-driven (`popupStateFor` in `MarkdownFields.kt`),
+re-derived from the current `MaskedDocument` and text on each composition so buttons self-heal immediately after
+toggling. Non-collapsed selections take priority over list markers (so selecting text inside a list shows the Inline
+formatting toolbar), `LineMarker` anchors to the caret's own line, and caret-only popups wait through a 650 ms
+typing-idle quiet window so typing is never obstructed.
 
 Its buttons are tapped through `detectTapGestures`, **not** `Modifier.clickable`: clickable is focusable and requests focus on press, which pulled focus out of the editor on every toggle. Nothing in the toolbar is a focus target, and the `Popup` is `focusable = false`, so the caret never leaves the text field. Do not "fix" these back to `clickable`/`VerseIconButton`.
-
-Its timing is one `LaunchedEffect` keyed on (hovered anchor, popup-hovered): a fresh appearance waits `PopupShowDelayMillis` and fades in, moving to another special span while the toolbar is already up swaps it over **immediately and without a fade** (the fade lives in a `remember`ed `Animatable` that only re-runs when the popup leaves composition), and leaving either the span or the toolbar lingers `PopupLingerMillis` so the pointer can cross the gap between them. The toolbar reports its own hover back up, or that gap would dismiss it.
 
 A format action **parses synchronously** before publishing (`applyFormat` in `EditorViewModel`, which then calls `textChanged(reparse = false)`). This is the one place the 80 ms parse debounce is deliberately bypassed, and it is not an optimisation — it is the only way the published `value.text` and `document.text` can be the *same* text in the same frame. Publish them out of step and the inserted `# `, `**` or `- [ ] ` is text no marker edit covers yet, so it renders literally for one debounce before snapping to the hidden form. In Preview there is no middle ground: raw markers must never be on screen. `EditorFormattingTest` pins this by masking the published state and asserting no marker character survives; every one of its cases fails if the synchronous parse is removed. (This is the same disease `documentWithTaskToggled` cures for checkbox clicks — that one gets away with an in-place document rewrite only because `[ ]` → `[x]` is length-preserving.)
 
@@ -140,7 +152,18 @@ Its edits go through `core/markdown/MarkdownFormatting.kt` — pure `String` →
 
 Up/Down arrows are also handled there (`verticalCaretKeys`) instead of by Compose. The built-in vertical movement was reported stuck on heading lines — pressing Down did nothing — which is the shape of trouble you get driving it through a lossy `OffsetMapping` and mixed font sizes. Rather than depend on its internals, ours maps the caret into transformed space, picks the neighbouring line off the layout, and maps the hit offset back, keeping a goal column so repeated presses do not drift when crossing a large heading. Shift/Ctrl/Alt arrows still fall through to the default.
 
-Enter continues a list, and it has **two** entry points because a Return key is not one thing. A hardware Return arrives as a key event, so `Modifier.enterContinuesList` in `MarkdownFields.kt` catches `Key.Enter` (no modifiers, caret on a line that `lineMarkerKindAt` calls a list item) and fires `FormatAction.ContinueList(caret)`; it consumes the event, so the field never inserts a newline of its own. A soft keyboard is handled one layer lower, inside the field's Android `InputConnection` (`ListAwareImeInput` in `core/platform`, logic in `core/markdown/ImeEdits.kt`): its Return key events go to `imeKeyEdit`, and its committed text is checked when each keyboard batch closes by `imeBatchFixup`, which uses `insertedNewlineOffset` to find the single newline the batch inserted (never "the caret sits right after a `\n`": an IME may commit extra characters with the Return). The rewrite is applied through the same connection, so it goes through Compose's `EditProcessor` and can never be reverted by a keyboard working on a stale buffer — the reason list editing used to fail mid-word on SwiftKey. `feature/editor/AGENTS.md` has the full rules. Neither path can be dropped by gating on the file kind: `continueLists` is only true for `FileKind.Markdown`, because `RawMarkdownField` also renders plain `.txt`, where swallowing Enter would leave the file uneditable.
+Enter continues a list, and it has **two** entry points because a Return key is not one thing. A hardware Return arrives
+as a key event, so `Modifier.enterContinuesList` in `MarkdownFields.kt` catches `Key.Enter` (no modifiers, caret on a
+line that `lineMarkerKindAt` calls a list item) and fires `FormatAction.ContinueList(caret)`; it consumes the event, so
+the field never inserts a newline of its own. A soft keyboard is handled one layer lower, inside the field's Android
+`InputConnection` (`ListAwareImeInput` in `core/platform`, logic in `core/markdown/ImeEdits.kt`): its Return key events
+go to `imeKeyEdit`, and its committed text is checked when each keyboard batch closes by `imeBatchFixup`, which uses
+`insertedNewlineOffset` to find the single newline the batch inserted (never "the caret sits right after a `\n`": an IME
+may commit extra characters with the Return). The rewrite is applied through the same connection, so it goes through
+Compose's `EditProcessor` and can never be reverted by a keyboard working on a stale buffer — the reason list editing
+used to fail mid-word on SwiftKey. [.docs/feature/editor.md](.docs/feature/editor.md) has the full rules. Neither path
+can be dropped by gating on the file kind: `continueLists` is only true for `FileKind.Markdown`, because
+`RawMarkdownField` also renders plain `.txt`, where swallowing Enter would leave the file uneditable.
 
 `FormatAction.ContinueList(caretOffset)` inserts the line break itself (`enterEdit`), so it is the key path; `continueListAfterNewline(text, newlineOffset, selection)` is the same continuation for a newline that already exists, and is what the IME path calls. Both land in `continuationEdit`, which reads the line *above* the newline and re-emits its marker there, preserving indentation and the bullet character, bumping an ordered number, and always emitting an unchecked task. An empty item ends the list instead: the prefix is deleted, leaving the blank line the newline already made. "Empty" means the prefix is exactly canonical, which is what makes `- ` end the list while `-  ` (a second space) still continues it. It skips a line that already starts with the marker, so the key path publishing first and an IME echo arriving second cannot double it. Everything goes through `applyFormatTo`/`publishEdit`, so the synchronous parse keeps `value.text` and `document.text` equal and no marker is ever rendered raw.
 

@@ -12,6 +12,7 @@ enum class InlineStyle {
     Bold,
     Italic,
     Strikethrough,
+    Highlight,
 }
 
 sealed interface MdInline {
@@ -109,7 +110,20 @@ enum class StyleKind {
     TaskMarkerDone,
     TaskText,
     Table,
-    TableHeader;
+    TableHeader,
+    CodeKeyword,
+    CodeString,
+    CodeComment,
+    CodeNumber,
+    ImageAlt,
+    Highlight,
+    Superscript,
+    Subscript,
+    Underline,
+    KeyboardKey,
+    FootnoteRef,
+    FootnoteDef,
+    CalloutTitle;
 
     val isHeading: Boolean get() = ordinal <= Heading6.ordinal
 
@@ -138,6 +152,20 @@ const val CodeIndentSpaces = 2
 data class MdTask(val range: MdRange, val checked: Boolean)
 
 data class MdLink(val range: MdRange, val target: String)
+
+data class MdImage(
+    val range: MdRange,
+    val target: String,
+    val alt: String = "",
+    val linkTarget: String? = null,
+    val requestedWidthDp: Int? = null,
+)
+
+data class MdCallout(
+    val range: MdRange,
+    val kind: String,
+    val titleRange: MdRange,
+)
 
 data class MdCodeBlock(
     val range: MdRange,
@@ -173,11 +201,13 @@ data class MdDocument(
     val decorations: List<MaskEdit>,
     val tasks: List<MdTask>,
     val links: List<MdLink>,
+    val images: List<MdImage> = emptyList(),
     val codeBlocks: List<MdCodeBlock>,
     val rules: List<MdRange>,
     val quoteMarkers: List<MdRange>,
     val tables: List<MdTableGrid>,
     val stats: DocumentStats,
+    val callouts: List<MdCallout> = emptyList(),
 ) {
     companion object {
         val Empty = MdDocument(

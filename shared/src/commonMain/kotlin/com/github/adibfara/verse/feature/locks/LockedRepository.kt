@@ -4,6 +4,9 @@ import com.github.adibfara.verse.core.filesystem.SpaceFileSystem
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.feature.references.ReferencesJson
 import com.github.adibfara.verse.feature.references.ReferencesStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -22,6 +25,9 @@ class LockedRepository(
 
     private val mutex = Mutex()
     private var locked: LockedDocument? = null
+
+    private val mutablePaths = MutableStateFlow<Set<FilePath>>(emptySet())
+    val paths: StateFlow<Set<FilePath>> = mutablePaths.asStateFlow()
 
     suspend fun isLocked(path: FilePath): Boolean = mutex.withLock {
         loadIfNeeded()
@@ -52,7 +58,12 @@ class LockedRepository(
 
     suspend fun onPathsRelocated(oldPath: FilePath, newPath: FilePath) = mutex.withLock {
         loadIfNeeded()
-        references.relocate(oldPath, newPath)
+        if (references.relocate(oldPath, newPath)) publishLocked()
+    }
+
+    suspend fun refresh() = mutex.withLock {
+        loadIfNeeded()
+        publishLocked()
     }
 
     suspend fun onPathDeleted(path: FilePath) = mutex.withLock {
@@ -75,11 +86,23 @@ class LockedRepository(
     private suspend fun loadIfNeeded() {
         if (locked != null) return
         locked = runCatching {
-            ReferencesJson.decodeFromString<LockedDocument>(fileSystem.readText(LockedPath))
+            val raw = fileSystem.readText(LockedPath).removePrefix("\uFEFF")
+            ReferencesJson.decodeFromString<LockedDocument>(raw)
         }.getOrDefault(LockedDocument())
+        publishLocked()
+    }
+
+    private suspend fun publishLocked() {
+        val ids = requireLocked().ids
+        val entries = references.entries()
+        mutablePaths.value = ids
+            .mapNotNull { id -> entries[id.toString()] }
+            .map(::FilePath)
+            .toSet()
     }
 
     private suspend fun persist() {
+        publishLocked()
         val doc = locked ?: return
         runCatching {
             fileSystem.writeText(LockedPath, ReferencesJson.encodeToString(doc))
