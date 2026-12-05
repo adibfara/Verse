@@ -3,6 +3,7 @@ package com.github.adibfara.verse.feature.editor.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,15 +13,18 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +32,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +51,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -62,8 +70,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -71,8 +81,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.github.adibfara.verse.core.designsystem.component.MenuEntry
+import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
+import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
+import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.markdown.MarkdownTableData
 import com.github.adibfara.verse.core.markdown.TableColumnAlign
@@ -90,6 +105,7 @@ fun MarkdownTableBlock(
     readOnly: Boolean,
     onDataChange: (MarkdownTableData) -> Unit,
     modifier: Modifier = Modifier,
+    onDeleteTable: (() -> Unit)? = null,
 ) {
     if (data.columnCount <= 0) return
 
@@ -100,6 +116,7 @@ fun MarkdownTableBlock(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
+    val showDesktopHandles = !readOnly && !isMobile
 
     val cellStyle = typography.editorTable
     val headerStyle = remember(cellStyle) { cellStyle.copy(fontWeight = FontWeight.SemiBold) }
@@ -109,12 +126,18 @@ fun MarkdownTableBlock(
     val maxColWidth = sizes.tableCellMaxWidth
     val controlSize = sizes.tableControlSize
     val controlGap = spacing.xs
-    val rowHandleWidth = if (readOnly) 0.dp else sizes.iconSmall + spacing.xs
+    val rowHandleWidth = if (showDesktopHandles) sizes.iconSmall + spacing.xs else 0.dp
 
-    val measuredWidths: List<Dp> = remember(data, cellStyle, headerStyle, density, minColWidth, maxColWidth) {
+    val measuredWidths: List<Dp> = remember(data, readOnly, cellStyle, headerStyle, density, minColWidth, maxColWidth) {
         (0 until data.columnCount).map { col ->
+            val headerText = data.headers.getOrElse(col) { "" }
+            val headerSample = if (headerText.isNotEmpty() || readOnly) {
+                headerText.ifEmpty { " " }
+            } else {
+                "Column ${col + 1}"
+            }
             var maxPx = textMeasurer.measure(
-                text = data.headers.getOrElse(col) { "" }.ifEmpty { " " },
+                text = headerSample,
                 style = headerStyle,
                 softWrap = false,
                 maxLines = 1,
@@ -148,6 +171,14 @@ fun MarkdownTableBlock(
     var lingeringRemoveRow by remember { mutableStateOf<Int?>(null) }
     var headerFocused by remember { mutableStateOf(false) }
 
+    var activeCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var lastFocusedCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var pendingFocusCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var pendingScrollToEnd by remember { mutableStateOf(false) }
+    var pendingScrollToStart by remember { mutableStateOf(false) }
+    var optionsSheetOpen by remember { mutableStateOf(false) }
+    var optionsTargetCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
     var draggedCol by remember { mutableStateOf<Int?>(null) }
     var colDragDeltaPx by remember { mutableFloatStateOf(0f) }
     var draggedRow by remember { mutableStateOf<Int?>(null) }
@@ -157,11 +188,26 @@ fun MarkdownTableBlock(
     var headerHeightPx by remember { mutableFloatStateOf(0f) }
     var tableHeightPx by remember { mutableFloatStateOf(0f) }
 
+    val horizontalScrollState = rememberScrollState()
     val currentData by rememberUpdatedState(data)
     val currentOnDataChange by rememberUpdatedState(onDataChange)
 
     val focusGrid = remember(data.rows.size, data.columnCount) {
         List(data.rows.size + 1) { List(data.columnCount) { FocusRequester() } }
+    }
+
+    fun addRowAndFocus() {
+        val nextRow = currentData.rows.size + 1
+        pendingFocusCell = nextRow to 0
+        pendingScrollToStart = true
+        currentOnDataChange(currentData.withRowAdded())
+    }
+
+    fun addColumnAndFocus() {
+        val nextCol = currentData.columnCount
+        pendingFocusCell = 0 to nextCol
+        pendingScrollToEnd = true
+        currentOnDataChange(currentData.withColumnAdded())
     }
 
     fun moveFocus(gridRow: Int, col: Int, forward: Boolean) {
@@ -172,19 +218,60 @@ fun MarkdownTableBlock(
         if (flat in 0 until (totalRows * cols)) {
             val nextRow = flat / cols
             val nextCol = flat % cols
-            focusGrid[nextRow][nextCol].requestFocus()
+            runCatching { focusGrid[nextRow][nextCol].requestFocus() }
         }
     }
 
     fun moveFocusDown(gridRow: Int, col: Int) {
         val nextRow = gridRow + 1
         if (nextRow < focusGrid.size && col in 0 until data.columnCount) {
-            focusGrid[nextRow][col].requestFocus()
+            runCatching { focusGrid[nextRow][col].requestFocus() }
         }
     }
 
-    LaunchedEffect(hoveredRowIndex, activeRowIndex, isMinusHovered, data.rows.size) {
-        val immediate = if (isMobile) activeRowIndex else (hoveredRowIndex ?: activeRowIndex)
+    fun advanceImeCell(gridRow: Int, col: Int) {
+        val totalRows = focusGrid.size
+        val cols = currentData.columnCount
+        if (totalRows == 0 || cols == 0) return
+        val isLastCell = gridRow == totalRows - 1 && col == cols - 1
+        if (isLastCell) {
+            addRowAndFocus()
+        } else {
+            moveFocus(gridRow, col, forward = true)
+        }
+    }
+
+    LaunchedEffect(
+        pendingFocusCell,
+        pendingScrollToEnd,
+        pendingScrollToStart,
+        data.rows.size,
+        data.columnCount,
+    ) {
+        if (!pendingScrollToEnd && !pendingScrollToStart && pendingFocusCell == null) return@LaunchedEffect
+        withFrameNanos { }
+        if (pendingScrollToEnd) {
+            pendingScrollToEnd = false
+            horizontalScrollState.animateScrollTo(horizontalScrollState.maxValue)
+        } else if (pendingScrollToStart) {
+            pendingScrollToStart = false
+            horizontalScrollState.animateScrollTo(0)
+        }
+        val focusTarget = pendingFocusCell
+        if (focusTarget != null) {
+            pendingFocusCell = null
+            focusGrid.getOrNull(focusTarget.first)?.getOrNull(focusTarget.second)?.let { requester ->
+                runCatching { requester.requestFocus() }
+            }
+        }
+    }
+
+    LaunchedEffect(hoveredRowIndex, activeRowIndex, isMinusHovered, data.rows.size, showDesktopHandles) {
+        if (!showDesktopHandles) {
+            lingeringRemoveRow = null
+            return@LaunchedEffect
+        }
+        val immediate = hoveredRowIndex ?: activeRowIndex
         when {
             immediate != null && immediate in data.rows.indices -> {
                 lingeringRemoveRow = immediate
@@ -202,16 +289,19 @@ fun MarkdownTableBlock(
     }
 
     val isTableActive = isWrapperHovered || activeRowIndex != null || headerFocused || isMinusHovered
-    val showPlusButtons = !readOnly && (isMobile || isTableActive)
-    val removeRowTarget = lingeringRemoveRow?.takeIf { !readOnly && draggedRow == null && it in data.rows.indices }
+    val showPlusButtons = showDesktopHandles && isTableActive
+    val removeRowTarget = lingeringRemoveRow?.takeIf {
+        showDesktopHandles && draggedRow == null && it in data.rows.indices
+    }
 
     BoxWithConstraints(
         modifier = modifier
+            .testTag(VerseTestTags.TableBlock)
             .fillMaxWidth()
             .hoverable(wrapperInteraction),
     ) {
         val containerMaxWidth = maxWidth
-        val rightGutter = if (readOnly) 0.dp else controlSize + controlGap
+        val rightGutter = if (showDesktopHandles) controlSize + controlGap else 0.dp
         val availableWidth = (maxWidth - rightGutter).coerceAtLeast(minColWidth)
         val totalMeasured = measuredWidths.fold(0.dp) { acc, w -> acc + w } + rowHandleWidth
         val needsHorizontalScroll = totalMeasured > availableWidth
@@ -229,6 +319,7 @@ fun MarkdownTableBlock(
             columnWidths.map { with(density) { it.toPx() } }
         }
         val renderedTableWidth = columnWidths.fold(rowHandleWidth) { acc, w -> acc + w }
+        val tableViewportWidth = if (needsHorizontalScroll) availableWidth else renderedTableWidth
         val dropColTarget = draggedCol?.let { from ->
             computeTargetIndex(from, colDragDeltaPx, columnWidthsPx)
         }
@@ -307,7 +398,7 @@ fun MarkdownTableBlock(
         )
 
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (!readOnly) {
+            if (showDesktopHandles) {
                 Box(
                     modifier = Modifier
                         .width((renderedTableWidth + rightGutter).coerceAtMost(containerMaxWidth))
@@ -330,15 +421,10 @@ fun MarkdownTableBlock(
                 verticalAlignment = Alignment.Top,
             ) {
                 val tableShape = RoundedCornerShape(sizes.tableCornerRadius)
-                val scrollModifier = if (needsHorizontalScroll) {
-                    Modifier.horizontalScroll(rememberScrollState())
-                } else {
-                    Modifier
-                }
 
                 Box(
                     modifier = Modifier
-                        .width(if (needsHorizontalScroll) availableWidth else renderedTableWidth)
+                        .width(tableViewportWidth)
                         .clip(tableShape)
                         .background(colors.surface, tableShape)
                         .border(sizes.borderWidth, colors.border, tableShape)
@@ -348,7 +434,8 @@ fun MarkdownTableBlock(
                 ) {
                     Column(
                         modifier = Modifier
-                            .then(scrollModifier)
+                            .testTag(VerseTestTags.TableScrollContainer)
+                            .horizontalScroll(horizontalScrollState)
                             .width(renderedTableWidth),
                     ) {
                         Row(
@@ -361,7 +448,7 @@ fun MarkdownTableBlock(
                                 },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (!readOnly) {
+                            if (showDesktopHandles) {
                                 Box(modifier = Modifier.width(rowHandleWidth).fillMaxHeight())
                             }
                             for (col in 0 until data.columnCount) {
@@ -381,6 +468,7 @@ fun MarkdownTableBlock(
                                 val align = textAlignFor(data.alignments.getOrElse(col) { TableColumnAlign.None })
                                 val isDraggedCol = draggedCol == col
                                 val colShiftPx = colVisualShiftsPx.getOrElse(col) { 0f }
+                                val isHeaderCellActive = isMobile && activeCell == (0 to col)
                                 Box(
                                     modifier = Modifier
                                         .width(colWidth)
@@ -391,19 +479,23 @@ fun MarkdownTableBlock(
                                             alpha = if (isDraggedCol) 0.94f else 1f
                                         }
                                         .then(
-                                            if (isDraggedCol) {
-                                                Modifier
+                                            when {
+                                                isDraggedCol -> Modifier
                                                     .background(colors.surfaceRaised)
                                                     .border(sizes.borderWidth, colors.accent.copy(alpha = 0.5f))
-                                            } else {
-                                                Modifier
+
+                                                isHeaderCellActive -> Modifier.background(
+                                                    colors.accentSubtle.copy(alpha = 0.28f),
+                                                )
+
+                                                else -> Modifier
                                             },
                                         ),
                                 ) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        if (!readOnly) {
+                                        if (showDesktopHandles) {
                                             val handleAlpha by animateFloatAsState(
-                                                targetValue = if (isTableActive || isMobile || draggedCol == col) 0.75f else 0f,
+                                                targetValue = if (isTableActive || draggedCol == col) 0.75f else 0f,
                                                 animationSpec = tween(VerseTheme.motion.fastMillis),
                                             )
                                             Box(
@@ -457,7 +549,9 @@ fun MarkdownTableBlock(
                                         }
                                         TableCellInput(
                                             value = cellText,
+                                            placeholder = if (readOnly) null else "Column ${col + 1}",
                                             readOnly = readOnly,
+                                            isMobile = isMobile,
                                             style = headerStyle.copy(
                                                 color = colors.textPrimary,
                                                 textAlign = align,
@@ -468,8 +562,11 @@ fun MarkdownTableBlock(
                                                 if (focused) {
                                                     headerFocused = true
                                                     activeRowIndex = null
-                                                } else if (headerFocused) {
-                                                    headerFocused = false
+                                                    activeCell = 0 to col
+                                                    lastFocusedCell = 0 to col
+                                                } else {
+                                                    if (headerFocused) headerFocused = false
+                                                    if (activeCell == 0 to col) activeCell = null
                                                 }
                                             },
                                             onValueChange = { updated ->
@@ -477,6 +574,7 @@ fun MarkdownTableBlock(
                                             },
                                             onTab = { shift -> moveFocus(0, col, forward = !shift) },
                                             onEnter = { moveFocusDown(0, col) },
+                                            onImeNext = { advanceImeCell(0, col) },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(
@@ -593,8 +691,8 @@ fun MarkdownTableBlock(
                                     },
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (!readOnly) {
-                                    val showRowHandle = isRowHovered || isActiveRow || isMobile || draggedRow == rowIndex
+                                if (showDesktopHandles) {
+                                    val showRowHandle = isRowHovered || isActiveRow || draggedRow == rowIndex
                                     val handleAlpha by animateFloatAsState(
                                         targetValue = if (showRowHandle) 0.75f else 0f,
                                         animationSpec = tween(VerseTheme.motion.fastMillis),
@@ -665,6 +763,7 @@ fun MarkdownTableBlock(
                                     val align = textAlignFor(data.alignments.getOrElse(col) { TableColumnAlign.None })
                                     val isDraggedCol = draggedCol == col
                                     val colShiftPx = colVisualShiftsPx.getOrElse(col) { 0f }
+                                    val isCellActive = isMobile && activeCell == ((rowIndex + 1) to col)
                                     Box(
                                         modifier = Modifier
                                             .width(colWidth)
@@ -675,19 +774,25 @@ fun MarkdownTableBlock(
                                                 alpha = if (isDraggedCol) 0.94f else 1f
                                             }
                                             .then(
-                                                if (isDraggedCol) {
-                                                    Modifier
+                                                when {
+                                                    isDraggedCol -> Modifier
                                                         .background(colors.tableRowActive)
                                                         .border(sizes.borderWidth, colors.accent.copy(alpha = 0.5f))
-                                                } else {
-                                                    Modifier
+
+                                                    isCellActive -> Modifier.background(
+                                                        colors.accentSubtle.copy(alpha = 0.28f),
+                                                    )
+
+                                                    else -> Modifier
                                                 },
                                             ),
                                         contentAlignment = Alignment.CenterStart,
                                     ) {
                                         TableCellInput(
                                             value = cellText,
+                                            placeholder = null,
                                             readOnly = readOnly,
+                                            isMobile = isMobile,
                                             style = cellStyle.copy(
                                                 color = colors.textPrimary,
                                                 textAlign = align,
@@ -698,8 +803,11 @@ fun MarkdownTableBlock(
                                                 if (focused) {
                                                     activeRowIndex = rowIndex
                                                     headerFocused = false
-                                                } else if (activeRowIndex == rowIndex) {
-                                                    activeRowIndex = null
+                                                    activeCell = (rowIndex + 1) to col
+                                                    lastFocusedCell = (rowIndex + 1) to col
+                                                } else {
+                                                    if (activeRowIndex == rowIndex) activeRowIndex = null
+                                                    if (activeCell == (rowIndex + 1) to col) activeCell = null
                                                 }
                                             },
                                             onValueChange = { updated ->
@@ -707,6 +815,7 @@ fun MarkdownTableBlock(
                                             },
                                             onTab = { shift -> moveFocus(rowIndex + 1, col, forward = !shift) },
                                             onEnter = { moveFocusDown(rowIndex + 1, col) },
+                                            onImeNext = { advanceImeCell(rowIndex + 1, col) },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(horizontal = spacing.md, vertical = spacing.sm),
@@ -725,9 +834,46 @@ fun MarkdownTableBlock(
                             }
                         }
                     }
+
+                    if (horizontalScrollState.canScrollBackward || horizontalScrollState.canScrollForward) {
+                        Box(modifier = Modifier.matchParentSize()) {
+                            if (horizontalScrollState.canScrollBackward) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .width(spacing.lg)
+                                        .fillMaxHeight()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    colors.surface.copy(alpha = 0.88f),
+                                                    colors.surface.copy(alpha = 0f),
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            }
+                            if (horizontalScrollState.canScrollForward) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .width(spacing.lg)
+                                        .fillMaxHeight()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    colors.surface.copy(alpha = 0f),
+                                                    colors.surface.copy(alpha = 0.88f),
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            }
+                        }
+                    }
                 }
 
-                if (!readOnly) {
+                if (showDesktopHandles) {
                     val gutterHeight = with(density) { tableHeightPx.toDp() }.coerceAtLeast(controlSize)
                     var lastMinusBand by remember { mutableStateOf<RowLayoutBand?>(null) }
                     val activeMinusTarget = removeRowTarget
@@ -777,7 +923,14 @@ fun MarkdownTableBlock(
                 }
             }
 
-            if (!readOnly) {
+            if (horizontalScrollState.maxValue > 0) {
+                TableHorizontalScrollIndicator(
+                    scrollState = horizontalScrollState,
+                    modifier = Modifier.width(tableViewportWidth),
+                )
+            }
+
+            if (showDesktopHandles) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -793,32 +946,384 @@ fun MarkdownTableBlock(
                         onClick = { currentOnDataChange(currentData.withRowAdded()) },
                     )
                 }
+            } else if (isMobile && !readOnly) {
+                MobileTableActionBar(
+                    rowCount = data.rows.size,
+                    columnCount = data.columnCount,
+                    onAddRow = ::addRowAndFocus,
+                    onAddColumn = ::addColumnAndFocus,
+                    onOpenOptions = {
+                        optionsTargetCell = activeCell ?: lastFocusedCell
+                        optionsSheetOpen = true
+                    },
+                )
             }
         }
+    }
+
+    if (optionsSheetOpen && !readOnly) {
+        MobileTableOptionsSheet(
+            data = data,
+            targetCell = optionsTargetCell,
+            onDataChange = { updated ->
+                lastFocusedCell = null
+                currentOnDataChange(updated)
+            },
+            onDeleteTable = onDeleteTable,
+            onDismiss = { optionsSheetOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun TableHorizontalScrollIndicator(
+    scrollState: ScrollState,
+    modifier: Modifier = Modifier,
+) {
+    val colors = VerseTheme.colors
+    val sizes = VerseTheme.sizes
+    val shapes = VerseTheme.shapes
+    val spacing = VerseTheme.spacing
+    val density = LocalDensity.current
+
+    BoxWithConstraints(
+        modifier = modifier
+            .padding(top = spacing.xs)
+            .height(sizes.scrollbarWidth)
+            .clip(shapes.round)
+            .background(colors.border.copy(alpha = 0.45f)),
+    ) {
+        val viewportPx = with(density) { maxWidth.toPx() }
+        val totalPx = viewportPx + scrollState.maxValue.toFloat()
+        val thumbFraction = if (totalPx > 0f) (viewportPx / totalPx).coerceIn(0.15f, 1f) else 1f
+        val thumbWidth = maxWidth * thumbFraction
+        val trackSpanPx = with(density) { (maxWidth - thumbWidth).toPx() }.coerceAtLeast(0f)
+        val scrollFraction = if (scrollState.maxValue > 0) {
+            (scrollState.value.toFloat() / scrollState.maxValue.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val offsetPx = (trackSpanPx * scrollFraction).roundToInt()
+
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(offsetPx, 0) }
+                .width(thumbWidth)
+                .fillMaxHeight()
+                .background(colors.scrollbar, shapes.round),
+        )
+    }
+}
+
+@Composable
+private fun MobileTableActionBar(
+    rowCount: Int,
+    columnCount: Int,
+    onAddRow: () -> Unit,
+    onAddColumn: () -> Unit,
+    onOpenOptions: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        TableActionChip(
+            icon = VerseIcons.Plus,
+            label = "Row",
+            contentDescription = "Add row",
+            onClick = onAddRow,
+            modifier = Modifier.testTag(VerseTestTags.TableAddRow),
+        )
+        TableActionChip(
+            icon = VerseIcons.Plus,
+            label = "Column",
+            contentDescription = "Add column",
+            onClick = onAddColumn,
+            modifier = Modifier.testTag(VerseTestTags.TableAddColumn),
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        VerseText(
+            text = "${rowCount}×${columnCount}",
+            style = VerseTheme.typography.uiSmall,
+            color = colors.textMuted,
+            maxLines = 1,
+        )
+        TableActionChip(
+            icon = VerseIcons.MoreHorizontal,
+            label = null,
+            contentDescription = "Table options",
+            onClick = onOpenOptions,
+            modifier = Modifier.testTag(VerseTestTags.TableOptions),
+        )
+    }
+}
+
+@Composable
+private fun TableActionChip(
+    icon: ImageVector,
+    label: String?,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = VerseTheme.colors
+    val shapes = VerseTheme.shapes
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val motion = VerseTheme.motion
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val background by animateColorAsState(
+        targetValue = if (pressed) colors.surfaceSelected else colors.surfaceRaised,
+        animationSpec = tween(motion.fastMillis),
+    )
+
+    Row(
+        modifier = modifier
+            .heightIn(min = sizes.iconButtonSmall)
+            .clip(shapes.medium)
+            .background(background, shapes.medium)
+            .border(sizes.borderWidth, colors.border, shapes.medium)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            )
+            .padding(
+                horizontal = if (label != null) spacing.sm else spacing.xs,
+                vertical = spacing.xs,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+    ) {
+        VerseIcon(
+            icon = icon,
+            contentDescription = contentDescription,
+            tint = colors.textSecondary,
+            size = sizes.iconSmall,
+        )
+        if (label != null) {
+            VerseText(
+                text = label,
+                style = VerseTheme.typography.uiSmall,
+                color = colors.textPrimary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MobileTableOptionsSheet(
+    data: MarkdownTableData,
+    targetCell: Pair<Int, Int>?,
+    onDataChange: (MarkdownTableData) -> Unit,
+    onDeleteTable: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val targetBodyRow = targetCell?.first?.let { it - 1 }?.takeIf { it in data.rows.indices }
+    val targetCol = targetCell?.second?.takeIf { it in 0 until data.columnCount }
+
+    val entries = buildList {
+        if (targetBodyRow != null) {
+            add(
+                MenuEntry.Action(
+                    label = "Insert row above",
+                    icon = VerseIcons.Plus,
+                    onClick = { onDataChange(data.withRowAdded(targetBodyRow)) },
+                ),
+            )
+            add(
+                MenuEntry.Action(
+                    label = "Insert row below",
+                    icon = VerseIcons.Plus,
+                    onClick = { onDataChange(data.withRowAdded(targetBodyRow + 1)) },
+                ),
+            )
+        } else {
+            add(
+                MenuEntry.Action(
+                    label = "Add row",
+                    icon = VerseIcons.Plus,
+                    onClick = { onDataChange(data.withRowAdded()) },
+                ),
+            )
+        }
+
+        if (targetCol != null) {
+            add(
+                MenuEntry.Action(
+                    label = "Insert column left",
+                    icon = VerseIcons.Plus,
+                    onClick = { onDataChange(data.withColumnAdded(targetCol)) },
+                ),
+            )
+            add(
+                MenuEntry.Action(
+                    label = "Insert column right",
+                    icon = VerseIcons.Plus,
+                    onClick = { onDataChange(data.withColumnAdded(targetCol + 1)) },
+                ),
+            )
+        } else {
+            add(
+                MenuEntry.Action(
+                    label = "Add column",
+                    icon = VerseIcons.Plus,
+                    onClick = { onDataChange(data.withColumnAdded()) },
+                ),
+            )
+        }
+
+        val moveEntries = buildList {
+            if (targetBodyRow != null && targetBodyRow > 0) {
+                add(
+                    MenuEntry.Action(
+                        label = "Move row up",
+                        onClick = { onDataChange(data.withRowMoved(targetBodyRow, targetBodyRow - 1)) },
+                    ),
+                )
+            }
+            if (targetBodyRow != null && targetBodyRow < data.rows.lastIndex) {
+                add(
+                    MenuEntry.Action(
+                        label = "Move row down",
+                        onClick = { onDataChange(data.withRowMoved(targetBodyRow, targetBodyRow + 1)) },
+                    ),
+                )
+            }
+            if (targetCol != null && targetCol > 0) {
+                add(
+                    MenuEntry.Action(
+                        label = "Move column left",
+                        icon = VerseIcons.ArrowLeft,
+                        onClick = { onDataChange(data.withColumnMoved(targetCol, targetCol - 1)) },
+                    ),
+                )
+            }
+            if (targetCol != null && targetCol < data.columnCount - 1) {
+                add(
+                    MenuEntry.Action(
+                        label = "Move column right",
+                        icon = VerseIcons.ArrowRight,
+                        onClick = { onDataChange(data.withColumnMoved(targetCol, targetCol + 1)) },
+                    ),
+                )
+            }
+        }
+        if (moveEntries.isNotEmpty()) {
+            add(MenuEntry.Separator)
+            addAll(moveEntries)
+        }
+
+        val destructiveEntries = buildList {
+            if (data.rows.isNotEmpty()) {
+                add(
+                    MenuEntry.Action(
+                        label = "Remove row",
+                        icon = VerseIcons.Minus,
+                        danger = true,
+                        onClick = { onDataChange(data.withRowRemoved(targetBodyRow ?: data.rows.lastIndex)) },
+                    ),
+                )
+            }
+            if (data.columnCount > 1) {
+                add(
+                    MenuEntry.Action(
+                        label = "Remove column",
+                        icon = VerseIcons.Minus,
+                        danger = true,
+                        onClick = { onDataChange(data.withColumnRemoved(targetCol ?: (data.columnCount - 1))) },
+                    ),
+                )
+            }
+            onDeleteTable?.let { deleteTable ->
+                add(
+                    MenuEntry.Action(
+                        label = "Delete table",
+                        icon = VerseIcons.Trash,
+                        danger = true,
+                        onClick = deleteTable,
+                    ),
+                )
+            }
+        }
+        if (destructiveEntries.isNotEmpty()) {
+            add(MenuEntry.Separator)
+            addAll(destructiveEntries)
+        }
+    }
+
+    VerseBottomSheet(onDismiss = onDismiss) {
+        VerseMenuSheetList(
+            entries = entries,
+            onEntryClicked = onDismiss,
+        )
     }
 }
 
 @Composable
 private fun TableCellInput(
     value: String,
+    placeholder: String?,
     readOnly: Boolean,
+    isMobile: Boolean,
     style: TextStyle,
     focusRequester: FocusRequester,
     onFocusChange: (Boolean) -> Unit,
     onValueChange: (String) -> Unit,
     onTab: (Boolean) -> Unit,
     onEnter: () -> Unit,
+    onImeNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = VerseTheme.colors
     BasicTextField(
         value = value,
         onValueChange = { next ->
-            if (!readOnly) onValueChange(next.replace('\n', ' ').replace('\r', ' '))
+            if (!readOnly) {
+                if (next.length == value.length + 1 && next.contains('\n')) {
+                    onImeNext()
+                } else {
+                    onValueChange(next.replace('\n', ' ').replace('\r', ' '))
+                }
+            }
         },
         readOnly = readOnly,
         textStyle = style,
         cursorBrush = SolidColor(colors.caret),
+        keyboardOptions = if (isMobile) {
+            KeyboardOptions(imeAction = ImeAction.Next)
+        } else {
+            KeyboardOptions.Default
+        },
+        keyboardActions = if (isMobile) {
+            KeyboardActions(
+                onNext = { onImeNext() },
+                onDone = { onImeNext() },
+            )
+        } else {
+            KeyboardActions.Default
+        },
+        decorationBox = { innerTextField ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty() && !placeholder.isNullOrEmpty()) {
+                    VerseText(
+                        text = placeholder,
+                        style = style,
+                        color = colors.textMuted.copy(alpha = 0.6f),
+                        maxLines = 1,
+                    )
+                }
+                innerTextField()
+            }
+        },
         modifier = modifier
             .focusRequester(focusRequester)
             .onFocusChanged { onFocusChange(it.isFocused) }
@@ -832,7 +1337,7 @@ private fun TableCellInput(
                     }
 
                     Key.Enter, Key.NumPadEnter -> {
-                        onEnter()
+                        if (isMobile) onImeNext() else onEnter()
                         true
                     }
 

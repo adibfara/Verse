@@ -71,6 +71,7 @@ import com.github.adibfara.verse.core.markdown.lineMarkerKindAt
 import com.github.adibfara.verse.core.markdown.outlineOf
 import com.github.adibfara.verse.core.markdown.projectSegments
 import com.github.adibfara.verse.core.markdown.segmentDocument
+import com.github.adibfara.verse.core.markdown.tableDeletionRange
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FilePath
@@ -549,7 +550,7 @@ private fun EditorContent(
     }
     val startNoteBody: () -> Unit = {
         onEvent(EditorEvent.StartNoteBody)
-        focusRequester.requestFocus()
+        runCatching { focusRequester.requestFocus() }
     }
     val jumpToTitle: () -> Unit = { onEvent(EditorEvent.JumpToTitle) }
     val onUndo: () -> Unit = { onEvent(EditorEvent.Undo) }
@@ -557,9 +558,11 @@ private fun EditorContent(
     val scrollContentOrigin = remember(path) { CoordinatesHolder() }
     val segmentParser = remember { MarkdownParser() }
     val bodyFontSizeSp = VerseTheme.typography.editorBody.fontSize.value
+    val bottomFocusRequester = remember(path) { FocusRequester() }
+    var pendingBottomFocus by remember(path) { mutableStateOf(false) }
 
     LaunchedEffect(state.path, state.focusContentRequestId) {
-        if (state.focusContentRequestId != null) focusRequester.requestFocus()
+        if (state.focusContentRequestId != null) runCatching { focusRequester.requestFocus() }
     }
 
     val isDesktop = currentPlatformKind() != PlatformKind.Mobile
@@ -597,16 +600,39 @@ private fun EditorContent(
                 icon = state.icon,
                 onPickIcon = onPickIcon,
             )
+            val baseSegments = remember(state.document, state.kind, state.mode) {
+                if (state.mode != EditorMode.Raw && state.kind == FileKind.Markdown) {
+                    segmentDocument(state.document)
+                } else {
+                    listOf(DocumentSegment.Text(MdRange(0, state.document.text.length), null, null))
+                }
+            }
+            val segments = remember(baseSegments, state.document.text, state.value.text, state.mode) {
+                if (state.mode != EditorMode.Raw && !isSingleTextSegment(baseSegments)) {
+                    projectSegments(baseSegments, state.document.text, state.value.text)
+                } else {
+                    baseSegments
+                }
+            }
+            val firstTextSegmentIndex = segments.indexOfFirst { it is DocumentSegment.Text }
+            val lastTextSegmentIndex = segments.indexOfLast { it is DocumentSegment.Text }
+            val hasTrailingTextSegment = lastTextSegmentIndex == segments.lastIndex && lastTextSegmentIndex >= 0
+            val activeBottomFocusRequester = if (
+                firstTextSegmentIndex >= 0 && firstTextSegmentIndex == lastTextSegmentIndex
+            ) {
+                focusRequester
+            } else {
+                bottomFocusRequester
+            }
+            LaunchedEffect(pendingBottomFocus, hasTrailingTextSegment, lastTextSegmentIndex) {
+                if (pendingBottomFocus && hasTrailingTextSegment) {
+                    runCatching { activeBottomFocusRequester.requestFocus() }
+                    pendingBottomFocus = false
+                }
+            }
             when (state.mode) {
                 EditorMode.Preview, EditorMode.Live -> {
                     val isLive = state.mode == EditorMode.Live
-                    val baseSegments = remember(state.document, state.kind) {
-                        if (state.kind == FileKind.Markdown) {
-                            segmentDocument(state.document)
-                        } else {
-                            listOf(DocumentSegment.Text(MdRange(0, state.document.text.length), null, null))
-                        }
-                    }
                     val useFastPath = isSingleTextSegment(baseSegments)
 
                     if (useFastPath) {
@@ -639,9 +665,6 @@ private fun EditorContent(
                         )
                     } else {
                         val fullText = state.value.text
-                        val segments = remember(baseSegments, state.document.text, fullText) {
-                            projectSegments(baseSegments, state.document.text, fullText)
-                        }
                         segments.forEachIndexed { index, segment ->
                             if (index > 0) {
                                 val prevKind = trailingKindOf(segments[index - 1])
@@ -768,7 +791,11 @@ private fun EditorContent(
                                         onOpenLink = openLink,
                                         onFormat = { action -> onFormat(offsetFormatAction(action, segStart)) },
                                         onBackspaceAtStart = if (index == 0 && !readOnly) jumpToTitle else null,
-                                        focusRequester = if (index == 0) focusRequester else null,
+                                        focusRequester = when {
+                                            index == firstTextSegmentIndex -> focusRequester
+                                            index == lastTextSegmentIndex -> bottomFocusRequester
+                                            else -> null
+                                        },
                                         showFormatPopup = showFormatPopup && !readOnly,
                                         readOnly = readOnly,
                                         continueLists = continueLists,
@@ -791,6 +818,14 @@ private fun EditorContent(
                                         readOnly = readOnly,
                                         onDataChange = { updated ->
                                             onEvent(EditorEvent.ReplaceRange(segment.range, updated.toMarkdown()))
+                                        },
+                                        onDeleteTable = {
+                                            onEvent(
+                                                EditorEvent.ReplaceRange(
+                                                    tableDeletionRange(fullText, segment.range),
+                                                    "",
+                                                ),
+                                            )
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
@@ -846,11 +881,18 @@ private fun EditorContent(
                         if (readOnly) {
                             Modifier
                         } else {
-                            Modifier.pointerInput(readOnly) {
+                            Modifier.pointerInput(readOnly, hasTrailingTextSegment, activeBottomFocusRequester) {
                                 detectTapGestures {
                                     val latest = currentValue
-                                    currentOnValueChange(latest.copy(selection = TextRange(latest.text.length)))
-                                    focusRequester.requestFocus()
+                                    if (!hasTrailingTextSegment && latest.text.isNotEmpty()) {
+                                        val suffix = if (latest.text.endsWith("\n")) "\n" else "\n\n"
+                                        val nextText = latest.text + suffix
+                                        pendingBottomFocus = true
+                                        onEvent(EditorEvent.ReplaceText(nextText, TextRange(nextText.length)))
+                                    } else {
+                                        currentOnValueChange(latest.copy(selection = TextRange(latest.text.length)))
+                                        runCatching { activeBottomFocusRequester.requestFocus() }
+                                    }
                                 }
                             }
                         },
@@ -1084,6 +1126,11 @@ private fun FormatToolbarButtons(
         contentDescription = "Numbered list",
         selected = currentLineMarker == LineMarkerKind.Ordered,
         onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Ordered)) },
+    )
+    VerseIconButton(
+        icon = VerseIcons.Table,
+        contentDescription = "Insert table",
+        onClick = { onFormat(FormatAction.InsertTable()) },
     )
     InlineFormatButtons(state = popupState, onAction = onFormat)
 }

@@ -204,6 +204,12 @@ object Commands {
         category = CommandCategory.Edit,
     )
 
+    val InsertTable = Command(
+        id = CommandId("edit.insertTable"),
+        title = "Insert table",
+        category = CommandCategory.Edit,
+    )
+
     val ToggleTask = Command(
         id = CommandId("edit.toggleTask"),
         title = "Toggle task checkbox",
@@ -443,6 +449,7 @@ object Commands {
         LinkNote,
         InsertImage,
         AttachNewNote,
+        InsertTable,
         ToggleTask,
         DuplicateLine,
         MoveLineUp,

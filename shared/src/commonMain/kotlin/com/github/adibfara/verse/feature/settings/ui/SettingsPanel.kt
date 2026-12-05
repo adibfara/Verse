@@ -717,12 +717,14 @@ private fun AppearanceSettings(
             },
         )
         Spacer(modifier = Modifier.height(spacing.xxs))
-        SwitchSettingRow(
-            label = "Status bar",
-            description = "Show word count and save state below the editor",
-            checked = settings.showStatusBar,
-            onCheckedChange = { shown -> onSettingsChange { it.copy(showStatusBar = shown) } },
-        )
+        if (!isMobile) {
+            SwitchSettingRow(
+                label = "Status bar",
+                description = "Show word count and save state below the editor",
+                checked = settings.showStatusBar,
+                onCheckedChange = { shown -> onSettingsChange { it.copy(showStatusBar = shown) } },
+            )
+        }
         SwitchSettingRow(
             label = "Formatting toolbar",
             description = "Show quick formatting actions above the editor",

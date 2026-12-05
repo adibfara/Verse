@@ -193,7 +193,7 @@ fun MobileShell(
                                     onOpenInDefaultApplication = onOpenInDefaultApplication,
                                     onRevealInFileManager = onOpenInDefaultApplication,
                                     onOpenLink = onOpenLink,
-                                    showStatusBar = appState.settings.showStatusBar && imeVisible,
+                                    showStatusBar = false,
                                     showKeyboardToolbar = imeVisible,
                                     onCopyPath = onEditorCopyPath,
                                     onShare = onEditorShare,

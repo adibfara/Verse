@@ -232,3 +232,37 @@ private fun isEscapedPipe(text: String, pipeIndex: Int): Boolean {
     }
     return backslashes % 2 == 1
 }
+
+fun defaultMarkdownTable(columns: Int = 2, rows: Int = 2): MarkdownTableData {
+    val colCount = columns.coerceAtLeast(1)
+    val rowCount = rows.coerceAtLeast(1)
+    return MarkdownTableData(
+        headers = List(colCount) { "" },
+        alignments = List(colCount) { TableColumnAlign.None },
+        rows = List(rowCount) { List(colCount) { "" } },
+    )
+}
+
+fun tableDeletionRange(text: String, tableRange: MdRange): MdRange {
+    val start = tableRange.start.coerceIn(0, text.length)
+    val end = tableRange.end.coerceIn(start, text.length)
+    var lineStart = start
+    while (lineStart > 0 && text[lineStart - 1] != '\n') lineStart--
+    var lineEnd = end
+    while (lineEnd < text.length && text[lineEnd] != '\n') lineEnd++
+
+    var contentBeforeEnd = lineStart
+    while (contentBeforeEnd > 0 && text[contentBeforeEnd - 1] == '\n') contentBeforeEnd--
+    var contentAfterStart = lineEnd
+    while (contentAfterStart < text.length && text[contentAfterStart] == '\n') contentAfterStart++
+
+    return when {
+        contentBeforeEnd == 0 -> MdRange(0, contentAfterStart)
+        contentAfterStart == text.length -> MdRange(contentBeforeEnd, text.length)
+        lineStart - contentBeforeEnd >= 2 -> MdRange(contentBeforeEnd + 2, contentAfterStart)
+        contentAfterStart - lineEnd >= 2 -> MdRange(contentBeforeEnd, contentAfterStart - 2)
+        lineStart - contentBeforeEnd >= 1 -> MdRange(contentBeforeEnd + 1, contentAfterStart)
+        contentAfterStart - lineEnd >= 1 -> MdRange(contentBeforeEnd, contentAfterStart - 1)
+        else -> MdRange(lineStart, lineEnd)
+    }
+}

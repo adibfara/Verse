@@ -1,9 +1,15 @@
 package com.github.adibfara.verse
 
+import com.github.adibfara.verse.core.markdown.DocumentSegment
+import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.TableColumnAlign
+import com.github.adibfara.verse.core.markdown.defaultMarkdownTable
 import com.github.adibfara.verse.core.markdown.parseMarkdownTable
+import com.github.adibfara.verse.core.markdown.segmentDocument
+import com.github.adibfara.verse.core.markdown.tableDeletionRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -96,5 +102,49 @@ class MarkdownTableTest {
         assertEquals("x|y", reparsed.rows[0][0])
         assertEquals(movedCols.headers, reparsed.headers)
         assertEquals(movedCols.alignments, reparsed.alignments)
+    }
+
+    @Test
+    fun defaultTableRoundTripsThroughParserAndSegmenter() {
+        val table = defaultMarkdownTable()
+        assertEquals(2, table.columnCount)
+        assertEquals(2, table.rows.size)
+
+        val markdown = table.toMarkdown()
+        val parsed = parseMarkdownTable(markdown)
+        assertNotNull(parsed)
+        assertEquals(2, parsed.columnCount)
+        assertEquals(2, parsed.rows.size)
+
+        val doc = MarkdownParser().parse(markdown)
+        assertEquals(1, doc.tables.size)
+        val segments = segmentDocument(doc)
+        assertEquals(1, segments.size)
+        assertIs<DocumentSegment.Table>(segments[0])
+    }
+
+    @Test
+    fun tableDeletionRangeCleansSurroundingBlankLines() {
+        val parser = MarkdownParser()
+
+        val tableOnly = defaultMarkdownTable().toMarkdown() + "\n\n"
+        val onlyDoc = parser.parse(tableOnly)
+        val onlyRange = tableDeletionRange(tableOnly, onlyDoc.tables.single().range)
+        assertEquals("", tableOnly.removeRange(onlyRange.start, onlyRange.end))
+
+        val between = "Before\n\n" + defaultMarkdownTable().toMarkdown() + "\n\nAfter"
+        val betweenDoc = parser.parse(between)
+        val betweenRange = tableDeletionRange(between, betweenDoc.tables.single().range)
+        assertEquals("Before\n\nAfter", between.removeRange(betweenRange.start, betweenRange.end))
+
+        val atTop = defaultMarkdownTable().toMarkdown() + "\n\nAfter"
+        val topDoc = parser.parse(atTop)
+        val topRange = tableDeletionRange(atTop, topDoc.tables.single().range)
+        assertEquals("After", atTop.removeRange(topRange.start, topRange.end))
+
+        val atBottom = "Before\n\n" + defaultMarkdownTable().toMarkdown()
+        val bottomDoc = parser.parse(atBottom)
+        val bottomRange = tableDeletionRange(atBottom, bottomDoc.tables.single().range)
+        assertEquals("Before", atBottom.removeRange(bottomRange.start, bottomRange.end))
     }
 }

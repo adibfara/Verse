@@ -851,4 +851,34 @@ class MarkdownFormattingTest {
         assertEquals(MdRange(expectedStart, expectedEnd), inlineLinkAt(text, expectedStart + 3))
         assertEquals(MdRange(expectedStart, expectedEnd), inlineLinkAt(text, text.indexOf("programming")))
     }
+
+    @Test
+    fun insertTableInsertsValidGfmTableWithCleanLineSeparation() {
+        val emptyEdit = applyFormatAction("", MdRange(0, 0), FormatAction.InsertTable())
+        assertEquals(1, parser.parse(emptyEdit.text).tables.size)
+        assertEquals(emptyEdit.text.length, emptyEdit.selection.start)
+
+        val lineEndEdit = applyFormatAction("Intro", MdRange(5, 5), FormatAction.InsertTable())
+        assertTrue(lineEndEdit.text.startsWith("Intro\n\n| "))
+        assertEquals(1, parser.parse(lineEndEdit.text).tables.size)
+
+        val singleNewlineEdit = applyFormatAction("Intro\n", MdRange(6, 6), FormatAction.InsertTable())
+        assertTrue(singleNewlineEdit.text.startsWith("Intro\n\n| "))
+        assertEquals(1, parser.parse(singleNewlineEdit.text).tables.size)
+
+        val blankLineEdit = applyFormatAction("Intro\n\n", MdRange(7, 7), FormatAction.InsertTable())
+        assertTrue(blankLineEdit.text.startsWith("Intro\n\n| "))
+        assertFalse(blankLineEdit.text.startsWith("Intro\n\n\n"))
+        assertEquals(1, parser.parse(blankLineEdit.text).tables.size)
+
+        val middleEdit = applyFormatAction("BeforeAfter", MdRange(6, 6), FormatAction.InsertTable())
+        assertTrue(middleEdit.text.startsWith("Before\n\n| "))
+        assertTrue(middleEdit.text.endsWith("\n\nAfter"))
+        assertEquals(1, parser.parse(middleEdit.text).tables.size)
+
+        val replacingEdit = applyFormatAction("Hello world", MdRange(6, 11), FormatAction.InsertTable(3, 1))
+        assertTrue(replacingEdit.text.startsWith("Hello \n\n| "))
+        val parsed = parser.parse(replacingEdit.text)
+        assertEquals(1, parsed.tables.size)
+    }
 }

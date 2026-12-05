@@ -907,4 +907,17 @@ object VerseIcons {
             segment(15f, 17.5f, 21f, 17.5f)
         }
     }
+
+    val Table: ImageVector by lazy {
+        strokeIcon("Table") {
+            moveTo(3.5f, 4.5f)
+            lineTo(20.5f, 4.5f)
+            lineTo(20.5f, 19.5f)
+            lineTo(3.5f, 19.5f)
+            close()
+            segment(3.5f, 9.5f, 20.5f, 9.5f)
+            segment(3.5f, 14.5f, 20.5f, 14.5f)
+            segment(10f, 4.5f, 10f, 19.5f)
+        }
+    }
 }

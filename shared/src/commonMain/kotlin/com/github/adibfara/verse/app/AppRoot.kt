@@ -491,6 +491,21 @@ private fun WorkspaceScreen(
         }
     }
 
+    val onInsertTable: () -> Unit = {
+        val currentEditor = editorViewModel.state.value
+        when {
+            !currentEditor.hasFile || currentEditor.kind != FileKind.Markdown -> editorViewModel.onEvent(
+                EditorEvent.ReportError("Open a Markdown note to insert a table"),
+            )
+
+            currentEditor.isLocked -> editorViewModel.onEvent(
+                EditorEvent.ReportError("Unlock this note to insert a table"),
+            )
+
+            else -> editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertTable()))
+        }
+    }
+
     val attachActions = AttachActions(
         onNewNote = onAttachNewNote,
         onPickImage = { importAndAttachImage(fromCamera = false) },
@@ -500,6 +515,7 @@ private fun WorkspaceScreen(
         } else {
             null
         },
+        onInsertTable = onInsertTable,
     )
 
     fun openOrToggleSearch(mode: SearchMode) {
@@ -587,6 +603,7 @@ private fun WorkspaceScreen(
             Commands.LinkNote.id -> onOpenLinkPicker()
             Commands.InsertImage.id -> importAndAttachImage(fromCamera = false)
             Commands.AttachNewNote.id -> onAttachNewNote()
+            Commands.InsertTable.id -> onInsertTable()
             Commands.ToggleTask.id ->
                 editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.ToggleTaskAtCaret))
 

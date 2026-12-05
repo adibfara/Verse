@@ -256,6 +256,19 @@ private fun AttachMenuSteps(
                             actions.onLinkNote()
                         },
                     )
+                    actions.onInsertTable?.let { insertTable ->
+                        AttachOptionRow(
+                            icon = VerseIcons.Table,
+                            title = "New table",
+                            subtitle = "Insert an editable table",
+                            index = 3,
+                            staggered = staggered,
+                            onClick = {
+                                onDismiss()
+                                insertTable()
+                            },
+                        )
+                    }
                 }
             }
 

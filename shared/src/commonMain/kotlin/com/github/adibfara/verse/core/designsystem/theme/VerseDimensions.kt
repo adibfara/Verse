@@ -140,5 +140,7 @@ fun mobileSizes(): VerseSizes = VerseSizes(
     switchWidth = 44.dp,
     switchHeight = 24.dp,
     switchThumbSize = 20.dp,
+    tableCellMinWidth = 104.dp,
+    tableCellMaxWidth = 220.dp,
     tableControlSize = 28.dp,
 )

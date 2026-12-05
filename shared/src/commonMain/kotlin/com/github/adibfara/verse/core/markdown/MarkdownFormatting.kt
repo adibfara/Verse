@@ -41,6 +41,8 @@ sealed interface FormatAction {
     data class WrapSelection(val open: String, val close: String) : FormatAction
 
     data class InsertText(val text: String) : FormatAction
+
+    data class InsertTable(val columns: Int = 2, val rows: Int = 2) : FormatAction
 }
 
 fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): TextEdit {
@@ -50,6 +52,9 @@ fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): T
         val updated = text.replaceRange(start, end, action.text)
         val caret = start + action.text.length
         return TextEdit(updated, MdRange(caret, caret))
+    }
+    if (action is FormatAction.InsertTable) {
+        return insertTableEdit(text, selection, action.columns, action.rows)
     }
     if (action is FormatAction.ToggleInline && action.range.length == 0) {
         return collapsedInlineEdit(text, action.range.start, action.format)
@@ -83,9 +88,33 @@ fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): T
         is FormatAction.MoveLines,
         is FormatAction.DuplicateLines,
         is FormatAction.InsertText,
+        is FormatAction.InsertTable,
         -> emptyList()
     }
     return applySplices(text, splices, selection)
+}
+
+private fun insertTableEdit(text: String, selection: MdRange, columns: Int, rows: Int): TextEdit {
+    val start = selection.start.coerceIn(0, text.length)
+    val end = selection.end.coerceIn(start, text.length)
+    val tableMarkdown = defaultMarkdownTable(columns, rows).toMarkdown()
+    val prefixText = text.substring(0, start)
+    val suffixText = text.substring(end)
+    val leading = when {
+        start == 0 || prefixText.endsWith("\n\n") -> ""
+        prefixText.endsWith("\n") -> "\n"
+        else -> "\n\n"
+    }
+    val trailing = when {
+        end == text.length -> "\n\n"
+        suffixText.startsWith("\n\n") -> ""
+        suffixText.startsWith("\n") -> "\n"
+        else -> "\n\n"
+    }
+    val insertion = leading + tableMarkdown + trailing
+    val updated = text.replaceRange(start, end, insertion)
+    val caret = start + insertion.length
+    return TextEdit(updated, MdRange(caret, caret))
 }
 
 fun continueListAfterNewline(text: String, newlineOffset: Int, selection: MdRange): TextEdit =
