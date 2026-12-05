@@ -243,11 +243,10 @@ private fun MaskedMarkdownField(
     val masked = remember(document, edits, value.text, revealedLine) {
         maskDocument(document, edits, value.text, revealedLine)
     }
-    val transformation = remember(masked, styles, editorBody.fontSize.value) {
+    val transformation = remember(masked, styles) {
         MarkdownVisualTransformation(
             masked = masked,
             styles = styles,
-            bodyFontSizeSp = editorBody.fontSize.value,
         )
     }
 

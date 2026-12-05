@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.platform.ClearFocusOnImeDismissed
 
 private const val ButtonPressScale = 0.97f
 private const val MinDragDivisor = 0.1f
@@ -409,6 +410,7 @@ fun VerseDialog(
     val colors = VerseTheme.colors
     val shape = VerseTheme.shapes.large
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ClearFocusOnImeDismissed()
         Column(
             modifier = modifier
                 .safeDrawingPadding()

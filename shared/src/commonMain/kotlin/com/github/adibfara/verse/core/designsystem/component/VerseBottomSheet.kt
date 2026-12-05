@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.platform.ClearFocusOnImeDismissed
 
 @Composable
 fun VerseBottomSheet(
@@ -49,6 +50,7 @@ fun VerseBottomSheet(
     )
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ClearFocusOnImeDismissed()
         Box(
             modifier = Modifier
                 .fillMaxSize()

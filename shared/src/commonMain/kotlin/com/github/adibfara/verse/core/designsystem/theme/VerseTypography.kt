@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
@@ -89,7 +90,7 @@ fun VerseTypography(editorFontSize: Float = 16.5f, uiScale: Float = 1f): VerseTy
         editorBody = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontSize = body,
-            lineHeight = 1.55.em,
+            lineHeight = TextUnit.Unspecified,
             textDirection = TextDirection.Content,
         ),
         editorHeading1 = TextStyle(

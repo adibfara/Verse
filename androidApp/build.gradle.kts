@@ -1,15 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-import java.util.Properties
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.composeCompiler)
-}
-val keystorePropsFile = rootProject.file("keystore.properties")
-val keystoreProps = Properties().apply {
-    if (keystorePropsFile.exists()) {
-        load(keystorePropsFile.inputStream())
-    }
 }
 kotlin {
     compilerOptions {
@@ -21,7 +14,6 @@ dependencies {
 
     implementation(libs.androidx.activity.compose)
 
-    implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
 }
 
@@ -43,6 +35,16 @@ android {
         versionCode = 1
         versionName = "1.0"
     }
+    androidResources {
+        localeFilters += listOf("en")
+    }
+    lint {
+        checkReleaseBuilds = false
+    }
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -52,14 +54,24 @@ android {
         debug {
             applicationIdSuffix = ".debug"
         }
-      release {
+        release {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
-          isShrinkResources=true
+            isShrinkResources = true
+            vcsInfo {
+                include = false
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("releaseFast") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            isMinifyEnabled = false
+            isShrinkResources = false
+            matchingFallbacks += listOf("release")
         }
     }
     compileOptions {

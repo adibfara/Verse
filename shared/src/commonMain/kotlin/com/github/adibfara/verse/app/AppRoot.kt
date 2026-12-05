@@ -57,6 +57,7 @@ import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.persistence.AppSettings
 import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
 import com.github.adibfara.verse.core.persistence.withAdjustedEditorFontSize
+import com.github.adibfara.verse.core.platform.ClearFocusOnImeDismissed
 import com.github.adibfara.verse.core.platform.ImagePicker
 import com.github.adibfara.verse.core.platform.LocationResolver
 import com.github.adibfara.verse.core.platform.PdfExportInput
@@ -115,6 +116,7 @@ fun AppRoot(
     }
 
     PlatformStatusBarStyle(theme.isDark)
+    ClearFocusOnImeDismissed()
 
     VerseTheme(
         theme = theme,

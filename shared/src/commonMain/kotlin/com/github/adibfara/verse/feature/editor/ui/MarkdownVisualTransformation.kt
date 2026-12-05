@@ -1,23 +1,17 @@
 package com.github.adibfara.verse.feature.editor.ui
 
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.unit.sp
 import com.github.adibfara.verse.core.markdown.MarkerMask
 import com.github.adibfara.verse.core.markdown.MaskedDocument
-import com.github.adibfara.verse.core.markdown.StyleKind
 import com.github.adibfara.verse.core.markdown.TaskBoxPlaceholder
 
 class MarkdownVisualTransformation(
     private val masked: MaskedDocument,
     private val styles: MarkdownStyles,
-    private val bodyFontSizeSp: Float = 16.5f,
 ) : VisualTransformation {
 
     private val transformed: TransformedText by lazy { build() }
@@ -35,43 +29,16 @@ class MarkdownVisualTransformation(
         val textLength = transformedText.length
         val annotated = buildAnnotatedString {
             append(transformedText)
-            var lastParagraphEnd = 0
             masked.styles.forEach { styled ->
                 val start = mask.originalToTransformed(styled.range.start).coerceIn(0, textLength)
                 val end = mask.originalToTransformed(styled.range.end).coerceIn(start, textLength)
                 if (end > start) {
                     addStyle(styles.spanFor(styled.kind), start, end)
-                    if (styled.kind.isHeading) {
-                        var paraEnd = end
-                        while (paraEnd > start && transformedText[paraEnd - 1] == '\n') paraEnd--
-                        if (paraEnd > start && start >= lastParagraphEnd) {
-                            addStyle(
-                                style = ParagraphStyle(
-                                    lineHeight = (bodyFontSizeSp * headingLineHeightEm(styled.kind)).sp,
-                                    lineHeightStyle = LineHeightStyle(
-                                        alignment = LineHeightStyle.Alignment.Center,
-                                        trim = LineHeightStyle.Trim.None,
-                                    ),
-                                    textDirection = TextDirection.Content,
-                                ),
-                                start = start,
-                                end = paraEnd,
-                            )
-                            lastParagraphEnd = paraEnd
-                        }
-                    }
                 }
             }
         }
         return TransformedText(annotated, MaskOffsetMapping(mask))
     }
-}
-
-private fun headingLineHeightEm(kind: StyleKind): Float = when (kind) {
-    StyleKind.Heading1 -> 2.3f
-    StyleKind.Heading2 -> 1.9f
-    StyleKind.Heading3 -> 1.7f
-    else -> 1.6f
 }
 
 internal fun listMarkerPlaceholderIndexIn(text: CharSequence, start: Int, end: Int): Int {
