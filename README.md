@@ -19,6 +19,15 @@ options:
     - Hot reload: `./gradlew :desktopApp:hotRun --auto`
     - Standard run: `./gradlew :desktopApp:run`
 
+### Building the Windows executable
+
+Run the one-liner from the repository root (PowerShell or Command Prompt):
+
+- PowerShell: `.\build-windows.ps1` (optional: `-Version 1.2.0`)
+- CMD: `build-windows.bat` (optional: `-Version 1.2.0`)
+
+This builds the portable `Verse.exe` app folder at `desktopApp\build\compose\binaries\main\app\Verse\Verse.exe`.
+
 ### Running tests
 
 Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:

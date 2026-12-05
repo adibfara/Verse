@@ -1,12 +1,27 @@
 package com.github.adibfara.verse
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
@@ -17,6 +32,16 @@ import com.github.adibfara.verse.app.WindowChrome
 import com.github.adibfara.verse.app.di.externalOpenRequests
 import com.github.adibfara.verse.app.di.flushApplicationState
 import com.github.adibfara.verse.app.di.initializeDependencies
+import com.github.adibfara.verse.app.di.startupPreloader
+import com.github.adibfara.verse.app.warmUpCoreClassesForCds
+import com.github.adibfara.verse.core.common.StartupTimer
+import com.github.adibfara.verse.core.designsystem.component.VerseIcon
+import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
+import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.designsystem.theme.resolveTheme
+import java.awt.Frame
+import java.awt.SystemTray
 import java.awt.datatransfer.DataFlavor
 import java.awt.dnd.DnDConstants
 import java.awt.dnd.DropTarget
@@ -25,27 +50,126 @@ import java.awt.dnd.DropTargetDropEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
+import javax.swing.SwingUtilities
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val ExitFlushTimeoutMillis = 1500L
+private const val DumpCdsArg = "--dump-cds"
+private const val MinimizedArg = "--minimized"
+
+private fun runCdsWarmup() {
+    SingleInstanceBridge::class.java.declaredMethods
+    java.net.Socket::class.java.declaredMethods
+    java.net.ServerSocket::class.java.declaredMethods
+    initializeDependencies()
+    warmUpCoreClassesForCds()
+    runCatching {
+        java.awt.Toolkit.getDefaultToolkit()
+        javax.swing.JFrame::class.java.declaredMethods
+        org.jetbrains.skiko.SkiaLayer::class.java.declaredMethods
+        ComposeWindow::class.java.declaredMethods
+        val scene = ImageComposeScene(width = 640, height = 480, density = Density(1f)) {
+            val theme = resolveTheme(ThemeMode.Dark, null)
+            VerseTheme(theme = theme) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column {
+                        Row {
+                            VerseIcon(VerseIcons.ChevronRight, contentDescription = null)
+                            VerseIcon(VerseIcons.Plus, contentDescription = null)
+                            BasicText("Verse")
+                        }
+                        BasicTextField(
+                            value = TextFieldValue("# Hello\n**bold**"),
+                            onValueChange = {},
+                        )
+                    }
+                }
+            }
+        }
+        scene.render(0L)
+        scene.close()
+    }
+}
+
+private fun raiseWindowToFront(window: ComposeWindow) {
+    val state = window.extendedState
+    if ((state and Frame.ICONIFIED) != 0) {
+        window.extendedState = state and Frame.ICONIFIED.inv()
+    }
+    if (!window.isVisible) {
+        window.isVisible = true
+    }
+    val wasAlwaysOnTop = window.isAlwaysOnTop
+    runCatching {
+        window.isAlwaysOnTop = true
+        window.toFront()
+        window.requestFocus()
+    }
+    window.isAlwaysOnTop = wasAlwaysOnTop
+}
 
 fun main(args: Array<String>) {
-    initializeDependencies()
+    if (args.contains(DumpCdsArg)) {
+        runCdsWarmup()
+        return
+    }
 
-    val openRequests = externalOpenRequests()
-
-    val initialFile = args.firstOrNull()
+    val initialFile = args.firstOrNull { !it.startsWith("--") }
         ?.let(::File)
         ?.takeIf { it.exists() }
         ?.absolutePath
 
+    if (SingleInstanceBridge.tryNotifyExisting(initialFile)) {
+        return
+    }
+
+    StartupTimer.mark("main_enter")
+    initializeDependencies()
+    StartupTimer.mark("di_ready")
+
+    val openRequests = externalOpenRequests()
+    val launchArguments = LaunchArguments(initialFilePath = initialFile)
+    startupPreloader().begin(launchArguments)
+
+    val startMinimized = args.contains(MinimizedArg)
+    val useTransparentWindow = !isWindows11OrLater()
+    val backgroundFlushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     application {
         val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
         val windowIcon = painterResource("verse-icon.png")
-        val flushAndExit = {
+        val traySupported = remember { runCatching { SystemTray.isSupported() }.getOrDefault(false) }
+        val startupSupported = remember { WindowsStartupManager.isSupported() }
+        var launchAtStartup by remember { mutableStateOf(false) }
+        var windowVisible by remember { mutableStateOf(!(startMinimized && traySupported)) }
+        val windowRef = remember { AtomicReference<ComposeWindow?>(null) }
+        val serverRef = remember { AtomicReference<AutoCloseable?>(null) }
+
+        LaunchedEffect(startupSupported) {
+            if (startupSupported) {
+                launchAtStartup = withContext(Dispatchers.IO) {
+                    WindowsStartupManager.syncInitialState()
+                }
+            }
+        }
+
+        val showWindow: () -> Unit = {
+            SwingUtilities.invokeLater {
+                windowState.isMinimized = false
+                windowVisible = true
+                windowRef.get()?.let(::raiseWindowToFront)
+            }
+        }
+
+        val quitApplication: () -> Unit = {
+            serverRef.getAndSet(null)?.let { runCatching { it.close() } }
             runBlocking {
                 withTimeoutOrNull(ExitFlushTimeoutMillis) {
                     flushApplicationState()
@@ -53,15 +177,73 @@ fun main(args: Array<String>) {
             }
             exitApplication()
         }
+
+        val hideOrExit: () -> Unit = {
+            if (traySupported) {
+                backgroundFlushScope.launch { flushApplicationState() }
+                windowVisible = false
+            } else {
+                quitApplication()
+            }
+        }
+
+        DisposableEffect(Unit) {
+            val server = runCatching {
+                SingleInstanceBridge.startServer(
+                    onShow = showWindow,
+                    onOpenFile = { path ->
+                        openRequests.request(path)
+                        showWindow()
+                    },
+                )
+            }.getOrNull()
+            serverRef.set(server)
+            onDispose {
+                serverRef.getAndSet(null)?.let { runCatching { it.close() } }
+            }
+        }
+
+        if (traySupported) {
+            Tray(
+                icon = windowIcon,
+                tooltip = "Verse",
+                onAction = showWindow,
+                menu = {
+                    Item("Open Verse", onClick = showWindow)
+                    if (startupSupported) {
+                        CheckboxItem(
+                            text = "Start with Windows",
+                            checked = launchAtStartup,
+                            onCheckedChange = { enabled ->
+                                launchAtStartup = enabled
+                                backgroundFlushScope.launch {
+                                    launchAtStartup = WindowsStartupManager.setEnabled(enabled)
+                                }
+                            },
+                        )
+                    }
+                    Separator()
+                    Item("Quit Verse", onClick = quitApplication)
+                },
+            )
+        }
+
         Window(
-            onCloseRequest = flushAndExit,
+            onCloseRequest = hideOrExit,
+            visible = windowVisible,
             state = windowState,
             title = "Verse",
             icon = windowIcon,
             undecorated = true,
-            transparent = true,
+            transparent = useTransparentWindow,
             resizable = true,
         ) {
+            StartupTimer.mark("window_composed")
+            DisposableEffect(window) {
+                windowRef.set(window)
+                onDispose { windowRef.compareAndSet(window, null) }
+            }
+
             val isMaximized = windowState.placement == WindowPlacement.Maximized
             val chrome = remember(isMaximized) {
                 WindowChrome(
@@ -74,7 +256,7 @@ fun main(args: Array<String>) {
                             WindowPlacement.Maximized
                         }
                     },
-                    onClose = flushAndExit,
+                    onClose = hideOrExit,
                     draggableArea = { content -> WindowDraggableArea { content() } },
                 )
             }
@@ -117,7 +299,7 @@ fun main(args: Array<String>) {
             }
 
             AppRoot(
-                launchArguments = LaunchArguments(initialFilePath = initialFile),
+                launchArguments = launchArguments,
                 windowChrome = chrome,
             )
         }

@@ -1,6 +1,7 @@
 package com.github.adibfara.verse.app.di
 
 import com.github.adibfara.verse.app.ExternalOpenRequests
+import com.github.adibfara.verse.app.StartupPreloader
 import com.github.adibfara.verse.core.persistence.SettingsStore
 import com.github.adibfara.verse.core.persistence.WorkspaceSessionRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,8 @@ fun initializeDependencies() {
 }
 
 fun externalOpenRequests(): ExternalOpenRequests = GlobalContext.get().get()
+
+fun startupPreloader(): StartupPreloader = GlobalContext.get().get()
 
 suspend fun flushApplicationState() {
     val koin = GlobalContext.getOrNull() ?: return

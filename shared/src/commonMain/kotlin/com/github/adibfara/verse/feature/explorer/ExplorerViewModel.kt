@@ -2,6 +2,7 @@ package com.github.adibfara.verse.feature.explorer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.adibfara.verse.app.StartupPreloader
 import com.github.adibfara.verse.core.common.Debouncer
 import com.github.adibfara.verse.core.common.DispatcherProvider
 import com.github.adibfara.verse.core.filesystem.SpaceFileSystem
@@ -48,6 +49,7 @@ class ExplorerViewModel(
     private val settingsStore: SettingsStore,
     private val systemOpener: SystemOpener,
     private val dispatchers: DispatcherProvider,
+    private val startupPreloader: StartupPreloader? = null,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(ExplorerUiState())
@@ -97,7 +99,13 @@ class ExplorerViewModel(
                         listMode = mutableState.value.listMode,
                     )
                     restoreExpanded()
-                    loadDirectory(FilePath.Root)
+                    val preloadedRoot = startupPreloader?.consumeRootChildren(opened.space.id)
+                    if (preloadedRoot != null) {
+                        children[FilePath.Root] = preloadedRoot
+                        startWatching(FilePath.Root)
+                    } else {
+                        loadDirectory(FilePath.Root)
+                    }
                     mutableState.value = mutableState.value.copy(isLoading = false)
                     rebuildRows()
                     val initialExpanded = expanded.filterNot { it.isRoot }
@@ -111,9 +119,11 @@ class ExplorerViewModel(
                         loadDualPaneFolders()
                         session.dualPaneSelectedFolder?.let { selectDualPaneFolder(it) }
                     }
-                    refreshFavoritedPaths()
-                    refreshLockedPaths()
-                    refreshCustomIcons()
+                    coroutineScope {
+                        launch { refreshFavoritedPaths() }
+                        launch { refreshLockedPaths() }
+                        launch { refreshCustomIcons() }
+                    }
                     if (listsRequested) refreshLists()
                 }
             }

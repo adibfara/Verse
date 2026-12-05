@@ -35,13 +35,16 @@ private class FileListTransferable(private val files: List<File>) : Transferable
 
 private class JvmSystemOpener : SystemOpener {
 
-    private val desktop: Desktop? =
+    private val desktop: Desktop? by lazy {
         if (Desktop.isDesktopSupported()) Desktop.getDesktop() else null
+    }
 
     private val lookAndFeelInstalled = AtomicBoolean(false)
 
-    private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool { runnable ->
-        Thread(runnable, "verse-system-opener").apply { isDaemon = true }
+    private val backgroundExecutor: ExecutorService by lazy {
+        Executors.newCachedThreadPool { runnable ->
+            Thread(runnable, "verse-system-opener").apply { isDaemon = true }
+        }
     }
 
     override fun openInDefaultApplication(absolutePath: String) {

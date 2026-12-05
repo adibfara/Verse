@@ -49,7 +49,11 @@ data class AppUiState(
     val themeId: String? get() = settings.themeId
 }
 
-data class SessionRestore(val state: WorkspaceState, val initialFile: FilePath?)
+data class SessionRestore(
+    val state: WorkspaceState,
+    val initialFile: FilePath?,
+    val fromPreload: Boolean = false,
+)
 
 class WorkspaceViewModel(
     private val settingsStore: SettingsStore,
@@ -59,6 +63,7 @@ class WorkspaceViewModel(
     private val appPaths: AppPaths,
     private val storagePermission: StoragePermission,
     private val dispatchers: DispatcherProvider = platformDispatchers(),
+    private val startupPreloader: StartupPreloader? = null,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(
@@ -72,16 +77,37 @@ class WorkspaceViewModel(
     )
     val restores: SharedFlow<SessionRestore> = mutableRestores.asSharedFlow()
 
-    fun start(launchArguments: LaunchArguments) {
-        viewModelScope.launch {
-            val settings = settingsStore.load()
-            mutableState.value = mutableState.value.copy(settings = settings)
+    private var hydratedFromPreload = false
+    private var started = false
 
-            viewModelScope.launch {
-                settingsStore.settings.collect { updated ->
-                    mutableState.value = mutableState.value.copy(settings = updated)
+    init {
+        startupPreloader?.peekCompleted()?.let { preloaded ->
+            applyPreloaded(preloaded)
+            hydratedFromPreload = true
+        }
+    }
+
+    fun start(launchArguments: LaunchArguments) {
+        if (started) return
+        started = true
+        viewModelScope.launch {
+            if (hydratedFromPreload) {
+                observeSettings()
+                return@launch
+            }
+            if (startupPreloader?.hasStarted() == true) {
+                val preloaded = startupPreloader.await()
+                if (preloaded != null) {
+                    applyPreloaded(preloaded)
+                    hydratedFromPreload = true
+                    observeSettings()
+                    return@launch
                 }
             }
+
+            val settings = settingsStore.load()
+            mutableState.value = mutableState.value.copy(settings = settings)
+            observeSettings()
 
             val initialFile = launchArguments.initialFilePath
             val isFile = initialFile != null && withContext(dispatchers.io) {
@@ -96,6 +122,35 @@ class WorkspaceViewModel(
                 else -> restoreLastSpace(settings)
             }
             mutableState.value = mutableState.value.copy(isReady = true)
+        }
+    }
+
+    private fun observeSettings() {
+        viewModelScope.launch {
+            settingsStore.settings.collect { updated ->
+                mutableState.value = mutableState.value.copy(settings = updated)
+            }
+        }
+    }
+
+    private fun applyPreloaded(preloaded: PreloadedStartup) {
+        val restored = preloaded.workspaceState
+        mutableState.value = mutableState.value.copy(
+            isReady = true,
+            settings = preloaded.settings,
+            space = preloaded.openedSpace?.space,
+            sidebarVisible = restored?.sidebarVisible ?: mutableState.value.sidebarVisible,
+            sidebarWidth = restored?.sidebarWidth ?: mutableState.value.sidebarWidth,
+            focusMode = false,
+        )
+        if (preloaded.openedSpace != null && restored != null) {
+            mutableRestores.tryEmit(
+                SessionRestore(
+                    state = restored,
+                    initialFile = preloaded.initialFile,
+                    fromPreload = true,
+                ),
+            )
         }
     }
 
@@ -167,6 +222,7 @@ class WorkspaceViewModel(
     }
 
     private suspend fun attach(opened: OpenedSpace, initialFile: FilePath?, remember: Boolean) {
+        startupPreloader?.clear()
         val restored = sessionRepository.attach(opened.space)
         spaceRepository.activate(opened, remember = remember)
         mutableState.value = mutableState.value.copy(
@@ -180,6 +236,7 @@ class WorkspaceViewModel(
 
     fun closeSpace() {
         viewModelScope.launch {
+            startupPreloader?.clear()
             sessionRepository.flush()
             sessionRepository.detach()
             spaceRepository.close()

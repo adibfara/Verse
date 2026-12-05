@@ -46,6 +46,9 @@ fun WorkspaceEffects(
 ) {
     LaunchedEffect(workspaceViewModel) {
         workspaceViewModel.restores.collect { restore ->
+            if (restore.fromPreload && tabsViewModel.state.value.tabs.isNotEmpty()) {
+                return@collect
+            }
             editorViewModel.flushAndCloseSpace()
             tabsViewModel.restore(restore.state.tabs, restore.state.activeTabIndex)
             restore.initialFile?.let { tabsViewModel.onEvent(TabsEvent.OpenPath(it)) }

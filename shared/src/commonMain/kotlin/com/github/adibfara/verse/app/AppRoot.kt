@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -37,6 +38,7 @@ import com.github.adibfara.verse.core.command.CommandId
 import com.github.adibfara.verse.core.command.CommandRegistry
 import com.github.adibfara.verse.core.command.Commands
 import com.github.adibfara.verse.core.command.commandShortcuts
+import com.github.adibfara.verse.core.common.StartupTimer
 import com.github.adibfara.verse.core.common.currentTimeMillis
 import com.github.adibfara.verse.core.designsystem.theme.MobileUiScale
 import com.github.adibfara.verse.core.designsystem.theme.VerseSizes
@@ -130,28 +132,43 @@ fun AppRoot(
         } else {
             Modifier
         }
-        Box(modifier = Modifier.fillMaxSize().then(windowClip).background(VerseTheme.colors.window)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(windowClip)
+                .background(VerseTheme.colors.window)
+                .drawWithContent {
+                    drawContent()
+                    StartupTimer.finish("first_frame_drawn")
+                },
+        ) {
             when {
                 !appState.isReady -> if (isMobile) StartupLoadingIndicator() else Unit
-                !appState.hasSpace -> SpacePickerScreen(
-                    recentSpaces = appState.recentSpaces,
-                    canChooseFolder = !isMobile || appState.isStorageAccessGranted,
-                    onOpenRecent = workspaceViewModel::openRecent,
-                    onForgetRecent = workspaceViewModel::forgetRecent,
-                    onChooseFolder = workspaceViewModel::chooseFolder,
-                    showStorageOnboarding = isMobile,
-                    isStorageAccessGranted = appState.isStorageAccessGranted,
-                    onRequestStorageAccess = workspaceViewModel::requestStorageAccess,
-                    onUseInternalFolder = workspaceViewModel::openInternalFolder,
-                    windowChrome = windowChrome,
-                )
+                !appState.hasSpace -> {
+                    LaunchedEffect(Unit) { StartupTimer.mark("space_picker_composed") }
+                    SpacePickerScreen(
+                        recentSpaces = appState.recentSpaces,
+                        canChooseFolder = !isMobile || appState.isStorageAccessGranted,
+                        onOpenRecent = workspaceViewModel::openRecent,
+                        onForgetRecent = workspaceViewModel::forgetRecent,
+                        onChooseFolder = workspaceViewModel::chooseFolder,
+                        showStorageOnboarding = isMobile,
+                        isStorageAccessGranted = appState.isStorageAccessGranted,
+                        onRequestStorageAccess = workspaceViewModel::requestStorageAccess,
+                        onUseInternalFolder = workspaceViewModel::openInternalFolder,
+                        windowChrome = windowChrome,
+                    )
+                }
 
-                else -> WorkspaceScreen(
-                    workspaceViewModel = workspaceViewModel,
-                    appState = appState,
-                    isDarkTheme = theme.isDark,
-                    windowChrome = windowChrome,
-                )
+                else -> {
+                    LaunchedEffect(Unit) { StartupTimer.mark("workspace_composed") }
+                    WorkspaceScreen(
+                        workspaceViewModel = workspaceViewModel,
+                        appState = appState,
+                        isDarkTheme = theme.isDark,
+                        windowChrome = windowChrome,
+                    )
+                }
             }
             PlatformFolderPickerOverlay()
         }

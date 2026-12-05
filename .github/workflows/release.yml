@@ -68,11 +68,11 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v5
       - name: Build MSI
-        run: ./gradlew.bat :desktopApp:packageMsi
+        run: ./gradlew.bat :desktopApp:packageReleaseMsi
       - uses: actions/upload-artifact@v4
         with:
           name: Verse-${{ needs.version.outputs.version }}-windows-x64
-          path: desktopApp/build/compose/binaries/main/msi/*.msi
+          path: desktopApp/build/compose/binaries/main-release/msi/*.msi
           if-no-files-found: error
 
   macOS:

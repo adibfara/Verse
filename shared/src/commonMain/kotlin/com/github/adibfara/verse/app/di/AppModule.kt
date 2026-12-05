@@ -1,6 +1,7 @@
 package com.github.adibfara.verse.app.di
 
 import com.github.adibfara.verse.app.ExternalOpenRequests
+import com.github.adibfara.verse.app.StartupPreloader
 import com.github.adibfara.verse.app.WorkspaceViewModel
 import com.github.adibfara.verse.core.command.CommandRegistry
 import com.github.adibfara.verse.core.common.DispatcherProvider
@@ -89,6 +90,16 @@ val appModule = module {
 
     single { AppLifecycleFlusher() }
 
+    single {
+        StartupPreloader(
+            settingsStore = get(),
+            spaceRepository = get(),
+            sessionRepository = get(),
+            dispatchers = get(),
+            scope = get(ApplicationScopeQualifier),
+        )
+    }
+
     viewModel {
         WorkspaceViewModel(
             settingsStore = get(),
@@ -98,6 +109,7 @@ val appModule = module {
             appPaths = get(),
             storagePermission = get(),
             dispatchers = get(),
+            startupPreloader = get(),
         )
     }
 
@@ -108,10 +120,16 @@ val appModule = module {
             settingsStore = get(),
             systemOpener = get(),
             dispatchers = get(),
+            startupPreloader = get(),
         )
     }
 
-    viewModel { TabsViewModel(sessionRepository = get()) }
+    viewModel {
+        TabsViewModel(
+            sessionRepository = get(),
+            startupPreloader = get(),
+        )
+    }
 
     viewModel {
         SearchViewModel(
@@ -127,6 +145,7 @@ val appModule = module {
             spaceRepository = get(),
             settingsStore = get(),
             dispatchers = get(),
+            startupPreloader = get(),
         )
     }
 }

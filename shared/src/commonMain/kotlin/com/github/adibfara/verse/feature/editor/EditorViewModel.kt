@@ -4,8 +4,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.adibfara.verse.app.StartupPreloader
 import com.github.adibfara.verse.core.common.Debouncer
 import com.github.adibfara.verse.core.common.DispatcherProvider
+import com.github.adibfara.verse.core.common.StartupTimer
 import com.github.adibfara.verse.core.filesystem.SpaceFileSystem
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.MarkdownParser
@@ -182,10 +184,18 @@ private fun isPlainTextFormatAction(action: FormatAction): Boolean = when (actio
 
 data class DirtyChange(val path: FilePath, val isDirty: Boolean)
 
+private data class LoadedNoteInputs(
+    val textResult: Result<String>,
+    val isFavorite: Boolean,
+    val isLocked: Boolean,
+    val icon: String?,
+)
+
 class EditorViewModel(
     private val spaceRepository: SpaceRepository,
     private val settingsStore: SettingsStore,
     private val dispatchers: DispatcherProvider,
+    private val startupPreloader: StartupPreloader? = null,
 ) : ViewModel() {
 
     private val parser = MarkdownParser()
@@ -219,6 +229,7 @@ class EditorViewModel(
     private var saveJob: Job? = null
 
     init {
+        hydrateFromPreload()
         viewModelScope.launch {
             spaceRepository.current.collectLatest { opened ->
                 val iconsRepo = opened?.icons ?: return@collectLatest
@@ -543,6 +554,38 @@ class EditorViewModel(
         mutableState.value = mutableState.value.copy(focusContentRequestId = focusRequestCounter)
     }
 
+    private fun hydrateFromPreload() {
+        val preloadedStartup = startupPreloader?.peekCompleted() ?: return
+        val opened = preloadedStartup.openedSpace ?: return
+        val restored = preloadedStartup.workspaceState ?: return
+        val activeTabPath = preloadedStartup.initialFile
+            ?: restored.tabs.getOrNull(restored.activeTabIndex)?.path
+            ?: restored.tabs.firstOrNull()?.path
+            ?: return
+        val preloaded = startupPreloader.consumeActiveNote(opened.space.id, activeTabPath) ?: return
+        val kind = FileKind.fromExtension(activeTabPath.extension)
+        val session = EditorSession(
+            path = activeTabPath,
+            kind = kind,
+            value = TextFieldValue(preloaded.text, TextRange(0)),
+            mode = defaultModeFor(kind),
+            document = preloaded.document,
+            savedText = preloaded.text,
+            isLoaded = true,
+            isFavorite = preloaded.isFavorite,
+            isLocked = preloaded.isLocked,
+            icon = preloaded.icon,
+            history = EditHistory(clock),
+        ).apply {
+            absolutePath = preloaded.absolutePath
+        }
+        sessions[activeTabPath] = session
+        activePath = activeTabPath
+        setTabPreview(activeTabPath, preloaded.text)
+        publish(session)
+        StartupTimer.mark("first_note_published")
+    }
+
     private fun open(path: FilePath, kind: FileKind) {
         val switchingPath = activePath != path
         if (switchingPath) {
@@ -575,6 +618,29 @@ class EditorViewModel(
             history = EditHistory(clock),
         ).also { sessions[path] = it }
 
+        val openedNow = spaceRepository.current.value
+        val preloaded = if (kind.isEditable && openedNow != null) {
+            startupPreloader?.consumeActiveNote(openedNow.space.id, path)
+        } else {
+            null
+        }
+        if (preloaded != null) {
+            session.value = TextFieldValue(preloaded.text, TextRange(0))
+            session.savedText = preloaded.text
+            session.document = preloaded.document
+            session.absolutePath = preloaded.absolutePath
+            session.isFavorite = preloaded.isFavorite
+            session.isLocked = preloaded.isLocked
+            session.icon = preloaded.icon
+            session.isLoaded = true
+            setTabPreview(path, preloaded.text)
+            publish(session)
+            StartupTimer.mark("first_note_published")
+            consumePendingFocus(path)
+            applyDeferredLineJumpIfReady(session)
+            return
+        }
+
         mutableState.value = stateOf(session).copy(isLoading = true)
         if (loadingJobs[path]?.isActive == true) return
 
@@ -599,18 +665,24 @@ class EditorViewModel(
                 removeTabPreview(path)
                 if (activePath == path) {
                     publish(session)
+                    StartupTimer.mark("first_note_published")
                     consumePendingFocus(path)
                 }
                 return@launch
             }
 
-            val (textResult, isFavorite, isLocked) = coroutineScope {
+            val (textResult, isFavorite, isLocked, initialIcon) = coroutineScope {
                 val textDeferred = async { runCatching { fileSystem.readText(path) } }
                 val favoriteDeferred = async { opened.favorites.isFavorite(path) }
                 val lockedDeferred = async { initialLocked(path) }
-                Triple(textDeferred.await(), favoriteDeferred.await(), lockedDeferred.await())
+                val iconDeferred = async { opened.icons.iconFor(path) }
+                LoadedNoteInputs(
+                    textResult = textDeferred.await(),
+                    isFavorite = favoriteDeferred.await(),
+                    isLocked = lockedDeferred.await(),
+                    icon = iconDeferred.await(),
+                )
             }
-            val initialIcon = opened.icons.iconFor(path)
             val text = textResult.getOrElse { failure ->
                 val missing = runCatching { fileSystem.exists(path) }.getOrDefault(true).not()
                 if (missing && activePath == path) {
@@ -643,6 +715,7 @@ class EditorViewModel(
             setTabPreview(path, text)
             if (activePath == path) {
                 publish(session)
+                StartupTimer.mark("first_note_published")
                 consumePendingFocus(path)
                 applyDeferredLineJumpIfReady(session)
             }

@@ -2,6 +2,7 @@ package com.github.adibfara.verse.feature.tabs
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.adibfara.verse.app.StartupPreloader
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
@@ -44,10 +45,21 @@ fun tabIdOf(path: FilePath) = TabId(path.value)
 
 class TabsViewModel(
     private val sessionRepository: WorkspaceSessionRepository,
+    startupPreloader: StartupPreloader? = null,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(TabsUiState())
     val state: StateFlow<TabsUiState> = mutableState.asStateFlow()
+
+    init {
+        startupPreloader?.peekCompleted()?.let { preloaded ->
+            val restored = preloaded.workspaceState
+            if (preloaded.openedSpace != null && restored != null) {
+                restore(restored.tabs, restored.activeTabIndex)
+                preloaded.initialFile?.let { onEvent(TabsEvent.OpenPath(it)) }
+            }
+        }
+    }
 
     fun restore(tabs: List<WorkspaceTab>, activeIndex: Int) {
         val restored = tabs.map { tab ->
