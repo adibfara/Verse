@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseVerticalScrollbar
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
@@ -448,7 +450,6 @@ fun EditorPane(
             }
             EditorStatusBar(
                 stats = state.document.stats,
-                isDirty = state.isDirty,
                 mode = if (state.kind == FileKind.Markdown) state.mode else null,
                 onCycleMode = onCycleMode,
             )
@@ -840,6 +841,7 @@ private fun EditorContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(VerseTheme.sizes.editorBottomPadding)
+                    .testTag(VerseTestTags.EditorBottomTapArea)
                     .then(
                         if (readOnly) {
                             Modifier
@@ -1012,6 +1014,7 @@ private fun PersistentFormatToolbar(
     val colors = VerseTheme.colors
     Row(
         modifier = modifier
+            .testTag(VerseTestTags.PersistentFormatToolbar)
             .background(colors.surfaceRaised, VerseTheme.shapes.medium)
             .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.medium)
             .horizontalScroll(rememberScrollState())
@@ -1037,6 +1040,7 @@ private fun MobileFormatToolbar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .testTag(VerseTestTags.MobileFormatToolbar)
             .background(colors.surfaceRaised)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = VerseTheme.spacing.xs, vertical = VerseTheme.spacing.xxs),

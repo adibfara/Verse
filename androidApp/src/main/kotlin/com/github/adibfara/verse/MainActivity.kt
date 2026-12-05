@@ -77,6 +77,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        flushScope.launch { flushApplicationState() }
+    }
+
     override fun onStop() {
         super.onStop()
         flushScope.launch { flushApplicationState() }

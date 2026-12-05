@@ -44,6 +44,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 
@@ -197,8 +198,8 @@ class EditorFormattingTest {
     }
 
     @Test
-    fun switchingACheckboxToABulletRendersTheBulletGlyph() {
-        assertRenders("- [x] milk", FormatAction.SetLineMarker(LineMarkerKind.Bullet), "• milk")
+    fun switchingACheckboxToABulletRendersTheAlignedPlaceholder() {
+        assertRenders("- [x] milk", FormatAction.SetLineMarker(LineMarkerKind.Bullet), " $TaskBoxPlaceholder  milk")
     }
 
     @Test
@@ -507,11 +508,92 @@ class EditorFormattingTest {
             assertEquals("hello", viewModel.state.value.value.text)
 
             viewModel.onEvent(EditorEvent.TextChanged(TextFieldValue("hello, autosave", TextRange(15))))
-            advanceTimeBy(2_000)
+            advanceTimeBy(4_900)
+            runCurrent()
+
+            assertEquals("hello", fileSystem.readText(FilePath(NotePath)))
+            assertTrue(viewModel.state.value.isDirty)
+
+            advanceTimeBy(200)
             advanceUntilIdle()
 
             assertEquals("hello, autosave", fileSystem.readText(FilePath(NotePath)))
             assertFalse(viewModel.state.value.isDirty)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun switchingFilesPersistsThePreviousDirtyNoteImmediately() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(main)
+        try {
+            val dispatchers = TestDispatchers(main)
+            val settingsStore = SettingsStore(
+                storage = InMemoryFileStorage(),
+                appPaths = TestAppPaths(),
+                dispatchers = dispatchers,
+                scope = CoroutineScope(main),
+            )
+            val secondPath = FilePath("other.md")
+            val fileSystem = InMemorySpaceFileSystem(
+                seed = mapOf(NotePath to "first", secondPath.value to "second"),
+            )
+            val spaceRepository = SpaceRepository(
+                fileSystemFactory = SingleFileSystemFactory(fileSystem),
+                locationResolver = TestLocationResolver(),
+                settingsStore = settingsStore,
+            )
+            spaceRepository.openFolder("memory://space")
+            val viewModel = EditorViewModel(spaceRepository, settingsStore, dispatchers)
+            viewModel.onEvent(EditorEvent.Open(FilePath(NotePath), FileKind.Markdown))
+            advanceUntilIdle()
+
+            viewModel.onEvent(EditorEvent.TextChanged(TextFieldValue("first edited", TextRange(12))))
+            assertEquals("first", fileSystem.readText(FilePath(NotePath)))
+
+            viewModel.onEvent(EditorEvent.Open(secondPath, FileKind.Markdown))
+            runCurrent()
+
+            assertEquals("first edited", fileSystem.readText(FilePath(NotePath)))
+            advanceUntilIdle()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun clearingActivePersistsThePreviousDirtyNoteImmediately() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(main)
+        try {
+            val dispatchers = TestDispatchers(main)
+            val settingsStore = SettingsStore(
+                storage = InMemoryFileStorage(),
+                appPaths = TestAppPaths(),
+                dispatchers = dispatchers,
+                scope = CoroutineScope(main),
+            )
+            val fileSystem = InMemorySpaceFileSystem(seed = mapOf(NotePath to "before"))
+            val spaceRepository = SpaceRepository(
+                fileSystemFactory = SingleFileSystemFactory(fileSystem),
+                locationResolver = TestLocationResolver(),
+                settingsStore = settingsStore,
+            )
+            spaceRepository.openFolder("memory://space")
+            val viewModel = EditorViewModel(spaceRepository, settingsStore, dispatchers)
+            viewModel.onEvent(EditorEvent.Open(FilePath(NotePath), FileKind.Markdown))
+            advanceUntilIdle()
+
+            viewModel.onEvent(EditorEvent.TextChanged(TextFieldValue("after", TextRange(5))))
+            assertEquals("before", fileSystem.readText(FilePath(NotePath)))
+
+            viewModel.onEvent(EditorEvent.ClearActive)
+            runCurrent()
+
+            assertEquals("after", fileSystem.readText(FilePath(NotePath)))
+            advanceUntilIdle()
         } finally {
             Dispatchers.resetMain()
         }

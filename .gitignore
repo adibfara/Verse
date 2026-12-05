@@ -18,3 +18,14 @@ captures
 **/xcshareddata/WorkspaceSettings.xcsettings
 node_modules/
 keystore.properties
+ui-captures/
+**/ui-captures/
+test-results/
+**/test-results/
+test-output/
+**/test-output/
+*.png
+!androidApp/src/main/res/**/*.png
+!desktopApp/icons/**/*.png
+!desktopApp/src/main/resources/**/*.png
+!shared/src/**/composeResources/**/*.png

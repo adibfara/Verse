@@ -106,9 +106,9 @@ private val EditorModesOrder = listOf(
 )
 
 private val AutoSaveDelaysOrder = listOf(
-    300L to "Fast",
-    800L to "Normal",
-    2000L to "Relaxed",
+    2000L to "Fast",
+    5000L to "Normal",
+    10000L to "Relaxed",
 )
 
 private val LockBehaviorsOrder = listOf(

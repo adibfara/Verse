@@ -4,9 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicTextField
@@ -56,6 +54,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -67,6 +66,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.LineMarkerKind
@@ -96,6 +96,7 @@ import com.github.adibfara.verse.core.markdown.specialSpanAt
 import com.github.adibfara.verse.core.markdown.taskCaretRange
 import com.github.adibfara.verse.core.platform.ImeBufferMirror
 import com.github.adibfara.verse.core.platform.ListAwareImeInput
+import com.github.adibfara.verse.core.platform.rememberImeBottomPx
 import com.github.adibfara.verse.feature.editor.RevealRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -238,7 +239,7 @@ private fun MaskedMarkdownField(
     val editorBody = VerseTheme.typography.editorBody
     val codeBlockCornerRadius = VerseTheme.sizes.codeBlockCornerRadius
     val clipboard = LocalClipboardManager.current
-    val edits = remember(document) { maskEditsFor(document, collapseBlankLines = true) }
+    val edits = remember(document) { maskEditsFor(document) }
     val masked = remember(document, edits, value.text, revealedLine) {
         maskDocument(document, edits, value.text, revealedLine)
     }
@@ -300,6 +301,7 @@ private fun MaskedMarkdownField(
     }
 
     val density = LocalDensity.current
+    val bodyFontSizePx = with(density) { editorBody.fontSize.toPx() }
     val viewportPx = if (viewportHeight == Dp.Unspecified) 0f else with(density) { viewportHeight.toPx() }
     val currentViewportPx = rememberUpdatedState(viewportPx)
 
@@ -309,15 +311,19 @@ private fun MaskedMarkdownField(
     val labelStyle = VerseTheme.typography.uiSmall
     val checkPath = remember { Path() }
     val labelCache = remember(measurer, labelStyle) { mutableMapOf<String, TextLayoutResult>() }
+    val listMarkerCache = remember(measurer, editorBody) { mutableMapOf<String, TextLayoutResult>() }
     val decorations = remember(
         colors,
         measurer,
         copyPainter,
         checkPainter,
         labelStyle,
+        editorBody,
         checkPath,
         labelCache,
+        listMarkerCache,
         codeBlockCornerRadius,
+        bodyFontSizePx,
     ) {
         Modifier.drawBlockDecorations(
             maskedOf = { currentMasked.value },
@@ -326,12 +332,15 @@ private fun MaskedMarkdownField(
             viewportHeightPx = { currentViewportPx.value },
             measurer = measurer,
             labelCache = labelCache,
+            listMarkerCache = listMarkerCache,
             checkPath = checkPath,
             copyPainter = copyPainter,
             checkPainter = checkPainter,
             copiedBlockStartOf = { copiedBlockStart.value },
             labelStyle = labelStyle,
+            listMarkerStyle = editorBody,
             codeBlockCornerRadius = codeBlockCornerRadius,
+            bodyFontSizePx = bodyFontSizePx,
             codeBackground = colors.codeBackground,
             codeBorder = colors.border,
             labelColor = colors.textMuted,
@@ -339,6 +348,7 @@ private fun MaskedMarkdownField(
             outline = colors.textSecondary,
             fill = colors.accent,
             check = colors.textOnAccent,
+            bullet = colors.listMarker,
             rule = colors.borderStrong,
             quoteBar = colors.quoteBar,
             headingDivider = colors.border.copy(alpha = 0.6f),
@@ -414,7 +424,7 @@ private fun MaskedMarkdownField(
     val cursorBrush = remember(colors) { SolidColor(colors.caret) }
 
     val caretMargin = with(density) { VerseTheme.spacing.xl.toPx() }
-    val keyboardInset = WindowInsets.ime.getBottom(density)
+    val keyboardInset = rememberImeBottomPx()
     val bringCaretIntoView = remember { BringIntoViewRequester() }
     val lastBroughtCaret = remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val lastReveal = remember { mutableStateOf<Int?>(null) }
@@ -469,6 +479,7 @@ private fun MaskedMarkdownField(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag(VerseTestTags.EditorBody)
                     .bringIntoViewRequester(bringCaretIntoView)
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                     .then(taps)
@@ -649,7 +660,7 @@ fun RawMarkdownField(
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
     val density = LocalDensity.current
     val caretMargin = with(density) { VerseTheme.spacing.xl.toPx() }
-    val keyboardInset = WindowInsets.ime.getBottom(density)
+    val keyboardInset = rememberImeBottomPx()
     val bringCaretIntoView = remember { BringIntoViewRequester() }
     val currentValue = rememberUpdatedState(value)
     val currentBackspaceAtStart = rememberUpdatedState(onBackspaceAtStart)
@@ -743,6 +754,7 @@ fun RawMarkdownField(
                 if (imeMirror.applyingFixup) onImeFixup(next) else onValueChange(next)
             },
             modifier = modifier
+                .testTag(VerseTestTags.EditorBody)
                 .bringIntoViewRequester(bringCaretIntoView)
                 .then(searchHighlights)
                 .drawRevealHighlight(
@@ -1011,6 +1023,8 @@ private const val BoxCornerRatio = 0.3f
 private const val BoxStrokeRatio = 0.11f
 private const val BoxBaselineRatio = 0.34f
 private const val CheckStrokeRatio = 0.15f
+private const val BulletRadiusRatio = 0.19f
+private const val BulletBaselineRatio = 0.31f
 private const val CodeCopyRatio = 0.62f
 private const val CodeGutterRatio = 0.3f
 private const val CodeCornerRatio = 0.35f
@@ -1126,12 +1140,15 @@ private fun Modifier.drawBlockDecorations(
     viewportHeightPx: () -> Float,
     measurer: TextMeasurer,
     labelCache: MutableMap<String, TextLayoutResult>,
+    listMarkerCache: MutableMap<String, TextLayoutResult>,
     checkPath: Path,
     copyPainter: Painter,
     checkPainter: Painter,
     copiedBlockStartOf: () -> Int?,
     labelStyle: TextStyle,
+    listMarkerStyle: TextStyle,
     codeBlockCornerRadius: Dp,
+    bodyFontSizePx: Float,
     codeBackground: Color,
     codeBorder: Color,
     labelColor: Color,
@@ -1139,6 +1156,7 @@ private fun Modifier.drawBlockDecorations(
     outline: Color,
     fill: Color,
     check: Color,
+    bullet: Color,
     rule: Color,
     quoteBar: Color,
     headingDivider: Color,
@@ -1305,6 +1323,45 @@ private fun Modifier.drawBlockDecorations(
         drawTaskBox(checkPath, glyph, baseline, task.checked, outline, fill, check)
     }
 
+    val bulletRadius = bodyFontSizePx * BulletRadiusRatio
+    if (bulletRadius > 0f && limit > 0) {
+        val originalText = masked.mask.originalText
+        masked.styles.forEach { styled ->
+            if (styled.kind != StyleKind.ListMarker) return@forEach
+            val range = masked.transformedRangeOf(styled.range)
+            if (range.length <= 0) return@forEach
+            val placeholderIndex = listMarkerPlaceholderIndexIn(transformed, range.start, range.end)
+            if (placeholderIndex < 0) return@forEach
+            val line = layout.getLineForOffset(placeholderIndex)
+            if (line < visibleLines.first || line > visibleLines.last) return@forEach
+            val glyph = boundingBoxOf(layout, MdRange(placeholderIndex, placeholderIndex + 1), transformed.length)
+                ?: return@forEach
+            val baseline = layout.getLineBaseline(line)
+            val centerX = (glyph.left + glyph.right) / 2f
+            val token = listMarkerTokenOf(originalText, styled.range)
+            if (token.length == 1 && (token[0] == '-' || token[0] == '*' || token[0] == '+')) {
+                drawCircle(
+                    color = bullet,
+                    radius = bulletRadius,
+                    center = Offset(
+                        x = centerX,
+                        y = baseline - bodyFontSizePx * BulletBaselineRatio,
+                    ),
+                )
+            } else if (token.isNotEmpty()) {
+                val measured = listMarkerCache.getOrPut(token) { measurer.measure(token, listMarkerStyle) }
+                drawText(
+                    textLayoutResult = measured,
+                    color = bullet,
+                    topLeft = Offset(
+                        x = centerX - measured.size.width / 2f,
+                        y = baseline - measured.firstBaseline,
+                    ),
+                )
+            }
+        }
+    }
+
     masked.rules.forEach { range ->
         val collapsed = masked.transformedRangeOf(range)
         if (collapsed.length != 0) return@forEach
@@ -1348,6 +1405,15 @@ private fun Modifier.drawBlockDecorations(
     }
 
     grids.forEach { grid -> drawTableGrid(grid, tableLine) }
+}
+
+private fun listMarkerTokenOf(text: String, range: MdRange): String {
+    val end = range.end.coerceIn(0, text.length)
+    var start = range.start.coerceIn(0, end)
+    while (start < end && (text[start] == ' ' || text[start] == '\t')) start++
+    var tokenEnd = start
+    while (tokenEnd < end && text[tokenEnd] != ' ' && text[tokenEnd] != '\t') tokenEnd++
+    return if (tokenEnd > start) text.substring(start, tokenEnd) else ""
 }
 
 private class RowBounds(

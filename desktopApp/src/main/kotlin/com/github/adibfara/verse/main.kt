@@ -1,8 +1,10 @@
 package com.github.adibfara.verse
 
 import androidx.compose.foundation.window.WindowDraggableArea
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -20,7 +22,11 @@ import java.awt.dnd.DnDConstants
 import java.awt.dnd.DropTarget
 import java.awt.dnd.DropTargetAdapter
 import java.awt.dnd.DropTargetDropEvent
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -71,6 +77,21 @@ fun main(args: Array<String>) {
                     onClose = flushAndExit,
                     draggableArea = { content -> WindowDraggableArea { content() } },
                 )
+            }
+
+            val flushScope = rememberCoroutineScope()
+            DisposableEffect(window) {
+                val listener = object : WindowAdapter() {
+                    override fun windowDeactivated(e: WindowEvent?) {
+                        flushScope.launch(Dispatchers.IO) { flushApplicationState() }
+                    }
+
+                    override fun windowIconified(e: WindowEvent?) {
+                        flushScope.launch(Dispatchers.IO) { flushApplicationState() }
+                    }
+                }
+                window.addWindowListener(listener)
+                onDispose { window.removeWindowListener(listener) }
             }
 
             LaunchedEffect(window) {

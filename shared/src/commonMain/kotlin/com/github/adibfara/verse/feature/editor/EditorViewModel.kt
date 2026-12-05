@@ -396,11 +396,18 @@ class EditorViewModel(
     }
 
     private fun clearActive() {
+        flushSession(activeSession())
         activePath = null
         pendingLineJump = null
         findOpen = false
         findShowReplace = false
         mutableState.value = EditorUiState()
+    }
+
+    private fun flushSession(session: EditorSession?) {
+        if (session == null || !session.isLoaded || !session.isDirty) return
+        val fileSystem = spaceRepository.current.value?.fileSystem ?: return
+        viewModelScope.launch { save(session, fileSystem) }
     }
 
     private fun requestFocusContent(path: FilePath) {
@@ -418,6 +425,7 @@ class EditorViewModel(
     private fun open(path: FilePath, kind: FileKind) {
         val switchingPath = activePath != path
         if (switchingPath) {
+            flushSession(activeSession())
             findOpen = false
             findShowReplace = false
             if (pendingLineJump?.path != path) pendingLineJump = null

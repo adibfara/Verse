@@ -51,7 +51,7 @@ data class AppSettings(
     val editorFontSize: Float = 16.5f,
     val defaultEditorMode: EditorMode = EditorMode.Preview,
     val sortOrder: SortOrder = SortOrder.NameAscending,
-    val autoSaveDelayMillis: Long = 800L,
+    val autoSaveDelayMillis: Long = 5000L,
     val showStatusBar: Boolean = true,
     val showFormattingToolbar: Boolean = true,
     val lockBehavior: LockBehavior = LockBehavior.RememberPerFile,

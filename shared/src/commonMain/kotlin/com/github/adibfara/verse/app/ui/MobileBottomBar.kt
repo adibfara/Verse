@@ -21,9 +21,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import com.github.adibfara.verse.core.designsystem.component.VerseFloatingBar
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 
@@ -41,7 +43,7 @@ fun MobileBottomBar(
     attachOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    VerseFloatingBar(modifier = modifier) {
+    VerseFloatingBar(modifier = modifier.testTag(VerseTestTags.MobileBottomBar)) {
         BottomBarAction(icon = VerseIcons.Search, label = "Search", onClick = onSearch)
         BottomBarAction(icon = VerseIcons.Plus, label = "New note", onClick = onAdd)
         AttachBarAction(expanded = attachOpen, onClick = onAttach)

@@ -275,7 +275,13 @@ actual fun createSpeechRecognition(): SpeechRecognition = JvmSpeechRecognition()
 
 actual fun createImagePicker(): ImagePicker = JvmImagePicker()
 
-actual fun currentPlatformKind(): PlatformKind = PlatformKind.Desktop
+internal object JvmPlatformOverride {
+    @Volatile
+    var platformKind: PlatformKind? = null
+}
+
+actual fun currentPlatformKind(): PlatformKind =
+    JvmPlatformOverride.platformKind ?: PlatformKind.Desktop
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit

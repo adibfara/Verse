@@ -36,9 +36,9 @@ class MaskReplacementTest {
     private val box = TaskBoxPlaceholder
 
     @Test
-    fun bulletsBecomeGlyphsAndCheckboxesBecomeBoxes() {
+    fun bulletsAndCheckboxesReserveIdenticalPlaceholderWidth() {
         val masked = maskedWith("- bullet\n- [ ] open\n- [x] done\n", null)
-        assertEquals("• bullet\n $box  open\n $box  done\n", masked.transformedText)
+        assertEquals(" $box  bullet\n $box  open\n $box  done\n", masked.transformedText)
     }
 
     @Test
@@ -63,9 +63,9 @@ class MaskReplacementTest {
     }
 
     @Test
-    fun orderedListsKeepTheirNumbers() {
-        val masked = maskedWith("1. first\n2. second\n", null)
-        assertEquals("1. first\n2. second\n", masked.transformedText)
+    fun shortOrderedListsReserveIdenticalPlaceholderWidth() {
+        val masked = maskedWith("1. first\n2. second\n100. wide\n", null)
+        assertEquals(" $box  first\n $box  second\n100. wide\n", masked.transformedText)
     }
 
     @Test

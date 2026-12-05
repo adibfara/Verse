@@ -82,7 +82,6 @@ class MarkdownParser {
     }
 }
 
-private const val BulletGlyph = "•"
 private val TaskBoxReplacement = " $TaskBoxPlaceholder "
 private val CodeIndent = " ".repeat(CodeIndentSpaces)
 
@@ -695,6 +694,12 @@ private fun skipSpacesFrom(text: String, start: Int): Int {
     return index
 }
 
+private fun nonSpaceEndFrom(text: String, start: Int, limit: Int): Int {
+    var index = start.coerceIn(0, limit)
+    while (index < limit && text[index] != ' ' && text[index] != '\t') index++
+    return index
+}
+
 private fun lineEndFrom(text: String, start: Int): Int {
     var index = start.coerceIn(0, text.length)
     while (index < text.length && text[index] != '\n') index++
@@ -734,14 +739,15 @@ private fun buildDecorations(
             continue
         }
         if (markerStart < styled.range.end) {
+            val tokenEnd = nonSpaceEndFrom(text, markerStart, styled.range.end)
+            val tokenLength = tokenEnd - markerStart
             val first = text[markerStart]
-            if (first == '-' || first == '*' || first == '+') {
-                val trailing = if (markerStart + 1 < styled.range.end) {
-                    text.substring(markerStart + 1, styled.range.end)
-                } else {
-                    ""
-                }
-                decorations.add(MaskEdit(MdRange(markerStart, styled.range.end), BulletGlyph + trailing))
+            val isBullet = tokenLength == 1 && (first == '-' || first == '*' || first == '+')
+            val isShortOrdered = tokenLength in 2..3 &&
+                first.isDigit() &&
+                (text[tokenEnd - 1] == '.' || text[tokenEnd - 1] == ')')
+            if (isBullet || isShortOrdered) {
+                decorations.add(MaskEdit(MdRange(markerStart, tokenEnd), TaskBoxReplacement))
             }
         }
     }

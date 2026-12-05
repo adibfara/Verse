@@ -8,13 +8,11 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.sp
 import com.github.adibfara.verse.core.markdown.MarkerMask
 import com.github.adibfara.verse.core.markdown.MaskedDocument
-import com.github.adibfara.verse.core.markdown.SpacingBlockKind
-import com.github.adibfara.verse.core.markdown.analyzeLineSpacing
-import com.github.adibfara.verse.core.markdown.isRtlLine
+import com.github.adibfara.verse.core.markdown.StyleKind
+import com.github.adibfara.verse.core.markdown.TaskBoxPlaceholder
 
 class MarkdownVisualTransformation(
     private val masked: MaskedDocument,
@@ -33,57 +31,35 @@ class MarkdownVisualTransformation(
 
     private fun build(): TransformedText {
         val mask = masked.mask
-        val lineSpecs = analyzeLineSpacing(masked)
-        val textLength = mask.transformedText.length
+        val transformedText = mask.transformedText
+        val textLength = transformedText.length
         val annotated = buildAnnotatedString {
-            append(mask.transformedText)
+            append(transformedText)
+            var lastParagraphEnd = 0
             masked.styles.forEach { styled ->
-                val start = mask.originalToTransformed(styled.range.start)
-                val end = mask.originalToTransformed(styled.range.end)
+                val start = mask.originalToTransformed(styled.range.start).coerceIn(0, textLength)
+                val end = mask.originalToTransformed(styled.range.end).coerceIn(start, textLength)
                 if (end > start) {
                     addStyle(styles.spanFor(styled.kind), start, end)
-                }
-            }
-            lineSpecs.forEach { spec ->
-                val start = spec.start.coerceIn(0, textLength)
-                val end = spec.end.coerceIn(start, textLength)
-                if (end > start) {
-                    val lineHeightStyle = if (spec.extraTopEm > 0f) {
-                        LineHeightStyle(
-                            alignment = LineHeightStyle.Alignment.Bottom,
-                            trim = LineHeightStyle.Trim.FirstLineTop,
-                        )
-                    } else {
-                        LineHeightStyle(
-                            alignment = LineHeightStyle.Alignment.Proportional,
-                            trim = LineHeightStyle.Trim.Both,
-                        )
-                    }
-                    val textIndent = when (spec.blockKind) {
-                        SpacingBlockKind.ListItemTight, SpacingBlockKind.ListItemLoose -> {
-                            if (spec.indentLevel > 0) {
-                                TextIndent(
-                                    firstLine = (spec.indentLevel * 20).sp,
-                                    restLine = (spec.indentLevel * 20 + 14).sp,
-                                )
-                            } else {
-                                TextIndent(restLine = 14.sp)
-                            }
+                    if (styled.kind.isHeading) {
+                        var paraEnd = end
+                        while (paraEnd > start && transformedText[paraEnd - 1] == '\n') paraEnd--
+                        if (paraEnd > start && start >= lastParagraphEnd) {
+                            addStyle(
+                                style = ParagraphStyle(
+                                    lineHeight = (bodyFontSizeSp * headingLineHeightEm(styled.kind)).sp,
+                                    lineHeightStyle = LineHeightStyle(
+                                        alignment = LineHeightStyle.Alignment.Center,
+                                        trim = LineHeightStyle.Trim.None,
+                                    ),
+                                    textDirection = TextDirection.Content,
+                                ),
+                                start = start,
+                                end = paraEnd,
+                            )
+                            lastParagraphEnd = paraEnd
                         }
-
-                        SpacingBlockKind.Blockquote -> TextIndent(firstLine = 12.sp, restLine = 12.sp)
-                        else -> null
                     }
-                    addStyle(
-                        style = ParagraphStyle(
-                            lineHeight = (bodyFontSizeSp * (spec.lineHeightEm + spec.extraTopEm)).sp,
-                            lineHeightStyle = lineHeightStyle,
-                            textDirection = if (spec.isRtl) TextDirection.Rtl else TextDirection.Ltr,
-                            textIndent = textIndent,
-                        ),
-                        start = start,
-                        end = end,
-                    )
                 }
             }
         }
@@ -91,42 +67,28 @@ class MarkdownVisualTransformation(
     }
 }
 
+private fun headingLineHeightEm(kind: StyleKind): Float = when (kind) {
+    StyleKind.Heading1 -> 2.3f
+    StyleKind.Heading2 -> 1.9f
+    StyleKind.Heading3 -> 1.7f
+    else -> 1.6f
+}
+
+internal fun listMarkerPlaceholderIndexIn(text: CharSequence, start: Int, end: Int): Int {
+    val clampedStart = start.coerceIn(0, text.length)
+    val clampedEnd = end.coerceIn(clampedStart, text.length)
+    for (index in clampedStart until clampedEnd) {
+        if (text[index] == TaskBoxPlaceholder) return index
+    }
+    return -1
+}
+
 class RtlOnlyVisualTransformation(
     private val sourceText: String,
 ) : VisualTransformation {
 
-    private val transformed: TransformedText by lazy { build(sourceText) }
-
     override fun filter(text: AnnotatedString): TransformedText =
-        if (text.text == sourceText) transformed else build(text.text)
-
-    private fun build(text: String): TransformedText {
-        val length = text.length
-        val annotated = buildAnnotatedString {
-            append(text)
-            var lineStart = 0
-            while (lineStart < length) {
-                var contentEnd = lineStart
-                while (contentEnd < length && text[contentEnd] != '\n') contentEnd++
-                val rangeEnd = if (contentEnd < length) contentEnd + 1 else contentEnd
-                if (rangeEnd > lineStart) {
-                    addStyle(
-                        style = ParagraphStyle(
-                            textDirection = if (isRtlLine(text, lineStart, contentEnd)) {
-                                TextDirection.Rtl
-                            } else {
-                                TextDirection.Ltr
-                            },
-                        ),
-                        start = lineStart,
-                        end = rangeEnd,
-                    )
-                }
-                lineStart = rangeEnd
-            }
-        }
-        return TransformedText(annotated, OffsetMapping.Identity)
-    }
+        TransformedText(text, OffsetMapping.Identity)
 }
 
 private class MaskOffsetMapping(private val mask: MarkerMask) : OffsetMapping {

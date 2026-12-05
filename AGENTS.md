@@ -13,7 +13,7 @@ do not auto-load every package doc on every turn). Read **only** the doc(s) rele
 
 - **Index:** [.docs/README.md](.docs/README.md)
 - **App, Hosts &
-  Tests:** [.docs/app.md](.docs/app.md) · [.docs/desktop.md](.docs/desktop.md) · [.docs/android.md](.docs/android.md) · [.docs/testing.md](.docs/testing.md)
+  Tests:** [.docs/app.md](.docs/app.md) · [.docs/desktop.md](.docs/desktop.md) · [.docs/android.md](.docs/android.md) · [.docs/testing.md](.docs/testing.md) · [.docs/testing-ui.md](.docs/testing-ui.md)
 -
 **Core:** [.docs/core/overview.md](.docs/core/overview.md) · [.docs/core/markdown.md](.docs/core/markdown.md) · [.docs/core/filesystem.md](.docs/core/filesystem.md) · [.docs/core/command.md](.docs/core/command.md) · [.docs/core/designsystem.md](.docs/core/designsystem.md) · [.docs/core/persistence.md](.docs/core/persistence.md) · [.docs/core/platform.md](.docs/core/platform.md)
 -
@@ -37,6 +37,8 @@ a Compose UI / material3 import in a ViewModel, UiState or use case all fail the
 ./gradlew :shared:jvmTest --tests "*MarkerMaskTest*"            # one test class
 ./gradlew :shared:jvmTest --tests "*MarkerMaskTest.maskHidesEmphasisMarkers"   # one test
 ./gradlew :shared:jvmTest --tests "*HouseStyleTest*"            # mechanical house-style rules
+./gradlew :shared:uiTest                                        # headless Desktop & Mobile UI screenshot scenarios
+./gradlew :shared:uiTest --tests "*MobileChecklistScenarioTest*"   # one UI scenario
 ./gradlew :shared:testAndroidHostTest           # Android host tests
 ```
 
@@ -51,6 +53,7 @@ driven, so any such attempt is wasted time and a stuck process, not a verificati
 Verify the way the project already does — with tests:
 
 - `./gradlew :shared:jvmTest` for anything in `:shared` (compiles the whole module, so it is also your build check).
+- `./gradlew :shared:uiTest` (see the `verse-ui-capture` skill / [.docs/testing-ui.md](.docs/testing-ui.md)) for headless Desktop & Mobile UI screenshot scenarios and state snapshots (`shared/build/ui-captures/`).
 - `./gradlew :shared:testAndroidHostTest` when the change touches code the Android target also compiles.
 - `./gradlew :androidApp:assembleDebug` only when you actually need the Android build to type-check.
 
@@ -146,26 +149,11 @@ typing-idle quiet window so typing is never obstructed.
 
 Its buttons are tapped through `detectTapGestures`, **not** `Modifier.clickable`: clickable is focusable and requests focus on press, which pulled focus out of the editor on every toggle. Nothing in the toolbar is a focus target, and the `Popup` is `focusable = false`, so the caret never leaves the text field. Do not "fix" these back to `clickable`/`VerseIconButton`.
 
-A format action **parses synchronously** before publishing (`applyFormat` in `EditorViewModel`, which then calls `textChanged(reparse = false)`). This is the one place the 80 ms parse debounce is deliberately bypassed, and it is not an optimisation — it is the only way the published `value.text` and `document.text` can be the *same* text in the same frame. Publish them out of step and the inserted `# `, `**` or `- [ ] ` is text no marker edit covers yet, so it renders literally for one debounce before snapping to the hidden form. In Preview there is no middle ground: raw markers must never be on screen. `EditorFormattingTest` pins this by masking the published state and asserting no marker character survives; every one of its cases fails if the synchronous parse is removed. (This is the same disease `documentWithTaskToggled` cures for checkbox clicks — that one gets away with an in-place document rewrite only because `[ ]` → `[x]` is length-preserving.)
+A format action **parses synchronously** before publishing (`applyFormat` in `EditorViewModel`, calling `textChanged(reparse = false)`) so `value.text` and `document.text` match in the same frame and no raw markers flash in Preview (`EditorFormattingTest` pins this). Edits live in `core/markdown/MarkdownFormatting.kt` as pure `Splice`-based `FormatAction`s (`MarkdownFormattingTest`) that map the user's existing caret/selection without imposing a new selection; inline toggles match delimiter run length, and `SetLineMarker` restyles the contiguous list block (collapsed caret) or touched lines (expanded selection).
 
-Its edits go through `core/markdown/MarkdownFormatting.kt` — pure `String` → `TextEdit` functions behind one `FormatAction`, so there is no Compose in the formatting logic and it is all unit-testable (`MarkdownFormattingTest`). Every action describes itself as a list of non-overlapping `Splice`s rather than returning a finished string, so one `mapOffset` maps the **caret the user already had** through the edit. Formatting must never impose a selection or move the caret off its character: a collapsed caret stays collapsed, an existing selection keeps covering the same words. Insertions use selection affinity — the selection start is pushed right and its end held left — which is what keeps a wrap from swallowing its own closing marker; a caret inside a prefix that gets deleted lands at the content start. Inline toggles match delimiter **run length** at the boundary rather than a prefix, which is why toggling italic on `**x**` nests to `***x***` instead of eating one of bold's stars. Line markers (`SetLineMarker`) are selection-driven: a collapsed caret restyles the whole contiguous list block, an expanded selection restyles exactly the touched lines — every content line gets the kind unless all of them already have it, in which case it is removed. The three kinds are exclusive, so ordered replaces a checkbox instead of nesting under it. Splices rewrite only the line's prefix, preserving indentation; content is untouched.
+Up/Down arrows (`verticalCaretKeys`) map through the transformed `TextLayoutResult` with a preserved goal column so vertical movement never gets stuck on headings.
 
-Up/Down arrows are also handled there (`verticalCaretKeys`) instead of by Compose. The built-in vertical movement was reported stuck on heading lines — pressing Down did nothing — which is the shape of trouble you get driving it through a lossy `OffsetMapping` and mixed font sizes. Rather than depend on its internals, ours maps the caret into transformed space, picks the neighbouring line off the layout, and maps the hit offset back, keeping a goal column so repeated presses do not drift when crossing a large heading. Shift/Ctrl/Alt arrows still fall through to the default.
-
-Enter continues a list, and it has **two** entry points because a Return key is not one thing. A hardware Return arrives
-as a key event, so `Modifier.enterContinuesList` in `MarkdownFields.kt` catches `Key.Enter` (no modifiers, caret on a
-line that `lineMarkerKindAt` calls a list item) and fires `FormatAction.ContinueList(caret)`; it consumes the event, so
-the field never inserts a newline of its own. A soft keyboard is handled one layer lower, inside the field's Android
-`InputConnection` (`ListAwareImeInput` in `core/platform`, logic in `core/markdown/ImeEdits.kt`): its Return key events
-go to `imeKeyEdit`, and its committed text is checked when each keyboard batch closes by `imeBatchFixup`, which uses
-`insertedNewlineOffset` to find the single newline the batch inserted (never "the caret sits right after a `\n`": an IME
-may commit extra characters with the Return). The rewrite is applied through the same connection, so it goes through
-Compose's `EditProcessor` and can never be reverted by a keyboard working on a stale buffer — the reason list editing
-used to fail mid-word on SwiftKey. [.docs/feature/editor.md](.docs/feature/editor.md) has the full rules. Neither path
-can be dropped by gating on the file kind: `continueLists` is only true for `FileKind.Markdown`, because
-`RawMarkdownField` also renders plain `.txt`, where swallowing Enter would leave the file uneditable.
-
-`FormatAction.ContinueList(caretOffset)` inserts the line break itself (`enterEdit`), so it is the key path; `continueListAfterNewline(text, newlineOffset, selection)` is the same continuation for a newline that already exists, and is what the IME path calls. Both land in `continuationEdit`, which reads the line *above* the newline and re-emits its marker there, preserving indentation and the bullet character, bumping an ordered number, and always emitting an unchecked task. An empty item ends the list instead: the prefix is deleted, leaving the blank line the newline already made. "Empty" means the prefix is exactly canonical, which is what makes `- ` end the list while `-  ` (a second space) still continues it. It skips a line that already starts with the marker, so the key path publishing first and an IME echo arriving second cannot double it. Everything goes through `applyFormatTo`/`publishEdit`, so the synchronous parse keeps `value.text` and `document.text` equal and no marker is ever rendered raw.
+Enter continues a list via **two** entry points (`FormatAction.ContinueList` for hardware `Key.Enter` in `MarkdownFields.kt`, and `ListAwareImeInput` / `core/markdown/ImeEdits.kt` for Android soft keyboards); both route through `continuationEdit` and synchronous parsing. See [.docs/feature/editor.md](.docs/feature/editor.md) and [.docs/core/markdown.md](.docs/core/markdown.md) for the full IME, task-marker, and masking rules.
 
 Known limit: a text field still cannot host real widgets, so inline images do not render in any mode. Closing that gap requires a block-based editor (one composable per block), which is a deliberate non-goal of the current design.
 

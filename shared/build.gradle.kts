@@ -9,7 +9,22 @@ plugins {
 }
 
 kotlin {
-    jvm()
+    val uiTestComposeDesktop = compose.desktop.currentOs
+    jvm {
+        val mainCompilation = compilations.getByName("main")
+        compilations.create("uiTest") {
+            associateWith(mainCompilation)
+            defaultSourceSet {
+                dependencies {
+                    implementation(libs.kotlin.test)
+                    implementation(libs.kotlin.testJunit)
+                    implementation(libs.kotlinx.coroutinesTest)
+                    implementation(libs.compose.uiTest)
+                    implementation(uiTestComposeDesktop)
+                }
+            }
+        }
+    }
 
     android {
         namespace = "com.github.adibfara.verse.shared"
@@ -70,4 +85,16 @@ kotlin {
             implementation(libs.kotlinx.coroutinesTest)
         }
     }
+}
+
+val jvmUiTestCompilation = kotlin.jvm().compilations.getByName("uiTest")
+
+tasks.register<Test>("uiTest") {
+    group = "verification"
+    description = "Runs headless Desktop and Mobile UI screenshot scenarios."
+    testClassesDirs = jvmUiTestCompilation.output.classesDirs
+    classpath = jvmUiTestCompilation.output.allOutputs + jvmUiTestCompilation.runtimeDependencyFiles
+    systemProperty("verse.uiCapturesDir", layout.buildDirectory.dir("ui-captures").get().asFile.absolutePath)
+    systemProperty("java.awt.headless", "true")
+    outputs.upToDateWhen { false }
 }

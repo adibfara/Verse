@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,13 +30,11 @@ private const val WordsPerMinute = 200
 @Composable
 fun EditorStatusBar(
     stats: DocumentStats,
-    isDirty: Boolean,
     modifier: Modifier = Modifier,
     mode: EditorMode? = null,
     onCycleMode: (() -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
-    val dotSize = VerseTheme.spacing.xs + VerseTheme.spacing.xxs
     Column(modifier = modifier.fillMaxWidth()) {
         VerseDivider()
         Row(
@@ -48,24 +45,6 @@ fun EditorStatusBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.lg, Alignment.End),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(dotSize)
-                        .background(
-                            color = if (isDirty) colors.accent else colors.statusSaved,
-                            shape = VerseTheme.shapes.round,
-                        ),
-                )
-                VerseText(
-                    text = if (isDirty) "Unsaved" else "Saved",
-                    style = VerseTheme.typography.uiSmall,
-                    color = if (isDirty) colors.accent else colors.textMuted,
-                )
-            }
             if (stats.words > 0) {
                 val minutes = ((stats.words + WordsPerMinute - 1) / WordsPerMinute).coerceAtLeast(1)
                 VerseText(
