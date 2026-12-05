@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -63,6 +64,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseKeycap
 import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
+import com.github.adibfara.verse.core.designsystem.component.VerseSegmentedControl
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileKind
@@ -119,163 +121,230 @@ fun SearchOverlay(
         }
     }
 
+    val keyNavigationModifier = Modifier.onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        when (event.key) {
+            Key.DirectionDown -> {
+                onMoveSelection(1)
+                true
+            }
+
+            Key.DirectionUp -> {
+                onMoveSelection(-1)
+                true
+            }
+
+            Key.PageDown -> {
+                onMoveSelection(PageJumpCount)
+                true
+            }
+
+            Key.PageUp -> {
+                onMoveSelection(-PageJumpCount)
+                true
+            }
+
+            Key.Enter -> {
+                onActivateSelected()
+                true
+            }
+
+            Key.Escape -> {
+                onDismiss()
+                true
+            }
+
+            else -> false
+        }
+    }
+
     Popup(
         alignment = Alignment.TopCenter,
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.overlay)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                )
-                .safeDrawingPadding(),
-        ) {
-            Column(
+        if (isMobile) {
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = spacing.md, vertical = spacing.xl)
-                    .fillMaxWidth()
-                    .widthIn(max = VerseTheme.sizes.searchPanelWidth)
-                    .graphicsLayer {
-                        alpha = enterAlpha
-                        scaleX = enterScale
-                        scaleY = enterScale
-                    }
-                    .shadow(
-                        elevation = VerseTheme.elevation.overlay,
-                        shape = shapes.large,
-                        ambientColor = colors.shadow,
-                        spotColor = colors.shadow,
+                    .fillMaxSize()
+                    .background(colors.surface)
+                    .safeDrawingPadding()
+                    .imePadding(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(keyNavigationModifier),
+                ) {
+                    SpotlightContent(
+                        mode = mode,
+                        state = state,
+                        isMobile = true,
+                        focusRequester = focusRequester,
+                        listState = listState,
+                        onQueryChange = onQueryChange,
+                        onActivate = onActivate,
+                        onActivateSelected = onActivateSelected,
+                        onDismiss = onDismiss,
+                        onEvent = onEvent,
                     )
-                    .clip(shapes.large)
-                    .background(colors.surfaceRaised, shapes.large)
-                    .border(VerseTheme.sizes.borderWidth, colors.borderStrong, shapes.large)
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.overlay)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {},
+                        onClick = onDismiss,
                     )
-                    .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (event.key) {
-                            Key.DirectionDown -> {
-                                onMoveSelection(1)
-                                true
-                            }
-
-                            Key.DirectionUp -> {
-                                onMoveSelection(-1)
-                                true
-                            }
-
-                            Key.PageDown -> {
-                                onMoveSelection(PageJumpCount)
-                                true
-                            }
-
-                            Key.PageUp -> {
-                                onMoveSelection(-PageJumpCount)
-                                true
-                            }
-
-                            Key.Enter -> {
-                                onActivateSelected()
-                                true
-                            }
-
-                            Key.Escape -> {
-                                onDismiss()
-                                true
-                            }
-
-                            else -> false
-                        }
-                    },
+                    .safeDrawingPadding(),
             ) {
-                SpotlightHeader(
-                    mode = mode,
-                    query = state.query,
-                    isMobile = isMobile,
-                    focusRequester = focusRequester,
-                    onQueryChange = onQueryChange,
-                    onSelectMode = { onEvent(SearchEvent.SwitchMode(it)) },
-                    onSubmit = onActivateSelected,
-                    onDismiss = onDismiss,
-                )
-
-                VerseDivider()
-
-                state.errorMessage?.let { error ->
-                    VerseText(
-                        text = error,
-                        style = VerseTheme.typography.uiSmall,
-                        color = colors.danger,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = spacing.md, vertical = spacing.xs),
-                    )
-                    VerseDivider()
-                }
-
-                if (state.results.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = spacing.lg, vertical = spacing.xl),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        VerseText(
-                            text = when {
-                                state.isSearching -> "Searching..."
-                                mode == SearchMode.ContentSearch && state.query.isBlank() ->
-                                    "Type to search across notes"
-
-                                else -> "No matches"
-                            },
-                            style = VerseTheme.typography.uiSmall,
-                            color = colors.textMuted,
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = spacing.md, vertical = spacing.xl)
+                        .fillMaxWidth()
+                        .widthIn(max = VerseTheme.sizes.searchPanelWidth)
+                        .graphicsLayer {
+                            alpha = enterAlpha
+                            scaleX = enterScale
+                            scaleY = enterScale
+                        }
+                        .shadow(
+                            elevation = VerseTheme.elevation.overlay,
+                            shape = shapes.large,
+                            ambientColor = colors.shadow,
+                            spotColor = colors.shadow,
                         )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = VerseTheme.sizes.searchResultsHeight),
-                    ) {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = spacing.xs),
-                            state = listState,
-                        ) {
-                            itemsIndexed(state.results) { index, result ->
-                                SearchResultRow(
-                                    result = result,
-                                    isSelected = index == state.selectedIndex,
-                                    onClick = { onActivate(result) },
-                                )
-                            }
-                        }
-                        if (!isMobile) {
-                            VerseLazyVerticalScrollbar(
-                                listState = listState,
-                                modifier = Modifier.align(Alignment.CenterEnd),
-                            )
-                        }
-                    }
-                }
-
-                if (!isMobile) {
-                    VerseDivider()
-                    SpotlightFooter(mode = mode)
+                        .clip(shapes.large)
+                        .background(colors.surfaceRaised, shapes.large)
+                        .border(VerseTheme.sizes.borderWidth, colors.borderStrong, shapes.large)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .then(keyNavigationModifier),
+                ) {
+                    SpotlightContent(
+                        mode = mode,
+                        state = state,
+                        isMobile = false,
+                        focusRequester = focusRequester,
+                        listState = listState,
+                        onQueryChange = onQueryChange,
+                        onActivate = onActivate,
+                        onActivateSelected = onActivateSelected,
+                        onDismiss = onDismiss,
+                        onEvent = onEvent,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.SpotlightContent(
+    mode: SearchMode,
+    state: SearchUiState,
+    isMobile: Boolean,
+    focusRequester: FocusRequester,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onQueryChange: (String) -> Unit,
+    onActivate: (SearchResult) -> Unit,
+    onActivateSelected: () -> Unit,
+    onDismiss: () -> Unit,
+    onEvent: (SearchEvent) -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+
+    SpotlightHeader(
+        mode = mode,
+        query = state.query,
+        isMobile = isMobile,
+        focusRequester = focusRequester,
+        onQueryChange = onQueryChange,
+        onSelectMode = { onEvent(SearchEvent.SwitchMode(it)) },
+        onSubmit = onActivateSelected,
+        onDismiss = onDismiss,
+    )
+
+    VerseDivider()
+
+    state.errorMessage?.let { error ->
+        VerseText(
+            text = error,
+            style = VerseTheme.typography.uiSmall,
+            color = colors.danger,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.md, vertical = spacing.xs),
+        )
+        VerseDivider()
+    }
+
+    if (state.results.isEmpty()) {
+        val emptyBoxModifier = if (isMobile) {
+            Modifier.fillMaxWidth().weight(1f)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+        Box(
+            modifier = emptyBoxModifier.padding(horizontal = spacing.lg, vertical = spacing.xl),
+            contentAlignment = Alignment.Center,
+        ) {
+            VerseText(
+                text = when {
+                    state.isSearching -> "Searching..."
+                    mode == SearchMode.ContentSearch && state.query.isBlank() ->
+                        "Type to search across notes"
+
+                    else -> "No matches"
+                },
+                style = VerseTheme.typography.uiSmall,
+                color = colors.textMuted,
+            )
+        }
+    } else {
+        val resultsModifier = if (isMobile) {
+            Modifier.fillMaxWidth().weight(1f)
+        } else {
+            Modifier.fillMaxWidth().heightIn(max = VerseTheme.sizes.searchResultsHeight)
+        }
+        Box(modifier = resultsModifier) {
+            LazyColumn(
+                modifier = if (isMobile) {
+                    Modifier.fillMaxSize().padding(vertical = spacing.xs)
+                } else {
+                    Modifier.fillMaxWidth().padding(vertical = spacing.xs)
+                },
+                state = listState,
+            ) {
+                itemsIndexed(state.results) { index, result ->
+                    SearchResultRow(
+                        result = result,
+                        isSelected = index == state.selectedIndex,
+                        onClick = { onActivate(result) },
+                    )
+                }
+            }
+            if (!isMobile) {
+                VerseLazyVerticalScrollbar(
+                    listState = listState,
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                )
+            }
+        }
+    }
+
+    if (!isMobile) {
+        VerseDivider()
+        SpotlightFooter(mode = mode)
     }
 }
 
@@ -303,31 +372,61 @@ private fun SpotlightHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            VerseIcon(
-                icon = VerseIcons.Search,
-                contentDescription = null,
-                tint = colors.textMuted,
-                size = VerseTheme.sizes.icon,
-            )
+            if (isMobile) {
+                VerseIconButton(
+                    icon = VerseIcons.ArrowLeft,
+                    contentDescription = "Close search",
+                    onClick = onDismiss,
+                )
+            } else {
+                VerseIcon(
+                    icon = VerseIcons.Search,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    size = VerseTheme.sizes.icon,
+                )
+            }
             SpotlightInput(
                 value = query,
                 onValueChange = onQueryChange,
                 placeholder = mode.placeholder,
                 focusRequester = focusRequester,
                 onSubmit = onSubmit,
-                modifier = Modifier.weight(1f),
+                modifier = if (isMobile) {
+                    Modifier
+                        .weight(1f)
+                        .background(colors.sidebar, VerseTheme.shapes.medium)
+                        .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.medium)
+                        .padding(horizontal = spacing.sm, vertical = spacing.xxs)
+                } else {
+                    Modifier.weight(1f)
+                },
             )
-            if (!isMobile) {
+            if (isMobile) {
+                if (query.isNotEmpty()) {
+                    VerseIconButton(
+                        icon = VerseIcons.Close,
+                        contentDescription = "Clear search",
+                        onClick = { onQueryChange("") },
+                        iconSize = VerseTheme.sizes.iconSmall,
+                    )
+                }
+            } else {
                 ModePills(activeMode = mode, onSelectMode = onSelectMode)
+                VerseIconButton(
+                    icon = VerseIcons.Close,
+                    contentDescription = "Close search",
+                    onClick = onDismiss,
+                )
             }
-            VerseIconButton(
-                icon = VerseIcons.Close,
-                contentDescription = "Close search",
-                onClick = onDismiss,
-            )
         }
         if (isMobile) {
-            ModePills(activeMode = mode, onSelectMode = onSelectMode)
+            VerseSegmentedControl(
+                options = SearchModeOrder.map { it.pillLabel },
+                selectedIndex = SearchModeOrder.indexOf(mode).coerceAtLeast(0),
+                onSelect = { index -> onSelectMode(SearchModeOrder[index]) },
+                fillWidth = true,
+            )
         }
     }
 }

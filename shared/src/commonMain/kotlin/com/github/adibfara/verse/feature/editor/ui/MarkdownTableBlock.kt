@@ -1,5 +1,6 @@
 package com.github.adibfara.verse.feature.editor.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -178,6 +179,12 @@ fun MarkdownTableBlock(
     var pendingScrollToStart by remember { mutableStateOf(false) }
     var optionsSheetOpen by remember { mutableStateOf(false) }
     var optionsTargetCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var tableExpanded by remember {
+        mutableStateOf(data.rows.all { row -> row.all { it.isBlank() } })
+    }
+    LaunchedEffect(activeCell) {
+        if (activeCell != null) tableExpanded = true
+    }
 
     var draggedCol by remember { mutableStateOf<Int?>(null) }
     var colDragDeltaPx by remember { mutableFloatStateOf(0f) }
@@ -947,16 +954,41 @@ fun MarkdownTableBlock(
                     )
                 }
             } else if (isMobile && !readOnly) {
-                MobileTableActionBar(
-                    rowCount = data.rows.size,
-                    columnCount = data.columnCount,
-                    onAddRow = ::addRowAndFocus,
-                    onAddColumn = ::addColumnAndFocus,
-                    onOpenOptions = {
-                        optionsTargetCell = activeCell ?: lastFocusedCell
-                        optionsSheetOpen = true
-                    },
-                )
+                val showExpandedBar = activeCell != null || tableExpanded
+                AnimatedVisibility(visible = showExpandedBar) {
+                    MobileTableActionBar(
+                        rowCount = data.rows.size,
+                        columnCount = data.columnCount,
+                        onAddRow = ::addRowAndFocus,
+                        onAddColumn = ::addColumnAndFocus,
+                        onOpenOptions = {
+                            optionsTargetCell = activeCell ?: lastFocusedCell
+                            optionsSheetOpen = true
+                        },
+                    )
+                }
+                AnimatedVisibility(visible = !showExpandedBar) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = spacing.xs),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TableActionChip(
+                            icon = VerseIcons.MoreHorizontal,
+                            label = "${data.rows.size}×${data.columnCount}",
+                            contentDescription = "Table options",
+                            onClick = {
+                                optionsTargetCell = activeCell ?: lastFocusedCell
+                                optionsSheetOpen = true
+                            },
+                            iconAfterLabel = true,
+                            subtle = true,
+                            modifier = Modifier.testTag(VerseTestTags.TableOptions),
+                        )
+                    }
+                }
             }
         }
     }
@@ -1070,6 +1102,8 @@ private fun TableActionChip(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconAfterLabel: Boolean = false,
+    subtle: Boolean = false,
 ) {
     val colors = VerseTheme.colors
     val shapes = VerseTheme.shapes
@@ -1079,7 +1113,11 @@ private fun TableActionChip(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val background by animateColorAsState(
-        targetValue = if (pressed) colors.surfaceSelected else colors.surfaceRaised,
+        targetValue = when {
+            pressed -> colors.surfaceSelected
+            subtle -> colors.surface
+            else -> colors.surfaceRaised
+        },
         animationSpec = tween(motion.fastMillis),
     )
 
@@ -1102,19 +1140,34 @@ private fun TableActionChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
-        VerseIcon(
-            icon = icon,
-            contentDescription = contentDescription,
-            tint = colors.textSecondary,
-            size = sizes.iconSmall,
-        )
-        if (label != null) {
+        if (iconAfterLabel && label != null) {
             VerseText(
                 text = label,
                 style = VerseTheme.typography.uiSmall,
-                color = colors.textPrimary,
+                color = if (subtle) colors.textMuted else colors.textPrimary,
                 maxLines = 1,
             )
+            VerseIcon(
+                icon = icon,
+                contentDescription = contentDescription,
+                tint = if (subtle) colors.textMuted else colors.textSecondary,
+                size = sizes.iconSmall,
+            )
+        } else {
+            VerseIcon(
+                icon = icon,
+                contentDescription = contentDescription,
+                tint = if (subtle) colors.textMuted else colors.textSecondary,
+                size = sizes.iconSmall,
+            )
+            if (label != null) {
+                VerseText(
+                    text = label,
+                    style = VerseTheme.typography.uiSmall,
+                    color = if (subtle) colors.textMuted else colors.textPrimary,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

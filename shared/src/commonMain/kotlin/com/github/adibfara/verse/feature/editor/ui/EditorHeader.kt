@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -101,6 +103,10 @@ fun EditorHeader(
     onAdjustFontSize: ((Float) -> Unit)? = null,
     attachActions: AttachActions? = null,
     showShare: Boolean = true,
+    isEditing: Boolean = false,
+    onDoneEditing: (() -> Unit)? = null,
+    hasOutline: Boolean = false,
+    onOpenOutline: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -111,6 +117,22 @@ fun EditorHeader(
         horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
     ) {
         leading?.invoke()
+
+        if (compactActions && (isLocked || mode != EditorMode.Preview)) {
+            CompactStatusChip(
+                isLocked = isLocked,
+                mode = mode,
+                onToggleLock = onToggleLock,
+                onCycleMode = {
+                    val next = when (mode) {
+                        EditorMode.Preview -> EditorMode.Live
+                        EditorMode.Live -> EditorMode.Raw
+                        EditorMode.Raw -> EditorMode.Preview
+                    }
+                    onModeChange(next)
+                },
+            )
+        }
 
         val pathSegments = if (showBreadcrumbPath) breadcrumb.dropLast(1) else emptyList()
         if (centerBreadcrumb) {
@@ -144,6 +166,10 @@ fun EditorHeader(
                 fontSize = fontSize,
                 onAdjustFontSize = onAdjustFontSize,
                 showShare = showShare,
+                isEditing = isEditing,
+                onDoneEditing = onDoneEditing,
+                hasOutline = hasOutline,
+                onOpenOutline = onOpenOutline,
             )
         } else {
             attachActions?.let { actions ->
@@ -342,6 +368,67 @@ private fun ModePillButton(
 }
 
 @Composable
+private fun CompactStatusChip(
+    isLocked: Boolean,
+    mode: EditorMode,
+    onToggleLock: () -> Unit,
+    onCycleMode: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val shapes = VerseTheme.shapes
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val background by animateColorAsState(
+        targetValue = when {
+            pressed -> colors.surfaceSelected
+            isLocked -> colors.accentSubtle.copy(alpha = 0.65f)
+            else -> colors.surfaceRaised
+        },
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    val icon = when {
+        isLocked -> VerseIcons.Lock
+        mode == EditorMode.Live -> VerseIcons.Pencil
+        else -> VerseIcons.Code
+    }
+    val label = when {
+        isLocked -> "Locked"
+        mode == EditorMode.Live -> "Live"
+        else -> "Raw"
+    }
+    val contentTint = if (isLocked) colors.accent else colors.textSecondary
+    Row(
+        modifier = Modifier
+            .clip(shapes.round)
+            .background(background, shapes.round)
+            .border(sizes.borderWidth, colors.border, shapes.round)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = if (isLocked) onToggleLock else onCycleMode,
+            )
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+    ) {
+        VerseIcon(
+            icon = icon,
+            contentDescription = label,
+            tint = contentTint,
+            size = sizes.iconSmall,
+        )
+        VerseText(
+            text = label,
+            style = VerseTheme.typography.uiSmall,
+            color = contentTint,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun CompactHeaderActions(
     mode: EditorMode,
     isFavorite: Boolean,
@@ -359,66 +446,91 @@ private fun CompactHeaderActions(
     fontSize: Float?,
     onAdjustFontSize: ((Float) -> Unit)?,
     showShare: Boolean = true,
+    isEditing: Boolean = false,
+    onDoneEditing: (() -> Unit)? = null,
+    hasOutline: Boolean = false,
+    onOpenOutline: (() -> Unit)? = null,
 ) {
+    val isMobile = currentPlatformKind() == PlatformKind.Mobile
     val isRaw = mode == EditorMode.Raw
     val extraEntries = buildList {
+        add(
+            MenuEntry.Action(
+                label = if (isLocked) "Unlock document" else "Lock document",
+                icon = if (isLocked) VerseIcons.LockOpen else VerseIcons.Lock,
+                onClick = onToggleLock,
+            ),
+        )
         onOpenSettings?.let {
             add(MenuEntry.Action(label = "Options...", icon = VerseIcons.Sliders, onClick = it))
         }
-        add(
-            MenuEntry.Action(
-                label = if (isRaw) "Rendered editing mode" else "Raw markdown mode",
-                icon = if (isRaw) VerseIcons.Eye else VerseIcons.Code,
-                onClick = { onModeChange(if (isRaw) EditorMode.Preview else EditorMode.Raw) },
-            ),
-        )
-        add(
-            MenuEntry.Action(
-                label = if (mode == EditorMode.Live) "Hide markup on every line" else "Show markup on caret line",
-                icon = VerseIcons.Pencil,
-                onClick = {
-                    onModeChange(if (mode == EditorMode.Live) EditorMode.Preview else EditorMode.Live)
-                },
-            ),
-        )
+        if (!isMobile) {
+            add(
+                MenuEntry.Action(
+                    label = if (isRaw) "Rendered editing mode" else "Raw markdown mode",
+                    icon = if (isRaw) VerseIcons.Eye else VerseIcons.Code,
+                    onClick = { onModeChange(if (isRaw) EditorMode.Preview else EditorMode.Raw) },
+                ),
+            )
+            add(
+                MenuEntry.Action(
+                    label = if (mode == EditorMode.Live) "Hide markup on every line" else "Show markup on caret line",
+                    icon = VerseIcons.Pencil,
+                    onClick = {
+                        onModeChange(if (mode == EditorMode.Live) EditorMode.Preview else EditorMode.Live)
+                    },
+                ),
+            )
+        }
         onVoiceInput?.let {
             add(MenuEntry.Action(label = "Dictate text", icon = VerseIcons.Mic, onClick = it))
         }
     }
     VerseFloatingBar {
-        VerseIconButton(
-            icon = VerseIcons.LockOpen,
-            contentDescription = if (isLocked) "Unlock document" else "Lock document (read only)",
-            onClick = onToggleLock,
-            selected = isLocked,
-            selectedIcon = VerseIcons.Lock,
-        )
-        VerseIconButton(
-            icon = VerseIcons.Heart,
-            contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-            onClick = onToggleFavorite,
-            selected = isFavorite,
-            selectedIcon = VerseIcons.HeartFilled,
-        )
-        VerseIconButton(
-            icon = VerseIcons.Undo,
-            contentDescription = "Undo",
-            onClick = onUndo,
-            enabled = canUndo,
-        )
-        VerseIconButton(
-            icon = VerseIcons.Redo,
-            contentDescription = "Redo",
-            onClick = onRedo,
-            enabled = canRedo,
-        )
-        EditorOverflowButton(
-            onAction = onOverflowAction,
-            leadingEntries = extraEntries,
-            fontSize = fontSize,
-            onAdjustFontSize = onAdjustFontSize,
-            showShare = showShare,
-        )
+        if (isEditing) {
+            VerseIconButton(
+                icon = VerseIcons.Undo,
+                contentDescription = "Undo",
+                onClick = onUndo,
+                enabled = canUndo,
+            )
+            VerseIconButton(
+                icon = VerseIcons.Redo,
+                contentDescription = "Redo",
+                onClick = onRedo,
+                enabled = canRedo,
+            )
+            VerseIconButton(
+                icon = VerseIcons.Check,
+                contentDescription = "Done editing",
+                onClick = { onDoneEditing?.invoke() },
+                selected = true,
+            )
+        } else {
+            if (hasOutline && onOpenOutline != null) {
+                VerseIconButton(
+                    icon = VerseIcons.Outline,
+                    contentDescription = "Document overview",
+                    onClick = onOpenOutline,
+                )
+            }
+            VerseIconButton(
+                icon = VerseIcons.Heart,
+                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                onClick = onToggleFavorite,
+                selected = isFavorite,
+                selectedIcon = VerseIcons.HeartFilled,
+            )
+            EditorOverflowButton(
+                onAction = onOverflowAction,
+                leadingEntries = extraEntries,
+                fontSize = fontSize,
+                onAdjustFontSize = onAdjustFontSize,
+                showShare = showShare,
+                mode = mode,
+                onModeChange = onModeChange,
+            )
+        }
     }
 }
 

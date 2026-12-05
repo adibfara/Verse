@@ -22,10 +22,10 @@ data class VerseSpacing(
 data class VerseShapes(
     val small: Shape = RoundedCornerShape(4.dp),
     val medium: Shape = RoundedCornerShape(6.dp),
-    val large: Shape = RoundedCornerShape(10.dp),
+    val large: Shape = RoundedCornerShape(12.dp),
     val round: Shape = RoundedCornerShape(50),
     val window: Shape = RoundedCornerShape(12.dp),
-    val bottomSheet: Shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+    val bottomSheet: Shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
 )
 
 @Immutable
@@ -89,7 +89,7 @@ data class VerseSizes(
     val scrollbarHoverWidth: Dp = 6.dp,
     val scrollbarTrackWidth: Dp = 12.dp,
     val scrollbarMinThumbLength: Dp = 28.dp,
-    val sheetHandleWidth: Dp = 36.dp,
+    val sheetHandleWidth: Dp = 40.dp,
     val sheetHandleHeight: Dp = 4.dp,
     val switchWidth: Dp = 36.dp,
     val switchHeight: Dp = 20.dp,
@@ -132,7 +132,7 @@ fun mobileSizes(): VerseSizes = VerseSizes(
     indentStep = 18.dp,
     bottomBarHeight = 56.dp,
     mobileTopBarHeight = 64.dp,
-    editorBottomPadding = 120.dp,
+    editorBottomPadding = 148.dp,
     floatingBarHeight = 52.dp,
     floatingBarInset = 12.dp,
     badgeMinWidth = 28.dp,

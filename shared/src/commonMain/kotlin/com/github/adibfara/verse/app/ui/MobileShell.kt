@@ -9,33 +9,41 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.app.AppUiState
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
+import com.github.adibfara.verse.core.designsystem.component.VerseEdgeFadeScrim
 import com.github.adibfara.verse.core.designsystem.component.VerseFloatingBar
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
@@ -67,6 +75,10 @@ private sealed interface MobileScreen {
     data object TabsGrid : MobileScreen
 }
 
+private const val ScrollHideThresholdPx = 36
+private const val DrawerEdgeSwipeWidthDp = 14
+private const val DrawerSwipeTriggerPx = 40f
+
 @Composable
 fun MobileShell(
     appState: AppUiState,
@@ -90,6 +102,8 @@ fun MobileShell(
     absolutePathOf: (FilePath) -> String = { "" },
     onOpenSettings: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
+    onOpenDailyNote: () -> Unit = {},
+    showKeyboardFormattingToolbar: Boolean = true,
     recentSpaces: List<RecentSpace> = emptyList(),
     onOpenSpace: (RecentSpace) -> Unit = {},
     onAddSpace: () -> Unit = {},
@@ -110,6 +124,8 @@ fun MobileShell(
     var drawerOpen by remember { mutableStateOf(false) }
     var attachTrayOpen by remember { mutableStateOf(false) }
     var attachSheetOpen by remember { mutableStateOf(false) }
+    var bottomBarVisible by remember(editorState.path) { mutableStateOf(true) }
+    var scrollHideDelta by remember(editorState.path) { mutableIntStateOf(0) }
 
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -130,6 +146,7 @@ fun MobileShell(
 
     fun openTabsGrid() {
         attachTrayOpen = false
+        onEditorEvent(EditorEvent.EnsureTabPreviews(tabsState.tabs.map { it.path }))
         previousScreen = screen
         screen = MobileScreen.TabsGrid
     }
@@ -146,7 +163,15 @@ fun MobileShell(
 
     val imeVisible = rememberImeBottomPx() > 0
     LaunchedEffect(imeVisible) {
-        if (imeVisible) attachTrayOpen = false
+        if (imeVisible) {
+            attachTrayOpen = false
+            bottomBarVisible = true
+            scrollHideDelta = 0
+        }
+    }
+    fun dismissKeyboard() {
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
     }
     val textToolbar = remember { PopupTextToolbar() }
     val canLinkInCurrentNote = editorState.hasFile && editorState.kind.isEditable && !editorState.isLocked
@@ -174,6 +199,11 @@ fun MobileShell(
                         drawerOpen = false
                         onOpenSettings()
                     },
+                    onOpenDailyNote = {
+                        drawerOpen = false
+                        screen = MobileScreen.Note
+                        onOpenDailyNote()
+                    },
                     modifier = Modifier.fillMaxWidth(0.8f).align(Alignment.CenterStart),
                 )
             }
@@ -194,7 +224,22 @@ fun MobileShell(
                                     onRevealInFileManager = onOpenInDefaultApplication,
                                     onOpenLink = onOpenLink,
                                     showStatusBar = false,
-                                    showKeyboardToolbar = imeVisible,
+                                    showKeyboardToolbar = imeVisible && showKeyboardFormattingToolbar,
+                                    isEditing = imeVisible,
+                                    onDismissKeyboard = ::dismissKeyboard,
+                                    onVerticalScrollDelta = { delta ->
+                                        if (!imeVisible && !attachTrayOpen) {
+                                            if (delta > 0) {
+                                                scrollHideDelta += delta
+                                                if (scrollHideDelta > ScrollHideThresholdPx) {
+                                                    bottomBarVisible = false
+                                                }
+                                            } else if (delta < -4) {
+                                                scrollHideDelta = 0
+                                                bottomBarVisible = true
+                                            }
+                                        }
+                                    },
                                     onCopyPath = onEditorCopyPath,
                                     onShare = onEditorShare,
                                     showShare = true,
@@ -237,18 +282,20 @@ fun MobileShell(
                             }
 
                             MobileScreen.TabsGrid -> {
-                                MobileTopBar(
-                                    title = "Tabs",
-                                    canGoBack = true,
-                                    isDarkTheme = isDarkTheme,
+                                MobileTabsTopBar(
+                                    tabCount = tabsState.tabs.size,
                                     onBack = { screen = previousScreen },
-                                    onMenu = null,
-                                    onToggleTheme = onToggleTheme,
+                                    onNewNote = {
+                                        onExplorerEvent(ExplorerEvent.RequestNewNote(null))
+                                        screen = MobileScreen.Note
+                                    },
+                                    onCloseAll = { onTabsEvent(TabsEvent.CloseAll) },
                                 )
                                 VerseDivider()
                                 TabsGridScreen(
                                     tabs = tabsState.tabs,
                                     activeTabId = tabsState.activeTabId,
+                                    tabPreviews = editorState.tabPreviews,
                                     onActivate = { id ->
                                         onTabsEvent(TabsEvent.Activate(id))
                                         screen = MobileScreen.Note
@@ -261,6 +308,39 @@ fun MobileShell(
                     }
 
                     val motion = VerseTheme.motion
+                    if (screen == MobileScreen.Note && !drawerOpen) {
+                        var edgeDragTotal by remember { mutableFloatStateOf(0f) }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .fillMaxHeight()
+                                .width(DrawerEdgeSwipeWidthDp.dp)
+                                .pointerInput(Unit) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { edgeDragTotal = 0f },
+                                        onDragEnd = { edgeDragTotal = 0f },
+                                        onDragCancel = { edgeDragTotal = 0f },
+                                    ) { _, dragAmount ->
+                                        edgeDragTotal += dragAmount
+                                        if (edgeDragTotal >= DrawerSwipeTriggerPx) {
+                                            edgeDragTotal = 0f
+                                            openDrawer()
+                                        }
+                                    }
+                                },
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = screen == MobileScreen.Note && !imeVisible && (bottomBarVisible || attachTrayOpen),
+                        enter = fadeIn(tween(motion.fastMillis)),
+                        exit = fadeOut(tween(motion.fastMillis)),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
+                        VerseEdgeFadeScrim(
+                            topToBottom = false,
+                            height = VerseTheme.sizes.bottomBarHeight + VerseTheme.sizes.floatingBarInset * 2,
+                        )
+                    }
                     AnimatedVisibility(
                         visible = attachTrayOpen && screen == MobileScreen.Note && !imeVisible,
                         enter = fadeIn(tween(motion.standardMillis)),
@@ -295,7 +375,7 @@ fun MobileShell(
                             )
                         }
                         AnimatedVisibility(
-                            visible = screen == MobileScreen.Note && !imeVisible,
+                            visible = screen == MobileScreen.Note && !imeVisible && (bottomBarVisible || attachTrayOpen),
                             enter = fadeIn(tween(motion.standardMillis)) +
                                     slideInVertically(tween(motion.standardMillis)) { it / 2 },
                             exit = fadeOut(tween(motion.fastMillis)) +
@@ -318,7 +398,6 @@ fun MobileShell(
                                 },
                                 attachOpen = attachTrayOpen,
                                 onTabs = { openTabsGrid() },
-                                onMenu = { openDrawer() },
                             )
                         }
                     }
@@ -326,11 +405,26 @@ fun MobileShell(
 
                 if (drawerOpen || pushFraction > 0.01f) {
                     val scrimAlpha = (pushFraction / 0.8f).coerceIn(0f, 1f)
+                    var closeDragTotal by remember { mutableFloatStateOf(0f) }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { alpha = scrimAlpha }
                             .background(VerseTheme.colors.overlay)
+                            .pointerInput(drawerOpen) {
+                                if (!drawerOpen) return@pointerInput
+                                detectHorizontalDragGestures(
+                                    onDragStart = { closeDragTotal = 0f },
+                                    onDragEnd = { closeDragTotal = 0f },
+                                    onDragCancel = { closeDragTotal = 0f },
+                                ) { _, dragAmount ->
+                                    closeDragTotal += dragAmount
+                                    if (closeDragTotal <= -DrawerSwipeTriggerPx) {
+                                        closeDragTotal = 0f
+                                        drawerOpen = false
+                                    }
+                                }
+                            }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -358,6 +452,7 @@ fun MobileShell(
                     absolutePathOf = { absolutePathOf(it.node.path) },
                     isFavorite = target.node.path in explorerState.favoritedPaths,
                     hasCustomIcon = target.node.path in explorerState.customIcons,
+                    customIcon = explorerState.customIcons[target.node.path],
                     canLinkInCurrentNote = canLinkInCurrentNote && target.node.path != editorState.path,
                 )
             }
@@ -391,13 +486,11 @@ fun MobileShell(
 }
 
 @Composable
-private fun MobileTopBar(
-    title: String,
-    canGoBack: Boolean,
-    isDarkTheme: Boolean,
+private fun MobileTabsTopBar(
+    tabCount: Int,
     onBack: () -> Unit,
-    onMenu: (() -> Unit)?,
-    onToggleTheme: () -> Unit,
+    onNewNote: () -> Unit,
+    onCloseAll: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -406,32 +499,31 @@ private fun MobileTopBar(
             .background(VerseTheme.colors.sidebar)
             .padding(horizontal = VerseTheme.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
     ) {
-        if (canGoBack) {
-            VerseIconButton(
-                icon = VerseIcons.ArrowLeft,
-                contentDescription = "Back",
-                onClick = onBack,
-            )
-        } else if (onMenu != null) {
-            VerseIconButton(
-                icon = VerseIcons.Menu,
-                contentDescription = "Open menu",
-                onClick = onMenu,
-            )
-        }
+        VerseIconButton(
+            icon = VerseIcons.ArrowLeft,
+            contentDescription = "Back",
+            onClick = onBack,
+        )
         VerseText(
-            text = title,
+            text = if (tabCount > 0) "Tabs ($tabCount)" else "Tabs",
             modifier = Modifier.weight(1f),
             style = VerseTheme.typography.uiTitle,
             color = VerseTheme.colors.textPrimary,
             maxLines = 1,
         )
         VerseIconButton(
-            icon = if (isDarkTheme) VerseIcons.Sun else VerseIcons.Moon,
-            contentDescription = "Toggle theme",
-            onClick = onToggleTheme,
+            icon = VerseIcons.FilePlus,
+            contentDescription = "New note",
+            onClick = onNewNote,
         )
+        if (tabCount > 0) {
+            VerseIconButton(
+                icon = VerseIcons.Trash,
+                contentDescription = "Close all tabs",
+                onClick = onCloseAll,
+            )
+        }
     }
 }

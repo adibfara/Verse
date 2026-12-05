@@ -11,7 +11,11 @@ value class FilePath(val value: String) {
 
     val name: String get() = value.substringAfterLast('/')
 
-    val nameWithoutExtension: String get() = name.substringBeforeLast('.')
+    val nameWithoutExtension: String
+        get() {
+            val dot = name.lastIndexOf('.')
+            return if (dot <= 0) name else name.substring(0, dot)
+        }
 
     val extension: String get() = name.substringAfterLast('.', "")
 

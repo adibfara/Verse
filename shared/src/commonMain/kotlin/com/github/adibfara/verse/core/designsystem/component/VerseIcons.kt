@@ -920,4 +920,121 @@ object VerseIcons {
             segment(10f, 4.5f, 10f, 19.5f)
         }
     }
+
+    val VerseMark: ImageVector by lazy {
+        strokeIcon("VerseMark") {
+            moveTo(5.5f, 3.5f)
+            lineTo(14.5f, 3.5f)
+            lineTo(18.5f, 7.5f)
+            lineTo(18.5f, 20.5f)
+            lineTo(5.5f, 20.5f)
+            close()
+            moveTo(14.5f, 3.5f)
+            lineTo(14.5f, 7.5f)
+            lineTo(18.5f, 7.5f)
+            moveTo(8.5f, 10.5f)
+            lineTo(12f, 16.5f)
+            lineTo(15.5f, 10.5f)
+        }
+    }
+
+    val ListBullet: ImageVector by lazy {
+        strokeIcon("ListBullet") {
+            dot(4.5f, 6.5f)
+            dot(4.5f, 12f)
+            dot(4.5f, 17.5f)
+            segment(8.5f, 6.5f, 20f, 6.5f)
+            segment(8.5f, 12f, 20f, 12f)
+            segment(8.5f, 17.5f, 20f, 17.5f)
+        }
+    }
+
+    val ListOrdered: ImageVector by lazy {
+        strokeIcon("ListOrdered") {
+            moveTo(4f, 6f)
+            lineTo(5.5f, 4.5f)
+            lineTo(5.5f, 9f)
+            segment(4f, 9f, 7f, 9f)
+            moveTo(4f, 15.2f)
+            curveTo(4f, 14.2f, 6.8f, 14.2f, 6.8f, 15.5f)
+            curveTo(6.8f, 16.6f, 4f, 17.5f, 4f, 19f)
+            lineTo(7f, 19f)
+            segment(10f, 6.5f, 20f, 6.5f)
+            segment(10f, 12f, 20f, 12f)
+            segment(10f, 17.5f, 20f, 17.5f)
+        }
+    }
+
+    val Heading: ImageVector by lazy {
+        strokeIcon("Heading") {
+            segment(6f, 5f, 6f, 19f)
+            segment(18f, 5f, 18f, 19f)
+            segment(6f, 12f, 18f, 12f)
+        }
+    }
+
+    val Quote: ImageVector by lazy {
+        strokeIcon("Quote") {
+            segment(4.5f, 5.5f, 4.5f, 18.5f)
+            segment(9.5f, 8f, 19.5f, 8f)
+            segment(9.5f, 12f, 17.5f, 12f)
+            segment(9.5f, 16f, 15.5f, 16f)
+        }
+    }
+
+    val IndentIncrease: ImageVector by lazy {
+        strokeIcon("IndentIncrease") {
+            segment(3.5f, 5.5f, 20.5f, 5.5f)
+            segment(10.5f, 10f, 20.5f, 10f)
+            segment(10.5f, 14f, 20.5f, 14f)
+            segment(3.5f, 18.5f, 20.5f, 18.5f)
+            moveTo(3.5f, 9.5f)
+            lineTo(6.5f, 12f)
+            lineTo(3.5f, 14.5f)
+        }
+    }
+
+    val IndentDecrease: ImageVector by lazy {
+        strokeIcon("IndentDecrease") {
+            segment(3.5f, 5.5f, 20.5f, 5.5f)
+            segment(10.5f, 10f, 20.5f, 10f)
+            segment(10.5f, 14f, 20.5f, 14f)
+            segment(3.5f, 18.5f, 20.5f, 18.5f)
+            moveTo(6.5f, 9.5f)
+            lineTo(3.5f, 12f)
+            lineTo(6.5f, 14.5f)
+        }
+    }
+
+    val KeyboardHide: ImageVector by lazy {
+        strokeIcon("KeyboardHide") {
+            moveTo(3f, 5.5f)
+            lineTo(21f, 5.5f)
+            lineTo(21f, 14.5f)
+            lineTo(3f, 14.5f)
+            close()
+            dot(6.5f, 8.5f)
+            dot(10f, 8.5f)
+            dot(14f, 8.5f)
+            dot(17.5f, 8.5f)
+            segment(7.5f, 11.8f, 16.5f, 11.8f)
+            moveTo(9f, 17.5f)
+            lineTo(12f, 20.5f)
+            lineTo(15f, 17.5f)
+        }
+    }
+
+    val FilesCopy: ImageVector by lazy {
+        strokeIcon("FilesCopy") {
+            moveTo(15f, 3.5f)
+            lineTo(8f, 3.5f)
+            lineTo(8f, 16.5f)
+            lineTo(18f, 16.5f)
+            lineTo(18f, 6.5f)
+            close()
+            moveTo(5.5f, 7.5f)
+            lineTo(5.5f, 20.5f)
+            lineTo(15f, 20.5f)
+        }
+    }
 }

@@ -72,10 +72,10 @@ fun VerseTypography(editorFontSize: Float = 16.5f, uiScale: Float = 1f): VerseTy
         ),
         noteTitle = TextStyle(
             fontFamily = FontFamily.SansSerif,
-            fontSize = body * 2.4f,
+            fontSize = body * 2.05f,
             fontWeight = FontWeight.Bold,
             lineHeight = 1.25.em,
-            letterSpacing = (-0.02).em,
+            letterSpacing = (-0.025).em,
         ),
         tabTitle = TextStyle(
             fontFamily = FontFamily.SansSerif,

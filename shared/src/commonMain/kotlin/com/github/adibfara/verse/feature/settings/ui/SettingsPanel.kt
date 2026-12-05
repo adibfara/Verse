@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -223,21 +224,15 @@ fun SettingsPanel(
     ) {
         val dialogModifier = if (isMobile) {
             Modifier
+                .fillMaxSize()
+                .background(colors.surface)
                 .safeDrawingPadding()
-                .padding(spacing.md)
-                .fillMaxWidth()
-                .heightIn(min = sizes.dialogMaxListHeight, max = sizes.searchPanelWidth)
         } else {
             Modifier
                 .safeDrawingPadding()
                 .padding(spacing.lg)
                 .widthIn(min = sizes.dialogMaxWidth, max = sizes.searchPanelWidth)
                 .heightIn(min = sizes.dialogMaxListHeight, max = sizes.pickerMaxWidth)
-        }
-
-        Box(
-            modifier = dialogModifier
-                .then(keyCaptureModifier)
                 .shadow(
                     elevation = VerseTheme.elevation.dialog,
                     shape = shapes.large,
@@ -246,14 +241,15 @@ fun SettingsPanel(
                 )
                 .clip(shapes.large)
                 .background(colors.surfaceRaised)
-                .border(sizes.borderWidth, colors.border, shapes.large),
+                .border(sizes.borderWidth, colors.border, shapes.large)
+        }
+
+        Box(
+            modifier = dialogModifier.then(keyCaptureModifier),
         ) {
             if (isMobile) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    SettingsDialogHeader(
-                        title = "Settings",
-                        onClose = onDismiss,
-                    )
+                    MobileSettingsHeader(onClose = onDismiss)
                     MobileCategoryBar(
                         selected = selectedCategory,
                         onSelect = { selectedCategory = it },
@@ -307,8 +303,6 @@ fun SettingsPanel(
                             modifier = Modifier.align(Alignment.CenterEnd),
                         )
                     }
-                    VerseDivider()
-                    SettingsDialogFooter(onDismiss = onDismiss)
                 }
             } else {
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -483,20 +477,48 @@ private fun SidebarCategoryItem(
 }
 
 @Composable
+private fun MobileSettingsHeader(onClose: () -> Unit) {
+    val colors = VerseTheme.colors
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(sizes.mobileTopBarHeight)
+            .padding(horizontal = spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        VerseIconButton(
+            icon = VerseIcons.ArrowLeft,
+            contentDescription = "Close settings",
+            onClick = onClose,
+        )
+        VerseText(
+            text = "Settings",
+            style = VerseTheme.typography.uiTitle,
+            color = colors.textPrimary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun MobileCategoryBar(
     selected: SettingsCategory,
     onSelect: (SettingsCategory) -> Unit,
 ) {
     val spacing = VerseTheme.spacing
+    val categories = SettingsCategory.entries.filterNot { it == SettingsCategory.Keybindings }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = spacing.lg, vertical = spacing.sm),
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsCategory.entries.forEach { category ->
+        categories.forEach { category ->
             val isSelected = category == selected
             val interactionSource = remember { MutableInteractionSource() }
             val hovered by interactionSource.collectIsHoveredAsState()
@@ -507,7 +529,7 @@ private fun MobileCategoryBar(
 
             val background by animateColorAsState(
                 targetValue = when {
-                    isSelected -> colors.surfaceSelected
+                    isSelected -> colors.accentSubtle
                     pressed -> colors.surfaceSelected
                     hovered -> colors.surfaceHover
                     else -> colors.sidebar
@@ -515,7 +537,7 @@ private fun MobileCategoryBar(
                 animationSpec = tween(motion.fastMillis),
             )
             val borderColor by animateColorAsState(
-                targetValue = if (isSelected) colors.borderStrong else colors.border,
+                targetValue = if (isSelected) colors.accent else colors.border,
                 animationSpec = tween(motion.fastMillis),
             )
             val textColor by animateColorAsState(
@@ -533,7 +555,7 @@ private fun MobileCategoryBar(
                         indication = null,
                         onClick = { onSelect(category) },
                     )
-                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
@@ -695,7 +717,7 @@ private fun AppearanceSettings(
         ThemeSwatchPicker(
             themes = BuiltInThemes.all,
             activeThemeId = activeTheme.id,
-            scrollable = isMobile,
+            gridLayout = isMobile,
             onSelect = { theme ->
                 onSettingsChange { current ->
                     current.copy(
@@ -726,8 +748,12 @@ private fun AppearanceSettings(
             )
         }
         SwitchSettingRow(
-            label = "Formatting toolbar",
-            description = "Show quick formatting actions above the editor",
+            label = if (isMobile) "Keyboard formatting bar" else "Formatting toolbar",
+            description = if (isMobile) {
+                "Show quick formatting actions above the keyboard"
+            } else {
+                "Show quick formatting actions above the editor"
+            },
             checked = settings.showFormattingToolbar,
             onCheckedChange = { shown ->
                 onSettingsChange { it.copy(showFormattingToolbar = shown) }
@@ -740,30 +766,61 @@ private fun AppearanceSettings(
 private fun ThemeSwatchPicker(
     themes: List<ThemeDefinition>,
     activeThemeId: String,
-    scrollable: Boolean,
+    gridLayout: Boolean,
     onSelect: (ThemeDefinition) -> Unit,
 ) {
     val spacing = VerseTheme.spacing
-    val rowModifier = if (scrollable) {
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+    if (gridLayout) {
+        val lightThemes = themes.filter { !it.isDark }
+        val darkThemes = themes.filter { it.isDark }
+        val trailingSlots = (lightThemes.size - darkThemes.size).coerceAtLeast(0)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                lightThemes.forEach { theme ->
+                    ThemeSwatchCard(
+                        theme = theme,
+                        selected = theme.id == activeThemeId,
+                        onClick = { onSelect(theme) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                darkThemes.forEach { theme ->
+                    ThemeSwatchCard(
+                        theme = theme,
+                        selected = theme.id == activeThemeId,
+                        onClick = { onSelect(theme) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(trailingSlots) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
     } else {
-        Modifier.fillMaxWidth()
-    }
-    Row(
-        modifier = rowModifier,
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-    ) {
-        themes.forEach { theme ->
-            ThemeSwatchCard(
-                theme = theme,
-                selected = theme.id == activeThemeId,
-                onClick = { onSelect(theme) },
-                modifier = if (scrollable) {
-                    Modifier.width(VerseTheme.sizes.tabMinWidth)
-                } else {
-                    Modifier.weight(1f)
-                },
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            themes.forEach { theme ->
+                ThemeSwatchCard(
+                    theme = theme,
+                    selected = theme.id == activeThemeId,
+                    onClick = { onSelect(theme) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -863,6 +920,23 @@ private fun ThemeSwatchCard(
                     )
                 }
             }
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(spacing.xxs)
+                        .size(sizes.iconSmall + spacing.xs)
+                        .background(colors.accent, shapes.round),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VerseIcon(
+                        icon = VerseIcons.Check,
+                        contentDescription = "Selected theme",
+                        tint = colors.textOnAccent,
+                        size = sizes.iconSmall - spacing.xxs,
+                    )
+                }
+            }
         }
 
         Row(
@@ -878,14 +952,6 @@ private fun ThemeSwatchCard(
                 color = if (selected) colors.textPrimary else colors.textSecondary,
                 maxLines = 1,
             )
-            if (selected) {
-                VerseIcon(
-                    icon = VerseIcons.Check,
-                    contentDescription = "Selected theme",
-                    tint = colors.accent,
-                    size = sizes.iconSmall,
-                )
-            }
         }
     }
 }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,12 +26,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseSegmentedControl
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.itemActions
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
@@ -47,53 +46,16 @@ fun ExplorerListTabs(
     onSelect: (ExplorerListMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(VerseTheme.sizes.tabHeight)
-            .padding(horizontal = VerseTheme.spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ExplorerListMode.entries.forEach { mode ->
-            ExplorerListTab(
-                label = mode.label,
-                isSelected = mode == selected,
-                onClick = { onSelect(mode) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ExplorerListTab(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = VerseTheme.colors
     Box(
         modifier = modifier
-            .fillMaxHeight()
-            .padding(vertical = VerseTheme.spacing.xxs)
-            .background(
-                if (isSelected) colors.surfaceSelected else Color.Transparent,
-                VerseTheme.shapes.small,
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            .padding(horizontal = VerseTheme.spacing.md, vertical = VerseTheme.spacing.xs),
     ) {
-        VerseText(
-            text = label,
-            style = VerseTheme.typography.uiLabel,
-            color = if (isSelected) colors.accent else colors.textSecondary,
-            maxLines = 1,
+        VerseSegmentedControl(
+            options = ExplorerListMode.entries.map { it.label },
+            selectedIndex = selected.ordinal,
+            onSelect = { onSelect(ExplorerListMode.entries[it]) },
+            fillWidth = true,
         )
     }
 }

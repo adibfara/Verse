@@ -83,6 +83,92 @@ private fun lineStartOffset(text: String, lineNumber: Int): Int {
     return lastLineStart.coerceAtMost(text.length)
 }
 
+private const val PreviewMaxChars = 140
+private const val PreviewScanWindow = 600
+
+private fun extractPreviewSnippet(text: String): String {
+    if (text.isBlank()) return ""
+    val window = if (text.length > PreviewScanWindow) text.substring(0, PreviewScanWindow) else text
+    val out = StringBuilder(PreviewMaxChars + 16)
+    var index = 0
+    while (index < window.length && out.length <= PreviewMaxChars) {
+        var lineEnd = window.indexOf('\n', index)
+        if (lineEnd < 0) lineEnd = window.length
+        val cleaned = cleanPreviewLine(window, index, lineEnd)
+        if (cleaned.isNotEmpty()) {
+            if (out.isNotEmpty()) out.append(' ')
+            out.append(cleaned)
+        }
+        index = lineEnd + 1
+    }
+    if (out.isEmpty()) return ""
+    return if (out.length <= PreviewMaxChars) {
+        out.toString()
+    } else {
+        out.substring(0, PreviewMaxChars - 1).trimEnd() + "…"
+    }
+}
+
+private fun cleanPreviewLine(text: String, lineStart: Int, lineEnd: Int): String {
+    var cursor = lineStart
+    while (cursor < lineEnd && text[cursor].isWhitespace()) cursor++
+    while (cursor < lineEnd) {
+        val current = text[cursor]
+        when {
+            current == '>' -> {
+                cursor++
+                while (cursor < lineEnd && text[cursor] == ' ') cursor++
+            }
+            current == '#' -> {
+                var end = cursor
+                while (end < lineEnd && text[end] == '#') end++
+                if (end == lineEnd || text[end].isWhitespace()) {
+                    cursor = end
+                    while (cursor < lineEnd && text[cursor].isWhitespace()) cursor++
+                } else {
+                    break
+                }
+            }
+            (current == '-' || current == '*' || current == '+') &&
+                cursor + 1 < lineEnd && text[cursor + 1].isWhitespace() -> {
+                cursor += 2
+                while (cursor < lineEnd && text[cursor].isWhitespace()) cursor++
+                if (cursor + 2 < lineEnd &&
+                    text[cursor] == '[' &&
+                    (text[cursor + 1] == ' ' || text[cursor + 1] == 'x' || text[cursor + 1] == 'X') &&
+                    text[cursor + 2] == ']' &&
+                    (cursor + 3 == lineEnd || text[cursor + 3].isWhitespace())
+                ) {
+                    cursor += 3
+                    while (cursor < lineEnd && text[cursor].isWhitespace()) cursor++
+                }
+            }
+            else -> break
+        }
+    }
+    if (cursor >= lineEnd) return ""
+    val line = StringBuilder(lineEnd - cursor)
+    var sawSpace = false
+    var onlyTableRuleChars = true
+    while (cursor < lineEnd) {
+        val ch = text[cursor++]
+        if (ch == '*' || ch == '`') continue
+        if (ch == '|' || ch.isWhitespace()) {
+            if (line.isNotEmpty() && !sawSpace) {
+                line.append(' ')
+                sawSpace = true
+            }
+        } else {
+            if (ch != '-' && ch != ':') onlyTableRuleChars = false
+            line.append(ch)
+            sawSpace = false
+        }
+    }
+    val trimmed = line.toString().trim()
+    if (trimmed.isEmpty() || onlyTableRuleChars) return ""
+    return trimmed
+}
+
 private fun isPlainTextFormatAction(action: FormatAction): Boolean = when (action) {
     is FormatAction.Indent,
     is FormatAction.MoveLines,
@@ -116,6 +202,7 @@ class EditorViewModel(
     private var titleFocusCounter = 0
     private var revealCounter = 0
     private var lineJumpCounter = 0L
+    private var tabPreviews: Map<FilePath, String> = emptyMap()
     private val clockOrigin = TimeSource.Monotonic.markNow()
     private val clock: () -> Long = { clockOrigin.elapsedNow().inWholeMilliseconds }
 
@@ -191,6 +278,38 @@ class EditorViewModel(
             EditorEvent.JumpToTitle -> jumpToTitle()
             EditorEvent.Undo -> undo()
             EditorEvent.Redo -> redo()
+            is EditorEvent.EnsureTabPreviews -> ensureTabPreviews(event.paths)
+        }
+    }
+
+    private fun ensureTabPreviews(paths: List<FilePath>) {
+        val missing = paths.filter { path ->
+            path.value.isNotEmpty() &&
+                !tabPreviews.containsKey(path) &&
+                FileKind.fromExtension(path.extension).isEditable
+        }
+        if (missing.isEmpty()) return
+        val fileSystem = spaceRepository.current.value?.fileSystem ?: return
+        viewModelScope.launch {
+            val loaded = withContext(dispatchers.io) {
+                missing.mapNotNull { path ->
+                    val text = runCatching { fileSystem.readText(path) }.getOrNull() ?: return@mapNotNull null
+                    path to extractPreviewSnippet(text)
+                }
+            }
+            if (loaded.isEmpty() || spaceRepository.current.value?.fileSystem !== fileSystem) return@launch
+            val updated = tabPreviews.toMutableMap()
+            var changed = false
+            loaded.forEach { (path, preview) ->
+                if (!updated.containsKey(path)) {
+                    updated[path] = preview
+                    changed = true
+                }
+            }
+            if (changed) {
+                tabPreviews = updated
+                mutableState.value = mutableState.value.copy(tabPreviews = tabPreviews)
+            }
         }
     }
 
@@ -307,6 +426,7 @@ class EditorViewModel(
             }
             loadingJobs.remove(from)?.cancel()
             sessions.remove(from)
+            moveTabPreview(from, renamed)
             val updated = EditorSession(
                 path = renamed,
                 kind = FileKind.fromExtension(renamed.extension),
@@ -386,13 +506,14 @@ class EditorViewModel(
         loadingJobs.values.forEach { it.cancel() }
         loadingJobs.clear()
         sessions.clear()
+        tabPreviews = emptyMap()
         activePath = null
         pendingFocusPath = null
         deferredLineJump = null
         pendingLineJump = null
         findOpen = false
         findShowReplace = false
-        mutableState.value = EditorUiState()
+        mutableState.value = EditorUiState(tabPreviews = tabPreviews)
     }
 
     private fun clearActive() {
@@ -401,7 +522,7 @@ class EditorViewModel(
         pendingLineJump = null
         findOpen = false
         findShowReplace = false
-        mutableState.value = EditorUiState()
+        mutableState.value = EditorUiState(tabPreviews = tabPreviews)
     }
 
     private fun flushSession(session: EditorSession?) {
@@ -475,6 +596,7 @@ class EditorViewModel(
                 session.isLocked = isLocked
                 session.icon = icon
                 session.isLoaded = true
+                removeTabPreview(path)
                 if (activePath == path) {
                     publish(session)
                     consumePendingFocus(path)
@@ -493,8 +615,9 @@ class EditorViewModel(
                 val missing = runCatching { fileSystem.exists(path) }.getOrDefault(true).not()
                 if (missing && activePath == path) {
                     sessions.remove(path)
+                    removeTabPreview(path)
                     activePath = null
-                    mutableState.value = EditorUiState()
+                    mutableState.value = EditorUiState(tabPreviews = tabPreviews)
                     mutableActions.tryEmit(EditorAction.Missing(path))
                     return@launch
                 }
@@ -517,6 +640,7 @@ class EditorViewModel(
             session.isFavorite = isFavorite
             session.isLocked = isLocked
             session.icon = initialIcon
+            setTabPreview(path, text)
             if (activePath == path) {
                 publish(session)
                 consumePendingFocus(path)
@@ -537,8 +661,11 @@ class EditorViewModel(
     private fun closeSession(path: FilePath) {
         loadingJobs.remove(path)?.cancel()
         val session = sessions.remove(path)
+        removeTabPreview(path)
         val fileSystem = spaceRepository.current.value?.fileSystem
-        if (activePath == path) clearActive()
+        if (activePath == path) clearActive() else if (activePath != null) {
+            mutableState.value = mutableState.value.copy(tabPreviews = tabPreviews)
+        }
         if (session != null) {
             viewModelScope.launch { save(session, fileSystem) }
         }
@@ -629,7 +756,10 @@ class EditorViewModel(
         val textChanged = session.value.text != value.text
         val wasDirty = session.isDirty
         if (record && textChanged) session.history.record(session.value, value, boundary)
-        if (textChanged) session.saveGeneration++
+        if (textChanged) {
+            session.saveGeneration++
+            setTabPreview(session.path, value.text)
+        }
         session.value = value
         publish(session)
 
@@ -821,6 +951,7 @@ class EditorViewModel(
     private fun renamed(from: FilePath, to: FilePath) {
         loadingJobs.remove(from)?.cancel()
         val session = sessions.remove(from) ?: return
+        moveTabPreview(from, to)
         val moved = EditorSession(
             path = to,
             kind = FileKind.fromExtension(to.extension),
@@ -906,7 +1037,28 @@ class EditorViewModel(
             findOpen = findOpen,
             findShowReplace = findShowReplace,
             findFocusNonce = findFocusNonce,
+            tabPreviews = tabPreviews,
         )
+    }
+
+    private fun setTabPreview(path: FilePath, text: String) {
+        val snippet = extractPreviewSnippet(text)
+        if (snippet.isEmpty()) {
+            if (path in tabPreviews) tabPreviews = tabPreviews - path
+        } else if (tabPreviews[path] != snippet) {
+            tabPreviews = tabPreviews + (path to snippet)
+        }
+    }
+
+    private fun removeTabPreview(path: FilePath) {
+        if (path in tabPreviews) {
+            tabPreviews = tabPreviews - path
+        }
+    }
+
+    private fun moveTabPreview(from: FilePath, to: FilePath) {
+        val existing = tabPreviews[from] ?: return
+        tabPreviews = (tabPreviews - from) + (to to existing)
     }
 
     override fun onCleared() {

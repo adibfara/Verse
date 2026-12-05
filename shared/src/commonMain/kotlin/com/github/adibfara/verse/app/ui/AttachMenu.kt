@@ -212,9 +212,9 @@ private fun AttachMenuSteps(
                 ) {
                     AttachOptionRow(
                         icon = VerseIcons.FilePlus,
-                        title = "New note",
+                        title = if (canLinkInCurrentNote) "Linked note" else "New note",
                         subtitle = if (canLinkInCurrentNote) {
-                            "Create and link in this note"
+                            "Create a note and link it here"
                         } else {
                             "Create a new note"
                         },
@@ -229,7 +229,7 @@ private fun AttachMenuSteps(
                         icon = VerseIcons.Image,
                         title = "New image",
                         subtitle = if (hasCamera) {
-                            "Take photo or choose from gallery"
+                            "Camera or photo library"
                         } else {
                             "Pick an image file"
                         },

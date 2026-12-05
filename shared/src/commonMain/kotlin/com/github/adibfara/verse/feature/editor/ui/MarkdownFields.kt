@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -341,6 +342,7 @@ private fun MaskedMarkdownField(
             codeBlockCornerRadius = codeBlockCornerRadius,
             bodyFontSizePx = bodyFontSizePx,
             codeBackground = colors.codeBackground,
+            keyBackground = colors.surfaceHover,
             codeBorder = colors.border,
             labelColor = colors.textMuted,
             copiedColor = colors.statusSaved,
@@ -350,7 +352,7 @@ private fun MaskedMarkdownField(
             bullet = colors.listMarker,
             rule = colors.borderStrong,
             quoteBar = colors.quoteBar,
-            headingDivider = colors.border.copy(alpha = 0.6f),
+            headingDivider = colors.border.copy(alpha = 0.4f),
             calloutBackground = colors.calloutBackground,
             calloutAccent = colors.accent,
             tableLine = colors.border,
@@ -429,8 +431,9 @@ private fun MaskedMarkdownField(
     val lastReveal = remember { mutableStateOf<Int?>(null) }
     val highlight = remember { RevealHighlight() }
     val highlightScope = rememberCoroutineScope()
+    var isFocused by remember { mutableStateOf(false) }
     val activeCaret = value.selection.end
-    LaunchedEffect(activeCaret, layout.value, keyboardInset, revealRequest) {
+    LaunchedEffect(activeCaret, layout.value, keyboardInset, revealRequest, isFocused) {
         val result = layout.value ?: return@LaunchedEffect
         val key = activeCaret to keyboardInset
         val reveal = revealRequest?.takeIf {
@@ -445,6 +448,7 @@ private fun MaskedMarkdownField(
             lastBroughtCaret.value = key
             return@LaunchedEffect
         }
+        if (!isFocused && keyboardInset <= 0) return@LaunchedEffect
         if (lastBroughtCaret.value == key) return@LaunchedEffect
         lastBroughtCaret.value = key
         bringCaretIntoView.bringIntoView(
@@ -480,6 +484,7 @@ private fun MaskedMarkdownField(
                     .fillMaxWidth()
                     .testTag(VerseTestTags.EditorBody)
                     .bringIntoViewRequester(bringCaretIntoView)
+                    .onFocusChanged { isFocused = it.isFocused }
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                     .then(taps)
                     .pointerHoverIcon(
@@ -726,8 +731,9 @@ fun RawMarkdownField(
     val lastReveal = remember { mutableStateOf<Int?>(null) }
     val highlight = remember { RevealHighlight() }
     val highlightScope = rememberCoroutineScope()
+    var isFocused by remember { mutableStateOf(false) }
     val activeCaret = value.selection.end
-    LaunchedEffect(activeCaret, layout.value, keyboardInset, revealRequest) {
+    LaunchedEffect(activeCaret, layout.value, keyboardInset, revealRequest, isFocused) {
         val result = layout.value ?: return@LaunchedEffect
         val caret = plainCaretBoundsOf(result, activeCaret, caretMargin)
         val reveal = revealRequest?.takeIf {
@@ -740,6 +746,7 @@ fun RawMarkdownField(
             lastReveal.value = reveal.id
             return@LaunchedEffect
         }
+        if (!isFocused && keyboardInset <= 0) return@LaunchedEffect
         bringCaretIntoView.bringIntoView(caret)
     }
     val imeMirror = remember { ImeBufferMirror() }
@@ -755,6 +762,7 @@ fun RawMarkdownField(
             modifier = modifier
                 .testTag(VerseTestTags.EditorBody)
                 .bringIntoViewRequester(bringCaretIntoView)
+                .onFocusChanged { isFocused = it.isFocused }
                 .then(searchHighlights)
                 .drawRevealHighlight(
                     highlight = highlight,
@@ -1017,8 +1025,8 @@ private fun plainCaretBoundsOf(
     )
 }
 
-private const val BoxSideRatio = 1.3f
-private const val BoxCornerRatio = 0.3f
+private const val BoxSideRatio = 1.12f
+private const val BoxCornerRatio = 0.28f
 private const val BoxStrokeRatio = 0.11f
 private const val BoxBaselineRatio = 0.34f
 private const val CheckStrokeRatio = 0.15f
@@ -1149,6 +1157,7 @@ private fun Modifier.drawBlockDecorations(
     codeBlockCornerRadius: Dp,
     bodyFontSizePx: Float,
     codeBackground: Color,
+    keyBackground: Color,
     codeBorder: Color,
     labelColor: Color,
     copiedColor: Color,
@@ -1179,7 +1188,11 @@ private fun Modifier.drawBlockDecorations(
     }
     val cornerPx = codeBlockCornerRadius.toPx()
     val codeVerticalPad = 2.dp.toPx()
+    val inlinePillPadPx = 2.dp.toPx()
+    val inlinePillVerticalInsetPx = 1.dp.toPx()
+    val inlinePillCorner = CornerRadius(4.dp.toPx())
     val barWidthPx = 3.dp.toPx()
+    val quoteBarWidthPx = 2.5.dp.toPx()
     val headingDividerStrokePx = 1.dp.toPx()
     val headingDividerGapPx = 2.dp.toPx()
 
@@ -1260,11 +1273,80 @@ private fun Modifier.drawBlockDecorations(
         )
     }
 
+    masked.quoteMarkers.forEach { marker ->
+        val range = masked.transformedRangeOf(marker)
+        if (range.length != QuoteIndentSpaces) return@forEach
+        val sourceLine = lineRangeAt(masked.mask.originalText, marker.start)
+        if (masked.callouts.any { it.range.overlaps(sourceLine) }) return@forEach
+        val lineStartOffset = range.start.coerceIn(0, transformed.length)
+        val lineEndOffset = masked.mask.originalToTransformed(sourceLine.end)
+            .coerceIn(lineStartOffset, transformed.length)
+        val firstLine = layout.getLineForOffset(lineStartOffset)
+        val lastLine = layout.getLineForOffset(
+            if (lineEndOffset > lineStartOffset) lineEndOffset - 1 else lineStartOffset,
+        )
+        if (lastLine < visibleLines.first || firstLine > visibleLines.last) return@forEach
+        val indent = boundingBoxOf(layout, range, transformed.length) ?: return@forEach
+        val top = layout.getLineTop(firstLine)
+        val bottom = layout.getLineBottom(lastLine)
+        val isRtl = isRtlLine(masked.mask.originalText, sourceLine.start, sourceLine.end)
+        val rectLeft = if (isRtl) 0f else indent.left
+        val rectWidth = if (isRtl) indent.right else (size.width - indent.left).coerceAtLeast(0f)
+        drawRoundRect(
+            color = calloutBackground.copy(alpha = 0.35f),
+            topLeft = Offset(rectLeft, top),
+            size = Size(rectWidth, bottom - top),
+            cornerRadius = inlinePillCorner,
+        )
+    }
+
+    if (limit > 0) {
+        masked.styles.forEach { styled ->
+            val pillColor = when (styled.kind) {
+                StyleKind.InlineCode -> codeBackground
+                StyleKind.KeyboardKey -> keyBackground
+                else -> return@forEach
+            }
+            val range = masked.transformedRangeOf(styled.range)
+            if (range.length <= 0) return@forEach
+            val start = range.start.coerceIn(0, limit)
+            val end = range.end.coerceIn(start, limit)
+            if (end <= start) return@forEach
+            val firstLine = layout.getLineForOffset(start)
+            val lastLine = layout.getLineForOffset(end - 1)
+            if (lastLine < visibleLines.first || firstLine > visibleLines.last) return@forEach
+            val startLine = maxOf(firstLine, visibleLines.first)
+            val endLine = minOf(lastLine, visibleLines.last)
+            for (line in startLine..endLine) {
+                val lineStart = maxOf(start, layout.getLineStart(line))
+                val lineEnd = minOf(end, layout.getLineEnd(line, visibleEnd = true))
+                if (lineEnd <= lineStart) continue
+                val startBox = layout.getBoundingBox(lineStart)
+                val endBox = layout.getBoundingBox(lineEnd - 1)
+                val left = (minOf(startBox.left, endBox.left) - inlinePillPadPx).coerceAtLeast(0f)
+                val right = maxOf(startBox.right, endBox.right) + inlinePillPadPx
+                val lineTop = layout.getLineTop(line)
+                val lineBottom = layout.getLineBottom(line)
+                val inset = if (lineBottom - lineTop > inlinePillVerticalInsetPx * 3f) {
+                    inlinePillVerticalInsetPx
+                } else {
+                    0f
+                }
+                drawRoundRect(
+                    color = pillColor,
+                    topLeft = Offset(left, lineTop + inset),
+                    size = Size((right - left).coerceAtLeast(1f), (lineBottom - lineTop) - inset * 2f),
+                    cornerRadius = inlinePillCorner,
+                )
+            }
+        }
+    }
+
     drawContent()
 
     if (limit > 0) {
         masked.styles.forEach { styled ->
-            if (styled.kind != StyleKind.Heading1 && styled.kind != StyleKind.Heading2) return@forEach
+            if (styled.kind != StyleKind.Heading1) return@forEach
             val range = masked.transformedRangeOf(styled.range)
             if (range.length <= 0) return@forEach
             val endOffset = (range.end - 1).coerceIn(0, limit)
@@ -1391,15 +1473,28 @@ private fun Modifier.drawBlockDecorations(
         )
         if (lastLine < visibleLines.first || firstLine > visibleLines.last) return@forEach
         val indent = boundingBoxOf(layout, range, transformed.length) ?: return@forEach
-        val top = layout.getLineTop(firstLine)
-        val bottom = layout.getLineBottom(lastLine)
+        val quotePad = 2.dp.toPx()
+        val quoteLeftPad = 10.dp.toPx()
+        val quoteRightPad = 6.dp.toPx()
+        val top = layout.getLineTop(firstLine) - quotePad
+        val bottom = layout.getLineBottom(lastLine) + quotePad
         val isRtl = isRtlLine(masked.mask.originalText, sourceLine.start, sourceLine.end)
-        val x = if (isRtl) size.width - barWidthPx / 2f else indent.left + barWidthPx / 2f
+        val boxLeft = if (isRtl) -quoteRightPad else indent.left - quoteLeftPad
+        val boxWidth = size.width + quoteLeftPad + quoteRightPad
+        drawRoundRect(
+            color = calloutBackground.copy(alpha = 0.28f),
+            topLeft = Offset(boxLeft, top),
+            size = Size(boxWidth, bottom - top),
+            cornerRadius = CornerRadius(cornerPx),
+        )
+        val x = if (isRtl) size.width + 5.dp.toPx() else indent.left - 5.dp.toPx()
+        val capInset = if (bottom - top > quoteBarWidthPx) quoteBarWidthPx else 0f
         drawLine(
             color = quoteBar,
-            start = Offset(x, top),
-            end = Offset(x, bottom),
-            strokeWidth = barWidthPx,
+            start = Offset(x, top + capInset),
+            end = Offset(x, bottom - capInset),
+            strokeWidth = quoteBarWidthPx,
+            cap = StrokeCap.Round,
         )
     }
 

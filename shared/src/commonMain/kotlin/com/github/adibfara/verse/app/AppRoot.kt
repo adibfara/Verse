@@ -768,6 +768,8 @@ private fun WorkspaceScreen(
                 absolutePathOf = absolutePathOf,
                 onOpenSettings = { settingsVisible = true },
                 onOpenSearch = { searchViewModel.open(SearchMode.QuickOpen) },
+                onOpenDailyNote = onOpenDailyNote,
+                showKeyboardFormattingToolbar = appState.settings.showFormattingToolbar,
                 recentSpaces = appState.recentSpaces,
                 onOpenSpace = workspaceViewModel::openRecent,
                 onAddSpace = workspaceViewModel::chooseFolder,

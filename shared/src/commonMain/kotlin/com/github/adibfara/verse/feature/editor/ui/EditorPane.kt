@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -125,10 +127,14 @@ fun EditorPane(
     showShare: Boolean = true,
     onPickIcon: (() -> Unit)? = null,
     showHeader: Boolean = true,
+    onDismissKeyboard: (() -> Unit)? = null,
+    onVerticalScrollDelta: ((Int) -> Unit)? = null,
+    isEditing: Boolean = showKeyboardToolbar,
 ) {
     val colors = VerseTheme.colors
     var findState by remember(state.path) { mutableStateOf<FindReplaceUiState?>(null) }
     var localFindFocusNonce by remember(state.path) { mutableStateOf(0L) }
+    var mobileOutlineOpen by remember(state.path) { mutableStateOf(false) }
     val focusRequester = remember(state.path) { FocusRequester() }
     val findFocusRequester = remember(state.path) { FocusRequester() }
     val scrollPositions = remember { mutableStateMapOf<FilePath, Int>() }
@@ -250,6 +256,17 @@ fun EditorPane(
         )
     }
 
+    val headings = remember(state.document) { outlineOf(state.document) }
+    val title = state.breadcrumb.lastOrNull().orEmpty()
+    val outline = remember(headings, title) {
+        if (headings.isEmpty() || title.isEmpty()) {
+            headings
+        } else {
+            listOf(OutlineEntry(headings.minOf { it.level }, title, TitleRevealOffset)) + headings
+        }
+    }
+    val hasOutline = state.hasFile && state.kind == FileKind.Markdown && outline.size >= 2
+
     Column(modifier = modifier.fillMaxSize().background(colors.surface)) {
         if (!state.hasFile && headerLeading != null) {
             MinimalMobileHeader(
@@ -305,6 +322,10 @@ fun EditorPane(
                 onAdjustFontSize = onAdjustFontSize,
                 attachActions = if (state.kind == FileKind.Markdown && !state.isLocked) attachActions else null,
                 showShare = showShare,
+                isEditing = isEditing && state.kind.isEditable && !state.isLocked,
+                onDoneEditing = onDismissKeyboard,
+                hasOutline = hasOutline,
+                onOpenOutline = { mobileOutlineOpen = true },
             )
             if (!compactHeader) VerseDivider()
         }
@@ -395,19 +416,11 @@ fun EditorPane(
                         showFormatPopup = showFormatPopup,
                         readOnly = state.isLocked,
                         onPickIcon = if (state.isLocked) null else onPickIcon,
+                        onVerticalScrollDelta = onVerticalScrollDelta,
                     )
                 }
 
-                val headings = remember(state.document) { outlineOf(state.document) }
-                val title = state.breadcrumb.lastOrNull().orEmpty()
-                val outline = remember(headings, title) {
-                    if (headings.isEmpty() || title.isEmpty()) {
-                        headings
-                    } else {
-                        listOf(OutlineEntry(headings.minOf { it.level }, title, TitleRevealOffset)) + headings
-                    }
-                }
-                if (state.hasFile && state.kind == FileKind.Markdown && outline.size >= 2) {
+                if (!compactHeader && hasOutline) {
                     DocumentOutline(
                         entries = outline,
                         onJump = { onEvent(EditorEvent.JumpToHeading(it.offset)) },
@@ -462,8 +475,21 @@ fun EditorPane(
                 state = state,
                 onFormat = { onEvent(EditorEvent.ApplyFormat(it)) },
                 onAttach = onOpenMobileAttach,
+                onDismissKeyboard = onDismissKeyboard,
             )
         }
+    }
+
+    if (compactHeader && mobileOutlineOpen && hasOutline) {
+        DocumentOutlineBottomSheet(
+            entries = outline,
+            activeOffset = state.value.selection.start,
+            onJump = { entry ->
+                mobileOutlineOpen = false
+                onEvent(EditorEvent.JumpToHeading(entry.offset))
+            },
+            onDismiss = { mobileOutlineOpen = false },
+        )
     }
 }
 
@@ -512,15 +538,21 @@ private fun EditorContent(
     showFormatPopup: Boolean = true,
     readOnly: Boolean = false,
     onPickIcon: (() -> Unit)? = null,
+    onVerticalScrollDelta: ((Int) -> Unit)? = null,
 ) {
     val path = state.path
     val scrollState = remember(path) {
         ScrollState(if (path != null) scrollPositions[path] ?: 0 else 0)
     }
+    val currentOnVerticalScrollDelta by rememberUpdatedState(onVerticalScrollDelta)
     LaunchedEffect(path, scrollState) {
         if (path == null) return@LaunchedEffect
+        var previousPosition = scrollState.value
         snapshotFlow { scrollState.value }.collect { position ->
             scrollPositions[path] = position
+            val delta = position - previousPosition
+            previousPosition = position
+            if (delta != 0) currentOnVerticalScrollDelta?.invoke(delta)
         }
     }
 
@@ -1076,28 +1108,149 @@ private fun MobileFormatToolbar(
     state: EditorUiState,
     onFormat: (FormatAction) -> Unit,
     onAttach: (() -> Unit)? = null,
+    onDismissKeyboard: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val scrollState = rememberScrollState()
+    val popupState = rememberInlineToolbarState(state)
+    val text = state.value.text
+    val caretOffset = state.value.selection.start.coerceIn(0, text.length)
+    val currentLineMarker = remember(text, caretOffset) { lineMarkerKindAt(text, caretOffset) }
+    val currentHeadingLevel = remember(state.document, text, caretOffset) {
+        headingLevelAt(state.document.styles, caretOffset).takeIf { it > 0 }
+            ?: lineHeadingLevel(text, caretOffset)
+    }
+    val nextHeadingLevel = when (currentHeadingLevel) {
+        0 -> 1
+        1 -> 2
+        2 -> 3
+        else -> 0
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .testTag(VerseTestTags.MobileFormatToolbar)
             .background(colors.surfaceRaised)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = VerseTheme.spacing.xs, vertical = VerseTheme.spacing.xxs),
+            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
     ) {
-        onAttach?.let { openAttach ->
+        Box(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+            ) {
+                onAttach?.let { openAttach ->
+                    VerseIconButton(
+                        icon = VerseIcons.Paperclip,
+                        contentDescription = "Attach",
+                        onClick = openAttach,
+                    )
+                }
+                VerseIconButton(
+                    icon = VerseIcons.Heading,
+                    contentDescription = "Heading",
+                    selected = currentHeadingLevel > 0,
+                    onClick = { onFormat(FormatAction.SetHeading(caretOffset, nextHeadingLevel)) },
+                )
+                VerseIconButton(
+                    icon = VerseIcons.CheckSquare,
+                    contentDescription = "Checklist",
+                    selected = currentLineMarker == LineMarkerKind.Task,
+                    onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Task)) },
+                )
+                VerseIconButton(
+                    icon = VerseIcons.ListBullet,
+                    contentDescription = "Bulleted list",
+                    selected = currentLineMarker == LineMarkerKind.Bullet,
+                    onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Bullet)) },
+                )
+                VerseIconButton(
+                    icon = VerseIcons.ListOrdered,
+                    contentDescription = "Numbered list",
+                    selected = currentLineMarker == LineMarkerKind.Ordered,
+                    onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Ordered)) },
+                )
+                VerseIconButton(
+                    icon = VerseIcons.IndentIncrease,
+                    contentDescription = "Indent",
+                    onClick = { onFormat(FormatAction.Indent(outdent = false)) },
+                )
+                VerseIconButton(
+                    icon = VerseIcons.IndentDecrease,
+                    contentDescription = "Outdent",
+                    onClick = { onFormat(FormatAction.Indent(outdent = true)) },
+                )
+                VerseIconButton(
+                    icon = VerseIcons.Table,
+                    contentDescription = "Insert table",
+                    onClick = { onFormat(FormatAction.InsertTable()) },
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = spacing.xxs)
+                        .width(sizes.borderWidth)
+                        .height(sizes.iconSmall)
+                        .background(colors.border),
+                )
+                InlineFormatButtons(state = popupState, onAction = onFormat)
+            }
+            if (scrollState.canScrollForward) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(spacing.lg)
+                        .height(sizes.iconButton)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    colors.surfaceRaised.copy(alpha = 0f),
+                                    colors.surfaceRaised,
+                                ),
+                            ),
+                        ),
+                )
+            }
+        }
+        onDismissKeyboard?.let { dismiss ->
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = spacing.xxs)
+                    .width(sizes.borderWidth)
+                    .height(sizes.iconSmall)
+                    .background(colors.border),
+            )
             VerseIconButton(
-                icon = VerseIcons.Paperclip,
-                contentDescription = "Attach",
-                onClick = openAttach,
+                icon = VerseIcons.KeyboardHide,
+                contentDescription = "Hide keyboard",
+                onClick = dismiss,
             )
         }
-        FormatToolbarButtons(state = state, onFormat = onFormat)
     }
+}
+
+private fun lineHeadingLevel(text: String, offset: Int): Int {
+    if (text.isEmpty()) return 0
+    val clamped = offset.coerceIn(0, text.length)
+    var lineStart = clamped
+    while (lineStart > 0 && text[lineStart - 1] != '\n') lineStart--
+    var lineEnd = clamped
+    while (lineEnd < text.length && text[lineEnd] != '\n') lineEnd++
+    var cursor = lineStart
+    while (cursor < lineEnd && text[cursor] == ' ') cursor++
+    var hashes = 0
+    while (cursor < lineEnd && text[cursor] == '#') {
+        hashes++
+        cursor++
+    }
+    if (hashes !in 1..6) return 0
+    return if (cursor == lineEnd || text[cursor] == ' ') hashes else 0
 }
 
 @Composable
@@ -1110,7 +1263,7 @@ private fun FormatToolbarButtons(
     val caretOffset = state.value.selection.start.coerceIn(0, text.length)
     val currentLineMarker = remember(text, caretOffset) { lineMarkerKindAt(text, caretOffset) }
     VerseIconButton(
-        icon = VerseIcons.Bullet,
+        icon = VerseIcons.ListBullet,
         contentDescription = "Bulleted list",
         selected = currentLineMarker == LineMarkerKind.Bullet,
         onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Bullet)) },
@@ -1122,7 +1275,7 @@ private fun FormatToolbarButtons(
         onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Task)) },
     )
     VerseIconButton(
-        icon = VerseIcons.Hash,
+        icon = VerseIcons.ListOrdered,
         contentDescription = "Numbered list",
         selected = currentLineMarker == LineMarkerKind.Ordered,
         onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Ordered)) },

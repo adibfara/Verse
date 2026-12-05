@@ -247,6 +247,7 @@ fun VerseSegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    fillWidth: Boolean = false,
 ) {
     val colors = VerseTheme.colors
     val shapes = VerseTheme.shapes
@@ -255,6 +256,7 @@ fun VerseSegmentedControl(
     val motion = VerseTheme.motion
     Row(
         modifier = modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .background(colors.sidebar, shapes.medium)
             .border(sizes.borderWidth, colors.border, shapes.medium)
             .padding(spacing.xxs),
@@ -290,6 +292,7 @@ fun VerseSegmentedControl(
             val elevation = if (selected) VerseTheme.elevation.subtle else VerseTheme.elevation.none
             Box(
                 modifier = Modifier
+                    .then(if (fillWidth) Modifier.weight(1f) else Modifier)
                     .shadow(
                         elevation = elevation,
                         shape = shapes.small,

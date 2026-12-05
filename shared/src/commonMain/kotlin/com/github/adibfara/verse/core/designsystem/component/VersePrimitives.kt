@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -321,4 +322,24 @@ fun VerseListRow(
     ) {
         content(hovered)
     }
+}
+
+@Composable
+fun VerseEdgeFadeScrim(
+    topToBottom: Boolean,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val surface = VerseTheme.colors.surface
+    val gradient = if (topToBottom) {
+        listOf(surface, surface.copy(alpha = 0f))
+    } else {
+        listOf(surface.copy(alpha = 0f), surface)
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(Brush.verticalGradient(colors = gradient)),
+    )
 }

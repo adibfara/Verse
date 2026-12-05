@@ -43,7 +43,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
+import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
@@ -178,6 +180,53 @@ fun DocumentOutline(
                         },
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun DocumentOutlineBottomSheet(
+    entries: List<OutlineEntry>,
+    activeOffset: Int,
+    onJump: (OutlineEntry) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val minLevel = remember(entries) { entries.minOf { it.level } }
+    val activeIndex = remember(entries, activeOffset) {
+        entries.indexOfLast { it.offset <= activeOffset }
+    }
+    VerseBottomSheet(
+        onDismiss = onDismiss,
+        header = {
+            VerseText(
+                text = "Overview",
+                style = VerseTheme.typography.uiTitle,
+                color = VerseTheme.colors.textPrimary,
+                modifier = Modifier.padding(
+                    horizontal = VerseTheme.spacing.lg,
+                    vertical = VerseTheme.spacing.sm,
+                ),
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = VerseTheme.sizes.outlinePanelMaxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    horizontal = VerseTheme.spacing.sm,
+                    vertical = VerseTheme.spacing.xs,
+                ),
+        ) {
+            entries.forEachIndexed { index, entry ->
+                OutlineRow(
+                    entry = entry,
+                    indentLevels = entry.level - minLevel,
+                    active = index == activeIndex,
+                    onClick = { onJump(entry) },
+                )
             }
         }
     }

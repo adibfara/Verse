@@ -9,6 +9,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.TextUnit
 import com.github.adibfara.verse.core.designsystem.theme.VerseColors
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.designsystem.theme.VerseTypography
@@ -21,6 +22,8 @@ class MarkdownStyles(
 ) {
 
     private val spans: List<SpanStyle> = StyleKind.entries.map(::buildSpan)
+
+    internal val bodyFontSize: TextUnit get() = typography.editorBody.fontSize
 
     fun spanFor(kind: StyleKind): SpanStyle = spans[kind.ordinal]
 
@@ -42,7 +45,6 @@ class MarkdownStyles(
             fontFamily = FontFamily.Monospace,
             fontSize = typography.editorCode.fontSize,
             color = colors.codeText,
-            background = colors.codeBackground,
         )
 
         StyleKind.CodeBlock -> SpanStyle(
@@ -129,7 +131,6 @@ class MarkdownStyles(
             fontFamily = FontFamily.Monospace,
             fontSize = typography.editorCode.fontSize,
             color = colors.textPrimary,
-            background = colors.surfaceHover,
         )
 
         StyleKind.FootnoteRef -> SpanStyle(

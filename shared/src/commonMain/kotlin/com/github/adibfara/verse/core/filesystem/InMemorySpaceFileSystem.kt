@@ -56,8 +56,10 @@ class InMemorySpaceFileSystem(
         size = entry.bytes?.size?.toLong() ?: entry.content.length.toLong(),
     )
 
+    private fun isHidden(path: FilePath): Boolean = path.segments.any { it.startsWith(".") }
+
     private fun childrenOf(path: FilePath): List<Entry> = entries.values.filter { entry ->
-        !entry.path.isRoot && entry.path.parent?.value == path.value
+        !entry.path.isRoot && !isHidden(entry.path) && entry.path.parent?.value == path.value
     }
 
     override suspend fun listChildren(path: FilePath): List<FileNode> = mutex.withLock {
@@ -191,11 +193,11 @@ class InMemorySpaceFileSystem(
     }
 
     override suspend fun listDirectoriesRecursively(limit: Int): List<FileNode> = mutex.withLock {
-        entries.values.filter { it.isDirectory }.take(limit).map(::entryToNode)
+        entries.values.filter { it.isDirectory && !isHidden(it.path) }.take(limit).map(::entryToNode)
     }
 
     override suspend fun listFilesRecursively(limit: Int): List<FileNode> = mutex.withLock {
-        entries.values.filter { !it.isDirectory }.take(limit).map(::entryToNode)
+        entries.values.filter { !it.isDirectory && !isHidden(it.path) }.take(limit).map(::entryToNode)
     }
 
     override fun absolutePathOf(path: FilePath): String = "$rootLocation/${path.value}"

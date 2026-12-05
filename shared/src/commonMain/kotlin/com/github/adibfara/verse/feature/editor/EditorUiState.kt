@@ -32,6 +32,7 @@ data class EditorUiState(
     val findOpen: Boolean = false,
     val findShowReplace: Boolean = false,
     val findFocusNonce: Long = 0L,
+    val tabPreviews: Map<FilePath, String> = emptyMap(),
 ) {
     val hasFile: Boolean get() = path != null
 }
@@ -73,6 +74,7 @@ sealed interface EditorEvent {
     data object JumpToTitle : EditorEvent
     data object Undo : EditorEvent
     data object Redo : EditorEvent
+    data class EnsureTabPreviews(val paths: List<FilePath>) : EditorEvent
 }
 
 sealed interface EditorAction {

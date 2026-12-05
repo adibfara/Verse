@@ -35,6 +35,7 @@ import com.github.adibfara.verse.core.platform.ClearFocusOnImeDismissed
 fun VerseBottomSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = VerseTheme.colors
@@ -102,6 +103,10 @@ fun VerseBottomSheet(
                                 .size(width = sizes.sheetHandleWidth, height = sizes.sheetHandleHeight)
                                 .background(colors.borderStrong, shapes.round),
                         )
+                    }
+                    if (header != null) {
+                        header()
+                        VerseDivider()
                     }
                     content()
                 }

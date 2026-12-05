@@ -16,25 +16,36 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
-import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.OpenTab
 import com.github.adibfara.verse.core.model.TabId
+
+private val TabCardPreviewMinHeight = 76.dp
+private val TabCardPreviewMaxHeight = 96.dp
+private val TabCardActiveBorderWidth = 1.5.dp
+private const val TabCardPreviewMaxLines = 4
 
 @Composable
 fun TabsGridScreen(
@@ -43,6 +54,7 @@ fun TabsGridScreen(
     onActivate: (TabId) -> Unit,
     onClose: (TabId) -> Unit,
     modifier: Modifier = Modifier,
+    tabPreviews: Map<FilePath, String> = emptyMap(),
 ) {
     val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
@@ -85,33 +97,31 @@ fun TabsGridScreen(
         return
     }
 
-    val listState = rememberLazyListState()
-    Box(modifier = modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(spacing.md),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
-        ) {
-            items(items = tabs, key = { it.id.value }) { tab ->
-                TabCard(
-                    tab = tab,
-                    isActive = tab.id == activeTabId,
-                    onActivate = { onActivate(tab.id) },
-                    onClose = { onClose(tab.id) },
-                )
-            }
+    val gridState = rememberLazyGridState()
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        state = gridState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        items(items = tabs, key = { it.id.value }) { tab ->
+            TabCard(
+                tab = tab,
+                preview = tabPreviews[tab.path],
+                isActive = tab.id == activeTabId,
+                onActivate = { onActivate(tab.id) },
+                onClose = { onClose(tab.id) },
+            )
         }
-        VerseLazyVerticalScrollbar(
-            listState = listState,
-            modifier = Modifier.align(Alignment.CenterEnd),
-        )
     }
 }
 
 @Composable
 private fun TabCard(
     tab: OpenTab,
+    preview: String?,
     isActive: Boolean,
     onActivate: () -> Unit,
     onClose: () -> Unit,
@@ -136,7 +146,7 @@ private fun TabCard(
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            isActive -> colors.borderStrong
+            isActive -> colors.accent
             hovered -> colors.borderStrong
             else -> colors.border
         },
@@ -146,9 +156,12 @@ private fun TabCard(
         targetValue = if (isActive) colors.accent else colors.textMuted,
         animationSpec = tween(motion.fastMillis),
     )
+    val borderWidth = if (isActive) TabCardActiveBorderWidth else sizes.borderWidth
     val elevation = if (isActive) VerseTheme.elevation.subtle else VerseTheme.elevation.none
+    val folderLabel = tab.path.parent?.value?.ifEmpty { "Root" } ?: "Root"
+    val normalizedPreview = preview?.takeIf { it.isNotBlank() }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .shadow(
@@ -157,57 +170,85 @@ private fun TabCard(
                 ambientColor = colors.shadow,
                 spotColor = colors.shadow,
             )
+            .clip(shapes.medium)
             .background(background, shapes.medium)
-            .border(sizes.borderWidth, borderColor, shapes.medium)
+            .border(borderWidth, borderColor, shapes.medium)
             .hoverable(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onActivate,
             )
-            .padding(horizontal = spacing.lg, vertical = spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+            .padding(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
-        VerseIcon(
-            icon = VerseIcons.FileText,
-            contentDescription = null,
-            tint = iconTint,
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-            ) {
+            VerseIcon(
+                icon = VerseIcons.FileText,
+                contentDescription = null,
+                tint = iconTint,
+                size = sizes.iconSmall,
+            )
+            VerseText(
+                text = tab.title,
+                modifier = Modifier.weight(1f),
+                style = VerseTheme.typography.uiLabel.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+                maxLines = 1,
+            )
+            if (tab.isDirty) {
+                Box(
+                    modifier = Modifier
+                        .size(sizes.dirtyDotSize)
+                        .background(colors.accent, shapes.round),
+                )
+            }
+            VerseIconButton(
+                icon = VerseIcons.Close,
+                contentDescription = "Close tab",
+                onClick = onClose,
+                modifier = Modifier.size(sizes.iconButtonSmall),
+                iconSize = sizes.iconSmall,
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = TabCardPreviewMinHeight, max = TabCardPreviewMaxHeight),
+        ) {
+            if (normalizedPreview != null) {
                 VerseText(
-                    text = tab.title,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = VerseTheme.typography.uiTitle,
-                    color = colors.textPrimary,
+                    text = normalizedPreview,
+                    style = VerseTheme.typography.uiSmall,
+                    color = colors.textSecondary,
+                    maxLines = TabCardPreviewMaxLines,
+                )
+            } else {
+                VerseText(
+                    text = "Empty note",
+                    style = VerseTheme.typography.uiSmall.copy(fontStyle = FontStyle.Italic),
+                    color = colors.textMuted,
                     maxLines = 1,
                 )
-                if (tab.isDirty) {
-                    Box(
-                        modifier = Modifier
-                            .size(spacing.xs + spacing.xxs)
-                            .background(colors.accent, shapes.round),
-                    )
-                }
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .background(colors.surfaceHover, shapes.small)
+                .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+        ) {
             VerseText(
-                text = tab.path.value,
+                text = folderLabel,
                 style = VerseTheme.typography.uiSmall,
                 color = colors.textMuted,
                 maxLines = 1,
             )
         }
-        VerseIconButton(
-            icon = VerseIcons.Close,
-            contentDescription = "Close tab",
-            onClick = onClose,
-        )
     }
 }

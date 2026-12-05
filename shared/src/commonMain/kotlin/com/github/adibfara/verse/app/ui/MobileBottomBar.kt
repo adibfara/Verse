@@ -5,13 +5,12 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -22,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.VerseFloatingBar
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
@@ -31,6 +31,8 @@ import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 
 private const val PressedActionScale = 0.93f
 private const val ExpandedAttachRotation = -45f
+private val TabFrameSize = 22.dp
+private val TabFrameStrokeWidth = 1.5.dp
 
 @Composable
 fun MobileBottomBar(
@@ -39,7 +41,6 @@ fun MobileBottomBar(
     onAdd: () -> Unit,
     onAttach: () -> Unit,
     onTabs: () -> Unit,
-    onMenu: () -> Unit,
     attachOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -48,7 +49,6 @@ fun MobileBottomBar(
         BottomBarAction(icon = VerseIcons.Plus, label = "New note", onClick = onAdd)
         AttachBarAction(expanded = attachOpen, onClick = onAttach)
         TabCountAction(tabCount = tabCount, onClick = onTabs)
-        BottomBarAction(icon = VerseIcons.Menu, label = "Open menu", onClick = onMenu)
     }
 }
 
@@ -67,10 +67,7 @@ private fun AttachBarAction(
         targetValue = if (expanded) colors.accent else colors.textSecondary,
         animationSpec = tween(motion.fastMillis),
     )
-    val activeFill by animateColorAsState(
-        targetValue = if (expanded) colors.accentSubtle else colors.accentSubtle.copy(alpha = 0f),
-        animationSpec = tween(motion.fastMillis),
-    )
+    val activeFill = if (expanded) colors.accentSubtle else colors.accentSubtle.copy(alpha = 0f)
     ActionSlot(
         label = if (expanded) "Close attach menu" else "Attach",
         activeBackground = activeFill,
@@ -108,14 +105,13 @@ private fun TabCountAction(tabCount: Int, onClick: () -> Unit) {
     ActionSlot(label = "Tabs", onClick = onClick) {
         Box(
             modifier = Modifier
-                .widthIn(min = VerseTheme.sizes.badgeMinWidth)
-                .background(colors.surfaceSelected, VerseTheme.shapes.medium)
-                .padding(horizontal = VerseTheme.spacing.xs, vertical = VerseTheme.spacing.xxs),
+                .size(TabFrameSize)
+                .border(TabFrameStrokeWidth, colors.textSecondary, VerseTheme.shapes.medium),
             contentAlignment = Alignment.Center,
         ) {
             VerseText(
                 text = tabCount.toString(),
-                style = VerseTheme.typography.uiLabel,
+                style = VerseTheme.typography.uiSmall.copy(fontFeatureSettings = "tnum"),
                 color = colors.textSecondary,
                 maxLines = 1,
             )
@@ -153,8 +149,6 @@ private fun ActionSlot(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(VerseTheme.shapes.round)
-            .background(background)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -163,6 +157,14 @@ private fun ActionSlot(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        content()
+        Box(
+            modifier = Modifier
+                .size(VerseTheme.sizes.iconButton)
+                .clip(VerseTheme.shapes.round)
+                .background(background),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
     }
 }

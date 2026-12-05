@@ -39,6 +39,7 @@ fun ExplorerToolbar(
     onToggleFavoritesFilter: () -> Unit = {},
     showSortOrder: Boolean = true,
     showFavoritesFilter: Boolean = true,
+    showDualPane: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var sortMenuVisible by remember { mutableStateOf(false) }

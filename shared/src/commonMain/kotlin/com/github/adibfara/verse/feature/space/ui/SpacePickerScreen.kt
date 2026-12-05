@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -93,27 +95,44 @@ fun SpacePickerScreen(
             Column(
                 modifier = Modifier
                     .widthIn(max = sizes.pickerMaxWidth)
-                    .padding(spacing.xxl),
+                    .verticalScroll(rememberScrollState())
+                    .padding(if (isMobile) spacing.xl else spacing.xxl),
                 verticalArrangement = Arrangement.spacedBy(spacing.lg),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    Box(
+                        modifier = Modifier
+                            .size(sizes.touchTarget)
+                            .background(colors.accentSubtle, shapes.large),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VerseIcon(
+                            icon = VerseIcons.VerseMark,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            size = sizes.iconLarge,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(spacing.xs))
                     VerseText(
                         text = "Verse",
                         style = VerseTheme.typography.brandTitle,
                         color = colors.textPrimary,
                     )
                     VerseText(
-                        text = "Open a folder as a space. Everything inside it becomes browsable, and your notes stay plain markdown on disk.",
+                        text = "Open a folder as a space. Your notes stay plain Markdown on disk.",
                         style = VerseTheme.typography.uiBody,
                         color = colors.textSecondary,
                     )
                 }
 
+                val buttonModifier = if (isMobile) Modifier.fillMaxWidth() else Modifier
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                     if (showStorageOnboarding && !isStorageAccessGranted) {
                         VerseButton(
                             label = "Grant full storage access",
                             onClick = onRequestStorageAccess,
+                            modifier = buttonModifier,
                             primary = true,
                         )
                     }
@@ -122,14 +141,16 @@ fun SpacePickerScreen(
                         VerseButton(
                             label = "Add a space...",
                             onClick = onChooseFolder,
+                            modifier = buttonModifier,
                             primary = !showStorageOnboarding || isStorageAccessGranted,
                         )
                     }
 
                     if (showStorageOnboarding) {
                         VerseButton(
-                            label = "Use the app's internal folder",
+                            label = "Quick start (app storage)",
                             onClick = onUseInternalFolder,
+                            modifier = buttonModifier,
                             primary = false,
                         )
                     }
@@ -277,7 +298,7 @@ private fun RecentSpaceRow(
         animationSpec = tween(motion.fastMillis),
     )
     val folderTint by animateColorAsState(
-        targetValue = if (hovered) colors.accent else colors.textMuted,
+        targetValue = if (hovered) colors.accent else colors.textSecondary,
         animationSpec = tween(motion.fastMillis),
     )
     val showRemove = alwaysShowRemove || hovered || removeHovered
@@ -310,14 +331,21 @@ private fun RecentSpaceRow(
             )
             .padding(horizontal = spacing.md, vertical = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
-        VerseIcon(
-            icon = VerseIcons.Folder,
-            contentDescription = null,
-            tint = folderTint,
-            size = sizes.icon,
-        )
+        Box(
+            modifier = Modifier
+                .size(sizes.iconButton)
+                .background(colors.accentSubtle, shapes.medium),
+            contentAlignment = Alignment.Center,
+        ) {
+            VerseIcon(
+                icon = VerseIcons.Folder,
+                contentDescription = null,
+                tint = folderTint,
+                size = sizes.icon,
+            )
+        }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(spacing.xxs),
@@ -329,15 +357,22 @@ private fun RecentSpaceRow(
                 maxLines = 1,
             )
             VerseText(
-                text = recent.location,
+                text = formatSpaceLocation(recent.location),
                 style = VerseTheme.typography.uiSmall,
                 color = colors.textMuted,
                 maxLines = 1,
             )
         }
+        VerseIcon(
+            icon = VerseIcons.ChevronRight,
+            contentDescription = null,
+            tint = colors.textMuted,
+            size = sizes.iconSmall,
+        )
+        Spacer(modifier = Modifier.width(spacing.xs))
         Box(
             modifier = Modifier
-                .size(sizes.iconButtonSmall)
+                .size(sizes.iconButton)
                 .graphicsLayer { alpha = removeAlpha }
                 .background(removeBackground, shapes.small)
                 .hoverable(removeInteractionSource)
@@ -357,4 +392,13 @@ private fun RecentSpaceRow(
             )
         }
     }
+}
+
+private fun formatSpaceLocation(location: String): String = when {
+    location.startsWith("memory://") -> "On-device workspace"
+    location.contains("/storage/emulated/0/") -> {
+        val relative = location.substringAfter("/storage/emulated/0/")
+        if (relative.isEmpty()) "Internal storage" else "Internal storage / $relative"
+    }
+    else -> location
 }

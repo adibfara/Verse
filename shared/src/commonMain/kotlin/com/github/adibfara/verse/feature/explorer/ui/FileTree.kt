@@ -97,6 +97,7 @@ fun FileTree(
                 onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
                 showSortOrder = !showListModes,
                 showFavoritesFilter = !showListModes,
+                showDualPane = !isMobile,
             )
             VerseDivider()
         }
