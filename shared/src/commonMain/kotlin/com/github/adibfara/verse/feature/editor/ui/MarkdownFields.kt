@@ -1025,12 +1025,15 @@ private fun plainCaretBoundsOf(
     )
 }
 
-private const val BoxSideRatio = 1.12f
+private const val BoxSideRatio = 0.96f
 private const val BoxCornerRatio = 0.28f
-private const val BoxStrokeRatio = 0.11f
-private const val BoxBaselineRatio = 0.34f
+private const val BoxStrokeRatio = 0.115f
+private const val BoxBaselineRatio = 0.33f
 private const val CheckStrokeRatio = 0.15f
-private const val BulletRadiusRatio = 0.19f
+private const val BulletRadiusRatio = 0.175f
+private const val NestedBulletRadiusRatio = 0.165f
+private const val NestedBulletStrokeRatio = 0.085f
+private const val DeepBulletSideRatio = 0.26f
 private const val BulletBaselineRatio = 0.31f
 private const val CodeCopyRatio = 0.62f
 private const val CodeGutterRatio = 0.3f
@@ -1421,14 +1424,31 @@ private fun Modifier.drawBlockDecorations(
             val centerX = (glyph.left + glyph.right) / 2f
             val token = listMarkerTokenOf(originalText, styled.range)
             if (token.length == 1 && (token[0] == '-' || token[0] == '*' || token[0] == '+')) {
-                drawCircle(
-                    color = bullet,
-                    radius = bulletRadius,
-                    center = Offset(
-                        x = centerX,
-                        y = baseline - bodyFontSizePx * BulletBaselineRatio,
-                    ),
-                )
+                val centerY = baseline - bodyFontSizePx * BulletBaselineRatio
+                when (listIndentLevelOf(originalText, styled.range.start)) {
+                    0 -> drawCircle(
+                        color = bullet,
+                        radius = bulletRadius,
+                        center = Offset(x = centerX, y = centerY),
+                    )
+
+                    1 -> drawCircle(
+                        color = bullet,
+                        radius = bodyFontSizePx * NestedBulletRadiusRatio,
+                        center = Offset(x = centerX, y = centerY),
+                        style = Stroke(width = (bodyFontSizePx * NestedBulletStrokeRatio).coerceAtLeast(1.2f)),
+                    )
+
+                    else -> {
+                        val side = bodyFontSizePx * DeepBulletSideRatio
+                        drawRoundRect(
+                            color = bullet,
+                            topLeft = Offset(x = centerX - side / 2f, y = centerY - side / 2f),
+                            size = Size(side, side),
+                            cornerRadius = CornerRadius(side * 0.25f),
+                        )
+                    }
+                }
             } else if (token.isNotEmpty()) {
                 val measured = listMarkerCache.getOrPut(token) { measurer.measure(token, listMarkerStyle) }
                 drawText(
@@ -1508,6 +1528,21 @@ private fun listMarkerTokenOf(text: String, range: MdRange): String {
     var tokenEnd = start
     while (tokenEnd < end && text[tokenEnd] != ' ' && text[tokenEnd] != '\t') tokenEnd++
     return if (tokenEnd > start) text.substring(start, tokenEnd) else ""
+}
+
+private fun listIndentLevelOf(text: String, offset: Int): Int {
+    var cursor = offset.coerceIn(0, text.length)
+    while (cursor > 0 && text[cursor - 1] != '\n') cursor--
+    var spaces = 0
+    while (cursor < text.length) {
+        when (text[cursor]) {
+            ' ' -> spaces++
+            '\t' -> spaces += 2
+            else -> break
+        }
+        cursor++
+    }
+    return spaces / 2
 }
 
 private class RowBounds(

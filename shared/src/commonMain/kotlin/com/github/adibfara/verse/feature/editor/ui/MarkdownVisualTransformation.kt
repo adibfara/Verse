@@ -7,6 +7,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import com.github.adibfara.verse.core.markdown.MarkerMask
 import com.github.adibfara.verse.core.markdown.MaskedDocument
+import com.github.adibfara.verse.core.markdown.StyleKind
 import com.github.adibfara.verse.core.markdown.TaskBoxPlaceholder
 
 class MarkdownVisualTransformation(
@@ -25,20 +26,79 @@ class MarkdownVisualTransformation(
 
     private fun build(): TransformedText {
         val mask = masked.mask
+        val originalText = mask.originalText
         val transformedText = mask.transformedText
         val textLength = transformedText.length
         val annotated = buildAnnotatedString {
             append(transformedText)
+            var lastListLineStart = -1
             masked.styles.forEach { styled ->
                 val start = mask.originalToTransformed(styled.range.start).coerceIn(0, textLength)
                 val end = mask.originalToTransformed(styled.range.end).coerceIn(start, textLength)
                 if (end > start) {
                     addStyle(styles.spanFor(styled.kind), start, end)
+                    if (isListMarkerKind(styled.kind)) {
+                        val origLineStart = lineStartAt(originalText, styled.range.start)
+                        if (origLineStart != lastListLineStart) {
+                            val strutIndex = listItemStrutIndexIn(transformedText, start, end)
+                            if (strutIndex >= 0) {
+                                lastListLineStart = origLineStart
+                                addStyle(styles.listItemStrutSpan, strutIndex, strutIndex + 1)
+                                val origIndentEnd = leadingSpaceEndAt(originalText, origLineStart)
+                                if (origIndentEnd > origLineStart) {
+                                    val indentStart = mask.originalToTransformed(origLineStart).coerceIn(0, textLength)
+                                    val indentEnd = mask.originalToTransformed(origIndentEnd).coerceIn(indentStart, textLength)
+                                    if (indentEnd > indentStart) {
+                                        addStyle(styles.listIndentSpaceSpan, indentStart, indentEnd)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         return TransformedText(annotated, MaskOffsetMapping(mask))
     }
+}
+
+private fun isListMarkerKind(kind: StyleKind): Boolean =
+    kind == StyleKind.ListMarker ||
+        kind == StyleKind.TaskMarker ||
+        kind == StyleKind.TaskMarkerDone
+
+private fun lineStartAt(text: String, offset: Int): Int {
+    var cursor = offset.coerceIn(0, text.length)
+    while (cursor > 0 && text[cursor - 1] != '\n') cursor--
+    return cursor
+}
+
+private fun leadingSpaceEndAt(text: String, lineStart: Int): Int {
+    var cursor = lineStart.coerceIn(0, text.length)
+    while (cursor < text.length && text[cursor] == ' ') cursor++
+    return cursor
+}
+
+internal fun listItemStrutIndexIn(text: CharSequence, start: Int, end: Int): Int {
+    val clampedStart = start.coerceIn(0, text.length)
+    val clampedEnd = end.coerceIn(clampedStart, text.length)
+    if (clampedEnd <= clampedStart) return -1
+    val placeholder = listMarkerPlaceholderIndexIn(text, clampedStart, clampedEnd)
+    if (placeholder >= 0) {
+        if (placeholder + 1 < clampedEnd && text[placeholder + 1] == ' ') return placeholder + 1
+        if (placeholder - 1 >= clampedStart && text[placeholder - 1] == ' ') return placeholder - 1
+        return placeholder
+    }
+    var hasVisibleMarker = false
+    for (index in clampedStart until clampedEnd) {
+        val ch = text[index]
+        if (ch != ' ' && ch != '\t') {
+            hasVisibleMarker = true
+            break
+        }
+    }
+    if (!hasVisibleMarker) return -1
+    return if (text[clampedEnd - 1] == ' ') clampedEnd - 1 else -1
 }
 
 internal fun listMarkerPlaceholderIndexIn(text: CharSequence, start: Int, end: Int): Int {

@@ -594,7 +594,7 @@ fun EditorTitleBar(
         modifier = modifier
             .fillMaxWidth()
             .hoverable(titleHoverSource)
-            .padding(top = spacing.none, bottom = spacing.xs),
+            .padding(top = spacing.none, bottom = spacing.sm),
         contentAlignment = Alignment.Center,
     ) {
         Box(

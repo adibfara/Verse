@@ -10,10 +10,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
 import com.github.adibfara.verse.core.designsystem.theme.VerseColors
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.designsystem.theme.VerseTypography
 import com.github.adibfara.verse.core.markdown.StyleKind
+
+private const val ListItemStrutScale = 1.44f
+private val ListIndentSpaceTracking = 0.45.em
 
 @Immutable
 class MarkdownStyles(
@@ -24,6 +28,14 @@ class MarkdownStyles(
     private val spans: List<SpanStyle> = StyleKind.entries.map(::buildSpan)
 
     internal val bodyFontSize: TextUnit get() = typography.editorBody.fontSize
+
+    internal val listItemStrutSpan: SpanStyle = SpanStyle(
+        fontSize = typography.editorBody.fontSize * ListItemStrutScale,
+    )
+
+    internal val listIndentSpaceSpan: SpanStyle = SpanStyle(
+        letterSpacing = ListIndentSpaceTracking,
+    )
 
     fun spanFor(kind: StyleKind): SpanStyle = spans[kind.ordinal]
 
