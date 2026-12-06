@@ -46,7 +46,9 @@ import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalSc
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.RecentSpace
+import com.github.adibfara.verse.core.platform.GlassBackdropKind
 import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentLiquidGlassSupport
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 
 private const val DangerHoverAlpha = 0.14f
@@ -71,8 +73,13 @@ fun SpacePickerScreen(
     val spacing = VerseTheme.spacing
     val shapes = VerseTheme.shapes
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
+    val windowShape = if (remember { currentLiquidGlassSupport().kind } == GlassBackdropKind.WindowsAcrylic) {
+        shapes.windowWindows
+    } else {
+        shapes.window
+    }
     val windowShapeModifier = if (windowChrome != null && !windowChrome.isMaximized) {
-        Modifier.clip(shapes.window)
+        Modifier.clip(windowShape)
     } else {
         Modifier
     }

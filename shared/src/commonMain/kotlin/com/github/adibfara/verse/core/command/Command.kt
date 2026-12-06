@@ -1,5 +1,8 @@
 package com.github.adibfara.verse.core.command
 
+import com.github.adibfara.verse.core.platform.GlassBackdropKind
+import com.github.adibfara.verse.core.platform.LiquidGlassSupport
+import com.github.adibfara.verse.core.platform.currentLiquidGlassSupport
 import kotlin.jvm.JvmInline
 import kotlinx.serialization.Serializable
 
@@ -326,6 +329,12 @@ object Commands {
         category = CommandCategory.View,
     )
 
+    val ToggleLiquidGlass = Command(
+        id = CommandId("view.toggleLiquidGlass"),
+        title = "Toggle Liquid Glass",
+        category = CommandCategory.View,
+    )
+
     val ToggleFormattingToolbar = Command(
         id = CommandId("view.toggleFormattingToolbar"),
         title = "Toggle formatting toolbar",
@@ -466,6 +475,7 @@ object Commands {
         ToggleRawMode,
         ToggleSidebar,
         ToggleTheme,
+        ToggleLiquidGlass,
         ToggleFormattingToolbar,
         ToggleFocusMode,
         IncreaseFontSize,
@@ -474,4 +484,16 @@ object Commands {
         OpenSettings,
         CloseSpace,
     ) + headings + jumpToTab
+
+    fun available(support: LiquidGlassSupport = currentLiquidGlassSupport()): List<Command> = when {
+        !support.isSupported -> all.filterNot { it.id == ToggleLiquidGlass.id }
+        support.kind == GlassBackdropKind.WindowsAcrylic -> all.map { command ->
+            if (command.id == ToggleLiquidGlass.id) {
+                command.copy(title = "Toggle glass effect")
+            } else {
+                command
+            }
+        }
+        else -> all
+    }
 }

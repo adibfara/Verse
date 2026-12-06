@@ -10,4 +10,5 @@ class WindowChrome(
     val onToggleMaximize: () -> Unit,
     val onClose: () -> Unit,
     val draggableArea: @Composable (content: @Composable () -> Unit) -> Unit,
+    val onLiquidGlassStateChanged: (enabled: Boolean, isDarkTheme: Boolean) -> Unit = { _, _ -> },
 )

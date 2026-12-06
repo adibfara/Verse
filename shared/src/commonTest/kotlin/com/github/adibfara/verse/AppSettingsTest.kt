@@ -8,9 +8,15 @@ import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
 import com.github.adibfara.verse.core.persistence.MaxEditorFontSize
 import com.github.adibfara.verse.core.persistence.MinEditorFontSize
 import com.github.adibfara.verse.core.persistence.VerseJson
+import com.github.adibfara.verse.core.persistence.isLiquidGlassActive
 import com.github.adibfara.verse.core.persistence.withAdjustedEditorFontSize
+import com.github.adibfara.verse.core.platform.GlassBackdropKind
+import com.github.adibfara.verse.core.platform.LiquidGlassSupport
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 
@@ -42,5 +48,56 @@ class AppSettingsTest {
         )
         val restored = VerseJson.decodeFromString<AppSettings>(VerseJson.encodeToString(settings))
         assertEquals(settings.keyBindingOverrides, restored.keyBindingOverrides)
+    }
+
+    @Test
+    fun liquidGlassSettingRoundTripsAndDefaultsToNull() {
+        val defaults = AppSettings()
+        assertNull(defaults.liquidGlassEnabled)
+
+        val enabled = VerseJson.decodeFromString<AppSettings>(
+            VerseJson.encodeToString(AppSettings(liquidGlassEnabled = true)),
+        )
+        assertEquals(true, enabled.liquidGlassEnabled)
+
+        val disabled = VerseJson.decodeFromString<AppSettings>(
+            VerseJson.encodeToString(AppSettings(liquidGlassEnabled = false)),
+        )
+        assertEquals(false, disabled.liquidGlassEnabled)
+    }
+
+    @Test
+    fun liquidGlassActiveRespectsPlatformSupportAndOverride() {
+        val mac26 = LiquidGlassSupport(
+            isSupported = true,
+            defaultEnabled = true,
+            usesNativeLiquidGlass = true,
+            kind = GlassBackdropKind.MacOsLiquidGlass,
+        )
+        val olderMac = LiquidGlassSupport(
+            isSupported = true,
+            defaultEnabled = false,
+            usesNativeLiquidGlass = false,
+            kind = GlassBackdropKind.MacOsVibrancy,
+        )
+        val windows = LiquidGlassSupport(
+            isSupported = true,
+            defaultEnabled = false,
+            usesNativeLiquidGlass = false,
+            kind = GlassBackdropKind.WindowsAcrylic,
+        )
+        val unsupported = LiquidGlassSupport()
+
+        assertTrue(AppSettings(liquidGlassEnabled = null).isLiquidGlassActive(mac26))
+        assertFalse(AppSettings(liquidGlassEnabled = false).isLiquidGlassActive(mac26))
+
+        assertFalse(AppSettings(liquidGlassEnabled = null).isLiquidGlassActive(olderMac))
+        assertTrue(AppSettings(liquidGlassEnabled = true).isLiquidGlassActive(olderMac))
+
+        assertFalse(AppSettings(liquidGlassEnabled = null).isLiquidGlassActive(windows))
+        assertTrue(AppSettings(liquidGlassEnabled = true).isLiquidGlassActive(windows))
+        assertFalse(AppSettings(liquidGlassEnabled = false).isLiquidGlassActive(windows))
+
+        assertFalse(AppSettings(liquidGlassEnabled = true).isLiquidGlassActive(unsupported))
     }
 }

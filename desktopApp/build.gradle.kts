@@ -153,6 +153,7 @@ val applePassword = envOrNull("VERSE_APPLE_PASSWORD")
 val appleTeamId = envOrNull("VERSE_APPLE_TEAM_ID")
 val appVersion = envOrNull("VERSE_VERSION").orNull ?: "1.0.0"
 val isWindowsHost = OperatingSystem.current().isWindows
+val isMacOsHost = OperatingSystem.current().isMacOsX
 
 val nativeLibsRootDir = layout.buildDirectory.dir("native-libs")
 
@@ -173,6 +174,11 @@ compose.desktop {
                 "-Djna.boot.library.path=\$APPDIR/resources",
                 "-Dskiko.renderApi=OPENGL",
                 "-XX:TieredStopAtLevel=1",
+            )
+        } else if (isMacOsHost) {
+            jvmArgs(
+                "-Dapple.laf.useScreenMenuBar=true",
+                "-Dapple.awt.application.name=Verse",
             )
         }
 

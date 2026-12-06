@@ -50,6 +50,20 @@ enum class PlatformKind {
     val isDesktop: Boolean get() = this == Desktop
 }
 
+enum class GlassBackdropKind {
+    None,
+    MacOsLiquidGlass,
+    MacOsVibrancy,
+    WindowsAcrylic,
+}
+
+data class LiquidGlassSupport(
+    val isSupported: Boolean = false,
+    val defaultEnabled: Boolean = false,
+    val usesNativeLiquidGlass: Boolean = false,
+    val kind: GlassBackdropKind = GlassBackdropKind.None,
+)
+
 expect fun createSystemOpener(): SystemOpener
 
 expect fun createAppPaths(): AppPaths
@@ -63,6 +77,8 @@ expect fun createSpeechRecognition(): SpeechRecognition
 expect fun createImagePicker(): ImagePicker
 
 expect fun currentPlatformKind(): PlatformKind
+
+expect fun currentLiquidGlassSupport(): LiquidGlassSupport
 
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)

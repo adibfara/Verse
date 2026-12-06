@@ -7,6 +7,7 @@ import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.model.SortOrder
 import com.github.adibfara.verse.core.model.SpaceId
+import com.github.adibfara.verse.core.platform.LiquidGlassSupport
 import kotlinx.serialization.Serializable
 
 const val EditorFontSizeStep = 1f
@@ -58,10 +59,14 @@ data class AppSettings(
     val rememberLocked: Boolean = false,
     val keyBindingOverrides: Map<String, KeyBinding?> = emptyMap(),
     val themeId: String? = null,
+    val liquidGlassEnabled: Boolean? = null,
 ) {
     val commandBindingOverrides: Map<CommandId, KeyBinding?>
         get() = keyBindingOverrides.mapKeys { (id, _) -> CommandId(id) }
 }
+
+fun AppSettings.isLiquidGlassActive(support: LiquidGlassSupport): Boolean =
+    support.isSupported && (liquidGlassEnabled ?: support.defaultEnabled)
 
 fun AppSettings.withAdjustedEditorFontSize(delta: Float): AppSettings = copy(
     editorFontSize = (editorFontSize + delta).coerceIn(MinEditorFontSize, MaxEditorFontSize),

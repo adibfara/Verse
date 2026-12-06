@@ -315,6 +315,8 @@ actual fun createStoragePermission(): StoragePermission = AndroidStoragePermissi
 
 actual fun currentPlatformKind(): PlatformKind = PlatformKind.Mobile
 
+actual fun currentLiquidGlassSupport(): LiquidGlassSupport = LiquidGlassSupport()
+
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
     BackHandler(enabled = enabled, onBack = onBack)

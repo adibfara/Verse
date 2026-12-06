@@ -2,7 +2,7 @@
 
 | File | Contents |
 | --- | --- |
-| `AppSettings.kt` | `AppSettings` (including `themeId: String?`), `StartupBehavior`, `LockBehavior`, editor font-size bounds, `withAdjustedEditorFontSize` and `formatEditorFontSize` |
+| `AppSettings.kt` | `AppSettings` (including `themeId: String?` and `liquidGlassEnabled: Boolean?`), `StartupBehavior`, `LockBehavior`, editor font-size bounds, `withAdjustedEditorFontSize`, `isLiquidGlassActive`, and `formatEditorFontSize` |
 | `SettingsStore.kt` | `settings: StateFlow<AppSettings>`, `load` / `update` / `rememberSpace` / `forgetSpace` / `flush`, shared `VerseJson`, `\uFEFF` BOM stripping, dirty tracking |
 | `WorkspaceState.kt` | `WorkspaceState` (tabs, active tab index, expanded folders, sidebar, follow selection, layout mode, favourites filter, `recentFiles`), `WorkspaceTab`, `ExplorerLayoutMode` |
 | `WorkspaceStore.kt` | reads/writes that session file with per-path debouncers and hash-suffixed `sanitize()` |

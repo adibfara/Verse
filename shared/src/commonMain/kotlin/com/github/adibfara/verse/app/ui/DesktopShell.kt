@@ -105,9 +105,14 @@ fun DesktopShell(
 ) {
     val colors = VerseTheme.colors
     val motion = VerseTheme.motion
+    val isLiquidGlass = VerseTheme.isLiquidGlass
     val isDualPane = explorerState.layoutMode == ExplorerLayoutMode.DualPane
 
-    Box(modifier = modifier.fillMaxSize().background(colors.window)) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (isLiquidGlass) Modifier else Modifier.background(colors.window)),
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
             TopBar(
                 tabsState = tabsState,
@@ -162,6 +167,7 @@ fun DesktopShell(
                         }
                         VerseSplitter(
                             onDelta = onResizeSidebar,
+                            modifier = if (isLiquidGlass) Modifier.background(colors.sidebar) else Modifier,
                             dragDivisor = if (isDualPane) DualPaneSidebarMultiplier else 1f,
                             onDoubleClick = onResetSidebarWidth,
                         )
@@ -255,10 +261,12 @@ private fun TopBar(
     onAdjustFontSize: ((Float) -> Unit)?,
     shortcutFor: (CommandId) -> String?,
 ) {
+    val isLiquidGlass = VerseTheme.isLiquidGlass
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(VerseTheme.sizes.tabHeight + VerseTheme.spacing.md)
+            .then(if (isLiquidGlass) Modifier.background(VerseTheme.colors.window) else Modifier)
             .padding(horizontal = VerseTheme.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {

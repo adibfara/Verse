@@ -34,6 +34,9 @@ val LocalVerseMotion: ProvidableCompositionLocal<VerseMotion> =
 val LocalVerseElevation: ProvidableCompositionLocal<VerseElevation> =
     staticCompositionLocalOf { VerseElevation() }
 
+val LocalVerseLiquidGlass: ProvidableCompositionLocal<Boolean> =
+    staticCompositionLocalOf { false }
+
 object VerseTheme {
     val colors: VerseColors
         @Composable get() = LocalVerseColors.current
@@ -55,6 +58,9 @@ object VerseTheme {
 
     val elevation: VerseElevation
         @Composable get() = LocalVerseElevation.current
+
+    val isLiquidGlass: Boolean
+        @Composable get() = LocalVerseLiquidGlass.current
 }
 
 @Composable
@@ -75,6 +81,7 @@ fun VerseTheme(
     uiScale: Float = 1f,
     spacing: VerseSpacing = VerseSpacing(),
     sizes: VerseSizes = VerseSizes(),
+    liquidGlass: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val resolved = BuiltInThemes.byId(themeId)
@@ -85,6 +92,7 @@ fun VerseTheme(
         uiScale = uiScale,
         spacing = spacing,
         sizes = sizes,
+        liquidGlass = liquidGlass,
         content = content,
     )
 }
@@ -97,10 +105,13 @@ fun VerseTheme(
     spacing: VerseSpacing = VerseSpacing(),
     sizes: VerseSizes = VerseSizes(),
     themeId: String? = null,
+    liquidGlass: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val activeTheme = BuiltInThemes.byId(themeId) ?: theme
-    val colors = activeTheme.colors
+    val colors = remember(activeTheme, liquidGlass) {
+        if (liquidGlass) activeTheme.colors.withLiquidGlass(activeTheme.isDark) else activeTheme.colors
+    }
     val typography = remember(editorFontSize, uiScale) { VerseTypography(editorFontSize, uiScale) }
     val shapes = remember { VerseShapes() }
     val motion = remember { VerseMotion() }
@@ -138,6 +149,7 @@ fun VerseTheme(
         LocalVerseSizes provides sizes,
         LocalVerseMotion provides motion,
         LocalVerseElevation provides elevation,
+        LocalVerseLiquidGlass provides liquidGlass,
         LocalContentColor provides colors.textPrimary,
         LocalTextSelectionColors provides selectionColors,
     ) {

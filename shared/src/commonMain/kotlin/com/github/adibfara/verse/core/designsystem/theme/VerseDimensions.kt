@@ -25,6 +25,7 @@ data class VerseShapes(
     val large: Shape = RoundedCornerShape(12.dp),
     val round: Shape = RoundedCornerShape(50),
     val window: Shape = RoundedCornerShape(12.dp),
+    val windowWindows: Shape = RoundedCornerShape(8.dp),
     val bottomSheet: Shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
 )
 

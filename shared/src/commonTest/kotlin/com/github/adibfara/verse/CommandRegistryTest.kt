@@ -6,8 +6,11 @@ import com.github.adibfara.verse.core.command.KeyBinding
 import com.github.adibfara.verse.core.command.ShortcutKey
 import com.github.adibfara.verse.core.command.fuzzyMatch
 import com.github.adibfara.verse.core.command.fuzzyScore
+import com.github.adibfara.verse.core.platform.GlassBackdropKind
+import com.github.adibfara.verse.core.platform.LiquidGlassSupport
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -191,5 +194,37 @@ class CommandRegistryTest {
 
         assertEquals(0, fuzzyScore("anything", ""))
         assertNull(fuzzyMatch("abc", "xyz"))
+    }
+
+    @Test
+    fun availableCommandsExposeLiquidGlassToggleOnlyWhenSupported() {
+        val macSupported = Commands.available(
+            LiquidGlassSupport(
+                isSupported = true,
+                defaultEnabled = true,
+                usesNativeLiquidGlass = true,
+                kind = GlassBackdropKind.MacOsLiquidGlass,
+            ),
+        )
+        val windowsSupported = Commands.available(
+            LiquidGlassSupport(
+                isSupported = true,
+                defaultEnabled = false,
+                usesNativeLiquidGlass = false,
+                kind = GlassBackdropKind.WindowsAcrylic,
+            ),
+        )
+        val unsupported = Commands.available(LiquidGlassSupport())
+
+        assertEquals(
+            "Toggle Liquid Glass",
+            macSupported.first { it.id == Commands.ToggleLiquidGlass.id }.title,
+        )
+        assertEquals(
+            "Toggle glass effect",
+            windowsSupported.first { it.id == Commands.ToggleLiquidGlass.id }.title,
+        )
+        assertFalse(unsupported.any { it.id == Commands.ToggleLiquidGlass.id })
+        assertEquals(macSupported.size - 1, unsupported.size)
     }
 }

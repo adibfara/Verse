@@ -5,7 +5,7 @@
 
 | expect (file) | jvmMain | androidMain | jvmSharedMain |
 | --- | --- | --- | --- |
-| `createSystemOpener`, `createAppPaths`, `createLocationPicker`, `createStoragePermission`, `createSpeechRecognition`, `currentPlatformKind`, `PlatformBackHandler`, `PlatformStatusBarStyle`, `PlatformFolderPickerOverlay` (`PlatformServices.kt`) | `PlatformServices.jvm.kt` | `PlatformServices.android.kt`, `FolderPicker.android.kt` | — |
+| `createSystemOpener`, `createAppPaths`, `createLocationPicker`, `createStoragePermission`, `createSpeechRecognition`, `currentPlatformKind`, `currentLiquidGlassSupport`, `PlatformBackHandler`, `PlatformStatusBarStyle`, `PlatformFolderPickerOverlay` (`PlatformServices.kt`) | `PlatformServices.jvm.kt` | `PlatformServices.android.kt`, `FolderPicker.android.kt` | — |
 | `createLocationResolver` (`LocationResolver.kt`) | — | — | `LocationResolver.kt` |
 | `decodeImageBitmap` (`ImageDecoder.kt`) | `ImageDecoder.jvm.kt` (Skia) | `ImageDecoder.android.kt` (BitmapFactory) | — |
 | `ListAwareImeInput`, `ImeBufferMirror` (`ImeInput.kt`) | `ImeInput.jvm.kt` (pass-through) | `ImeInput.android.kt` (wraps the field's `InputConnection` for list editing) | — |

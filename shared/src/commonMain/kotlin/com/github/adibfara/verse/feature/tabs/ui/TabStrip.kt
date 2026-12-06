@@ -131,7 +131,7 @@ fun TabStrip(
         modifier = modifier
             .fillMaxWidth()
             .height(VerseTheme.sizes.tabHeight + spacing.sm)
-            .background(colors.window)
+            .then(if (VerseTheme.isLiquidGlass) Modifier else Modifier.background(colors.window))
             .horizontalScroll(scrollState)
             .padding(horizontal = spacing.sm, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,

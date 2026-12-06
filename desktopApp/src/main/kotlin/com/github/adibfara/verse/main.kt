@@ -9,7 +9,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,6 +29,8 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.github.adibfara.verse.app.AppRoot
+import com.github.adibfara.verse.app.DesktopMenuAction
+import com.github.adibfara.verse.app.DesktopMenuBridge
 import com.github.adibfara.verse.app.LaunchArguments
 import com.github.adibfara.verse.app.WindowChrome
 import com.github.adibfara.verse.app.di.externalOpenRequests
@@ -121,6 +125,8 @@ fun main(args: Array<String>) {
         return
     }
 
+    configureMacOsSystemProperties()
+
     val initialFile = args.firstOrNull { !it.startsWith("--") }
         ?.let(::File)
         ?.takeIf { it.exists() }
@@ -139,16 +145,22 @@ fun main(args: Array<String>) {
     startupPreloader().begin(launchArguments)
 
     val startMinimized = args.contains(MinimizedArg)
-    val useTransparentWindow = !isWindows11OrLater()
     val backgroundFlushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     application {
         val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
         val windowIcon = painterResource("verse-icon.png")
+        val macOs = remember { isMacOs() }
+        val windowsOs = remember { isWindowsOs() }
+        val menuBridge = remember { DesktopMenuBridge() }
+        val menuState by menuBridge.state.collectAsState()
         val traySupported = remember { runCatching { SystemTray.isSupported() }.getOrDefault(false) }
         val startupSupported = remember { WindowsStartupManager.isSupported() }
         var launchAtStartup by remember { mutableStateOf(false) }
         var windowVisible by remember { mutableStateOf(!(startMinimized && traySupported)) }
+        var liquidGlassEnabled by remember { mutableStateOf(false) }
+        var liquidGlassDark by remember { mutableStateOf(false) }
+        var windowOpenedNonce by remember { mutableIntStateOf(0) }
         val windowRef = remember { AtomicReference<ComposeWindow?>(null) }
         val serverRef = remember { AtomicReference<AutoCloseable?>(null) }
 
@@ -168,13 +180,17 @@ fun main(args: Array<String>) {
             }
         }
 
-        val quitApplication: () -> Unit = {
+        val flushBeforeExit: () -> Unit = {
             serverRef.getAndSet(null)?.let { runCatching { it.close() } }
             runBlocking {
                 withTimeoutOrNull(ExitFlushTimeoutMillis) {
                     flushApplicationState()
                 }
             }
+        }
+
+        val quitApplication: () -> Unit = {
+            flushBeforeExit()
             exitApplication()
         }
 
@@ -201,6 +217,24 @@ fun main(args: Array<String>) {
             onDispose {
                 serverRef.getAndSet(null)?.let { runCatching { it.close() } }
             }
+        }
+
+        DisposableEffect(macOs) {
+            if (macOs) {
+                installMacDesktopHandlers(
+                    onOpenSettings = {
+                        showWindow()
+                        menuBridge.dispatch(DesktopMenuAction.OpenSettings)
+                    },
+                    onOpenFiles = { files ->
+                        files.forEach { openRequests.request(it.absolutePath) }
+                        showWindow()
+                    },
+                    onReopenApp = showWindow,
+                    onQuit = flushBeforeExit,
+                )
+            }
+            onDispose {}
         }
 
         if (traySupported) {
@@ -235,13 +269,16 @@ fun main(args: Array<String>) {
             title = "Verse",
             icon = windowIcon,
             undecorated = true,
-            transparent = useTransparentWindow,
+            transparent = true,
             resizable = true,
         ) {
             StartupTimer.mark("window_composed")
             DisposableEffect(window) {
                 windowRef.set(window)
-                onDispose { windowRef.compareAndSet(window, null) }
+                onDispose {
+                    window.removeMacLiquidGlass()
+                    windowRef.compareAndSet(window, null)
+                }
             }
 
             val isMaximized = windowState.placement == WindowPlacement.Maximized
@@ -258,12 +295,20 @@ fun main(args: Array<String>) {
                     },
                     onClose = hideOrExit,
                     draggableArea = { content -> WindowDraggableArea { content() } },
+                    onLiquidGlassStateChanged = { enabled, isDark ->
+                        liquidGlassEnabled = enabled
+                        liquidGlassDark = isDark
+                    },
                 )
             }
 
             val flushScope = rememberCoroutineScope()
             DisposableEffect(window) {
                 val listener = object : WindowAdapter() {
+                    override fun windowOpened(e: WindowEvent?) {
+                        windowOpenedNonce++
+                    }
+
                     override fun windowDeactivated(e: WindowEvent?) {
                         flushScope.launch(Dispatchers.IO) { flushApplicationState() }
                     }
@@ -274,6 +319,30 @@ fun main(args: Array<String>) {
                 }
                 window.addWindowListener(listener)
                 onDispose { window.removeWindowListener(listener) }
+            }
+
+            LaunchedEffect(
+                window,
+                windowVisible,
+                windowOpenedNonce,
+                liquidGlassEnabled,
+                liquidGlassDark,
+                isMaximized,
+            ) {
+                if (!windowVisible) return@LaunchedEffect
+                when {
+                    macOs -> window.applyMacLiquidGlass(
+                        enabled = liquidGlassEnabled,
+                        isDarkTheme = liquidGlassDark,
+                        cornerRadius = if (isMaximized) 0.0 else 12.0,
+                    )
+
+                    windowsOs -> window.applyWindowsGlass(
+                        enabled = liquidGlassEnabled,
+                        isDarkTheme = liquidGlassDark,
+                        isMaximized = isMaximized,
+                    )
+                }
             }
 
             LaunchedEffect(window) {
@@ -298,9 +367,21 @@ fun main(args: Array<String>) {
                 )
             }
 
+            if (macOs) {
+                MacMenuBar(
+                    state = menuState,
+                    onAction = menuBridge::dispatch,
+                    onEditKey = { code, ch -> dispatchMacEditKey(windowRef.get(), code, ch) },
+                    onMinimize = { windowState.isMinimized = true },
+                    onToggleZoom = chrome.onToggleMaximize,
+                    onShowWindow = showWindow,
+                )
+            }
+
             AppRoot(
                 launchArguments = launchArguments,
                 windowChrome = chrome,
+                menuBridge = menuBridge,
             )
         }
     }

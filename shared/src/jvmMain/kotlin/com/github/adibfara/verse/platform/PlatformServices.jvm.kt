@@ -281,10 +281,48 @@ actual fun createImagePicker(): ImagePicker = JvmImagePicker()
 internal object JvmPlatformOverride {
     @Volatile
     var platformKind: PlatformKind? = null
+
+    @Volatile
+    var liquidGlassSupport: LiquidGlassSupport? = null
+}
+
+internal fun detectDesktopLiquidGlassSupport(osName: String, osVersion: String): LiquidGlassSupport {
+    val lower = osName.lowercase()
+    return when {
+        lower.contains("mac") || lower.contains("darwin") -> {
+            val major = osVersion.trim().substringBefore('.').toIntOrNull() ?: 0
+            val nativeGlass = major >= 26
+            LiquidGlassSupport(
+                isSupported = true,
+                defaultEnabled = nativeGlass,
+                usesNativeLiquidGlass = nativeGlass,
+                kind = if (nativeGlass) {
+                    GlassBackdropKind.MacOsLiquidGlass
+                } else {
+                    GlassBackdropKind.MacOsVibrancy
+                },
+            )
+        }
+
+        lower.contains("win") -> LiquidGlassSupport(
+            isSupported = true,
+            defaultEnabled = false,
+            usesNativeLiquidGlass = false,
+            kind = GlassBackdropKind.WindowsAcrylic,
+        )
+
+        else -> LiquidGlassSupport()
+    }
 }
 
 actual fun currentPlatformKind(): PlatformKind =
     JvmPlatformOverride.platformKind ?: PlatformKind.Desktop
+
+actual fun currentLiquidGlassSupport(): LiquidGlassSupport =
+    JvmPlatformOverride.liquidGlassSupport ?: detectDesktopLiquidGlassSupport(
+        osName = System.getProperty("os.name").orEmpty(),
+        osVersion = System.getProperty("os.version").orEmpty(),
+    )
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit

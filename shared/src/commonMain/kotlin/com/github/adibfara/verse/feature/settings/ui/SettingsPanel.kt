@@ -76,8 +76,12 @@ import com.github.adibfara.verse.core.persistence.MaxEditorFontSize
 import com.github.adibfara.verse.core.persistence.MinEditorFontSize
 import com.github.adibfara.verse.core.persistence.StartupBehavior
 import com.github.adibfara.verse.core.persistence.formatEditorFontSize
+import com.github.adibfara.verse.core.persistence.isLiquidGlassActive
 import com.github.adibfara.verse.core.persistence.withAdjustedEditorFontSize
+import com.github.adibfara.verse.core.platform.GlassBackdropKind
+import com.github.adibfara.verse.core.platform.LiquidGlassSupport
 import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentLiquidGlassSupport
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 
 private enum class SettingsCategory(val label: String, val icon: ImageVector) {
@@ -138,12 +142,16 @@ fun SettingsPanel(
     followEnabled: Boolean,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
-    onToggleFollow: () -> Unit,
+    onToggleFollow: (() -> Unit)?,
     onAddSpace: () -> Unit,
-    onCloseSpace: () -> Unit,
+    onCloseSpace: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
+    val liquidGlassSupport = remember { currentLiquidGlassSupport() }
+    val availableCommands = remember(liquidGlassSupport) {
+        Commands.available(liquidGlassSupport)
+    }
     val colors = VerseTheme.colors
     val sizes = VerseTheme.sizes
     val spacing = VerseTheme.spacing
@@ -173,7 +181,7 @@ fun SettingsPanel(
     fun assignBinding(command: Command, binding: KeyBinding) {
         onSettingsChange { current ->
             val updated = current.keyBindingOverrides.toMutableMap()
-            Commands.all.forEach { other ->
+            availableCommands.forEach { other ->
                 if (other.id != command.id) {
                     val effective = if (updated.containsKey(other.id.value)) {
                         updated[other.id.value]
@@ -208,10 +216,10 @@ fun SettingsPanel(
                 binding.key == ShortcutKey.Escape -> recording = null
                 !binding.control && !binding.alt && !binding.shift &&
                         (binding.key == ShortcutKey.Backspace || binding.key == ShortcutKey.Delete) ->
-                    Commands.all.firstOrNull { it.id == target }?.let(::clearBinding)
+                    availableCommands.firstOrNull { it.id == target }?.let(::clearBinding)
 
                 binding.control || binding.alt || binding.key in RecordableStandaloneKeys ->
-                    Commands.all.firstOrNull { it.id == target }?.let { command ->
+                    availableCommands.firstOrNull { it.id == target }?.let { command ->
                         assignBinding(command, binding)
                     }
             }
@@ -267,6 +275,8 @@ fun SettingsPanel(
                                 category = selectedCategory,
                                 settings = settings,
                                 activeTheme = activeTheme,
+                                liquidGlassSupport = liquidGlassSupport,
+                                availableCommands = availableCommands,
                                 sortOrder = sortOrder,
                                 followEnabled = followEnabled,
                                 isMobile = true,
@@ -329,6 +339,8 @@ fun SettingsPanel(
                                     category = selectedCategory,
                                     settings = settings,
                                     activeTheme = activeTheme,
+                                    liquidGlassSupport = liquidGlassSupport,
+                                    availableCommands = availableCommands,
                                     sortOrder = sortOrder,
                                     followEnabled = followEnabled,
                                     isMobile = false,
@@ -623,6 +635,8 @@ private fun SettingsCategoryContent(
     category: SettingsCategory,
     settings: AppSettings,
     activeTheme: ThemeDefinition,
+    liquidGlassSupport: LiquidGlassSupport,
+    availableCommands: List<Command>,
     sortOrder: SortOrder,
     followEnabled: Boolean,
     isMobile: Boolean,
@@ -633,18 +647,19 @@ private fun SettingsCategoryContent(
     effectiveBinding: (Command) -> KeyBinding?,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
-    onToggleFollow: () -> Unit,
+    onToggleFollow: (() -> Unit)?,
     onStartRecording: (CommandId) -> Unit,
     onClearBinding: (Command) -> Unit,
     onResetBinding: (Command) -> Unit,
     onResetAllBindings: () -> Unit,
     onAddSpace: () -> Unit,
-    onCloseSpace: () -> Unit,
+    onCloseSpace: (() -> Unit)?,
 ) {
     when (category) {
         SettingsCategory.Appearance -> AppearanceSettings(
             settings = settings,
             activeTheme = activeTheme,
+            liquidGlassSupport = liquidGlassSupport,
             isMobile = isMobile,
             onSettingsChange = onSettingsChange,
         )
@@ -663,6 +678,7 @@ private fun SettingsCategoryContent(
         )
 
         SettingsCategory.Keybindings -> KeybindingsSettings(
+            commands = availableCommands,
             query = keybindingQuery,
             onQueryChange = onKeybindingQueryChange,
             recording = recording,
@@ -687,6 +703,7 @@ private fun SettingsCategoryContent(
 private fun AppearanceSettings(
     settings: AppSettings,
     activeTheme: ThemeDefinition,
+    liquidGlassSupport: LiquidGlassSupport,
     isMobile: Boolean,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
@@ -746,6 +763,25 @@ private fun AppearanceSettings(
                 checked = settings.showStatusBar,
                 onCheckedChange = { shown -> onSettingsChange { it.copy(showStatusBar = shown) } },
             )
+            if (liquidGlassSupport.isSupported) {
+                val (glassLabel, glassDescription) = when (liquidGlassSupport.kind) {
+                    GlassBackdropKind.MacOsLiquidGlass -> "Liquid Glass" to
+                        "Use macOS Liquid Glass for window chrome, sidebar, and overlays"
+                    GlassBackdropKind.MacOsVibrancy -> "Liquid Glass" to
+                        "Use macOS frosted glass for window chrome, sidebar, and overlays"
+                    GlassBackdropKind.WindowsAcrylic -> "Glass effect" to
+                        "Use Windows Acrylic glass for window chrome, sidebar, and overlays"
+                    GlassBackdropKind.None -> "" to ""
+                }
+                SwitchSettingRow(
+                    label = glassLabel,
+                    description = glassDescription,
+                    checked = settings.isLiquidGlassActive(liquidGlassSupport),
+                    onCheckedChange = { enabled ->
+                        onSettingsChange { it.copy(liquidGlassEnabled = enabled) }
+                    },
+                )
+            }
         }
         SwitchSettingRow(
             label = if (isMobile) "Keyboard formatting bar" else "Formatting toolbar",
@@ -992,7 +1028,7 @@ private fun FilesSettings(
     sortOrder: SortOrder,
     followEnabled: Boolean,
     onSortOrderChange: (SortOrder) -> Unit,
-    onToggleFollow: () -> Unit,
+    onToggleFollow: (() -> Unit)?,
 ) {
     SettingsGroup(title = "Explorer") {
         SegmentedSettingRow(
@@ -1002,17 +1038,20 @@ private fun FilesSettings(
             stacked = true,
             onSelect = onSortOrderChange,
         )
-        SwitchSettingRow(
-            label = "Follow active file",
-            description = "Automatically reveal and highlight the active tab in the file tree",
-            checked = followEnabled,
-            onCheckedChange = { enabled -> if (enabled != followEnabled) onToggleFollow() },
-        )
+        if (onToggleFollow != null) {
+            SwitchSettingRow(
+                label = "Follow active file",
+                description = "Automatically reveal and highlight the active tab in the file tree",
+                checked = followEnabled,
+                onCheckedChange = { enabled -> if (enabled != followEnabled) onToggleFollow() },
+            )
+        }
     }
 }
 
 @Composable
 private fun KeybindingsSettings(
+    commands: List<Command>,
     query: String,
     onQueryChange: (String) -> Unit,
     recording: CommandId?,
@@ -1060,11 +1099,11 @@ private fun KeybindingsSettings(
             color = colors.textMuted,
         )
 
-        val filteredCommands = remember(trimmed, overrides) {
+        val filteredCommands = remember(commands, trimmed, overrides) {
             if (trimmed.isEmpty()) {
-                Commands.all
+                commands
             } else {
-                Commands.all.filter { command ->
+                commands.filter { command ->
                     command.title.lowercase().contains(trimmed) ||
                             command.category.label.lowercase().contains(trimmed) ||
                             effectiveBinding(command)?.label?.lowercase()?.contains(trimmed) == true
@@ -1109,7 +1148,7 @@ private fun SpacesSettings(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onAddSpace: () -> Unit,
-    onCloseSpace: () -> Unit,
+    onCloseSpace: (() -> Unit)?,
 ) {
     val spacing = VerseTheme.spacing
     SettingsGroup(title = "Startup") {
@@ -1126,15 +1165,21 @@ private fun SpacesSettings(
 
     VerseDivider()
 
-    SettingsGroup(title = "Current space") {
+    SettingsGroup(title = if (onCloseSpace != null) "Current space" else "Spaces") {
         VerseText(
-            text = "Add another folder as a space or close the current one to return to the picker.",
+            text = if (onCloseSpace != null) {
+                "Add another folder as a space or close the current one to return to the picker."
+            } else {
+                "Open a folder as a space to start writing."
+            },
             style = VerseTheme.typography.uiSmall,
             color = VerseTheme.colors.textMuted,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
             VerseButton(label = "Add a space...", onClick = onAddSpace, primary = true)
-            VerseButton(label = "Close this space", onClick = onCloseSpace)
+            if (onCloseSpace != null) {
+                VerseButton(label = "Close this space", onClick = onCloseSpace)
+            }
         }
     }
 }

@@ -4,6 +4,7 @@ import com.github.adibfara.verse.app.ExternalOpenRequests
 import com.github.adibfara.verse.app.StartupPreloader
 import com.github.adibfara.verse.app.WorkspaceViewModel
 import com.github.adibfara.verse.core.command.CommandRegistry
+import com.github.adibfara.verse.core.command.Commands
 import com.github.adibfara.verse.core.common.DispatcherProvider
 import com.github.adibfara.verse.core.common.platformDispatchers
 import com.github.adibfara.verse.core.filesystem.SpaceFileSystemFactory
@@ -84,7 +85,7 @@ val appModule = module {
         )
     }
 
-    single { CommandRegistry() }
+    single { CommandRegistry(baseCommands = Commands.available()) }
 
     single { ExternalOpenRequests() }
 

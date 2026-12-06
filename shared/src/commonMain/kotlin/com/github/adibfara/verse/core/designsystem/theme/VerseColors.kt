@@ -2,6 +2,7 @@ package com.github.adibfara.verse.core.designsystem.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 @Immutable
 data class VerseColors(
@@ -242,4 +243,22 @@ internal val ObsidianColors = VerseColors(
     tableHeaderBackground = Color(0xFF1E2331),
     tableRowActive = Color(0x30A78BFA),
     calloutBackground = Color(0xFF1C2130),
+)
+
+fun VerseColors.withLiquidGlass(isDark: Boolean): VerseColors = copy(
+    window = window.copy(alpha = if (isDark) 0.52f else 0.56f),
+    sidebar = sidebar.copy(alpha = if (isDark) 0.60f else 0.64f),
+    surfaceRaised = surfaceRaised.copy(alpha = if (isDark) 0.84f else 0.86f),
+    surfaceHover = surfaceHover.copy(alpha = if (isDark) 0.62f else 0.68f),
+    surfaceSelected = surfaceSelected.copy(alpha = if (isDark) 0.74f else 0.78f),
+    border = if (isDark) {
+        lerp(border, Color(0xFFFFFFFF), 0.14f).copy(alpha = 0.68f)
+    } else {
+        border.copy(alpha = 0.72f)
+    },
+    borderStrong = if (isDark) {
+        lerp(borderStrong, Color(0xFFFFFFFF), 0.20f).copy(alpha = 0.80f)
+    } else {
+        borderStrong.copy(alpha = 0.82f)
+    },
 )
