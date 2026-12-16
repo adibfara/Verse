@@ -17,6 +17,7 @@ import com.github.adibfara.verse.core.markdown.inlineFormatsCovering
 import com.github.adibfara.verse.core.markdown.inlineLinkAt
 import com.github.adibfara.verse.core.markdown.insertedNewlineOffset
 import com.github.adibfara.verse.core.markdown.lineMarkerKindAt
+import com.github.adibfara.verse.core.markdown.shouldCapitalizeAt
 import com.github.adibfara.verse.core.markdown.specialSpanAt
 import com.github.adibfara.verse.core.markdown.taskMarkerBackspaceEdit
 import com.github.adibfara.verse.core.markdown.taskCaretRange
@@ -880,5 +881,75 @@ class MarkdownFormattingTest {
         assertTrue(replacingEdit.text.startsWith("Hello \n\n| "))
         val parsed = parser.parse(replacingEdit.text)
         assertEquals(1, parsed.tables.size)
+    }
+
+    @Test
+    fun shouldCapitalizeAtDetectsSentenceAndMarkdownPrefixBoundaries() {
+        assertTrue(shouldCapitalizeAt("", 0))
+        assertTrue(shouldCapitalizeAt("Hello\n", 6))
+        assertTrue(shouldCapitalizeAt("Hello\n  ", 8))
+
+        assertTrue(shouldCapitalizeAt("- ", 2))
+        assertTrue(shouldCapitalizeAt("* ", 2))
+        assertTrue(shouldCapitalizeAt("+ ", 2))
+        assertTrue(shouldCapitalizeAt("  - ", 4))
+        assertTrue(shouldCapitalizeAt("- [ ] ", 6))
+        assertTrue(shouldCapitalizeAt("- [x] ", 6))
+        assertTrue(shouldCapitalizeAt("1. [ ] ", 7))
+        assertTrue(shouldCapitalizeAt("  - [ ] ", 8))
+        assertTrue(shouldCapitalizeAt("1. ", 3))
+        assertTrue(shouldCapitalizeAt("1) ", 3))
+        assertTrue(shouldCapitalizeAt("# ", 2))
+        assertTrue(shouldCapitalizeAt("### ", 4))
+        assertTrue(shouldCapitalizeAt("> ", 2))
+        assertTrue(shouldCapitalizeAt("> > ", 4))
+
+        assertFalse(shouldCapitalizeAt("#", 1))
+        assertFalse(shouldCapitalizeAt(">", 1))
+        assertFalse(shouldCapitalizeAt("- milk", 3))
+        assertFalse(shouldCapitalizeAt("- [ ] buy", 7))
+        assertFalse(shouldCapitalizeAt("Hello world", 5))
+    }
+
+    @Test
+    fun blankLineAfterListDoesNotTriggerZombieContinuation() {
+        assertNull(imeBatchFixup("- first\n", "- first\n\n", MdRange(9, 9)))
+        assertNull(imeBatchFixup("- first\nHello", "- first\n\nHello", MdRange(9, 9)))
+        assertEquals(
+            "1. first\n\n- second",
+            continueListAfterNewline("1. first\n\n- second", newlineOffset = 9, selection = MdRange(10, 10)).text,
+        )
+    }
+
+    @Test
+    fun inlineFormattingTrimsSurroundingHorizontalWhitespaceExceptCode() {
+        val boldEdit = applyFormatAction(
+            text = "say loud now",
+            selection = MdRange(4, 9),
+            action = FormatAction.ToggleInline(MdRange(4, 9), InlineFormat.Bold),
+        )
+        assertEquals("say **loud** now", boldEdit.text)
+        assertEquals(MdRange(6, 13), boldEdit.selection)
+
+        val unwrapped = applyFormatAction(
+            text = boldEdit.text,
+            selection = boldEdit.selection,
+            action = FormatAction.ToggleInline(boldEdit.selection, InlineFormat.Bold),
+        )
+        assertEquals("say loud now", unwrapped.text)
+
+        val blankNoop = applyFormatAction(
+            text = "a   b",
+            selection = MdRange(1, 4),
+            action = FormatAction.ToggleInline(MdRange(1, 4), InlineFormat.Italic),
+        )
+        assertEquals("a   b", blankNoop.text)
+
+        val codeEdit = applyFormatAction(
+            text = "say loud now",
+            selection = MdRange(4, 9),
+            action = FormatAction.ToggleInline(MdRange(4, 9), InlineFormat.Code),
+        )
+        assertEquals("say `loud `now", codeEdit.text)
     }
 }

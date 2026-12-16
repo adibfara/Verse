@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +88,7 @@ fun TextToolbarPopup(toolbar: PopupTextToolbar) {
 private fun ToolbarAction(label: String, onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val currentOnClick = rememberUpdatedState(onClick)
     Box(
         modifier = Modifier
             .background(
@@ -94,7 +96,7 @@ private fun ToolbarAction(label: String, onClick: () -> Unit) {
                 VerseTheme.shapes.small,
             )
             .hoverable(interactionSource)
-            .pointerInput(Unit) { detectTapGestures { onClick() } }
+            .pointerInput(Unit) { detectTapGestures { currentOnClick.value() } }
             .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
     ) {
         VerseText(

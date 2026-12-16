@@ -723,6 +723,7 @@ private fun buildDecorations(
     codeBlocks: List<MdCodeBlock>,
 ): List<MaskEdit> {
     val decorations = mutableListOf<MaskEdit>()
+    val mergedTasks = BooleanArray(tasks.size)
     var taskIndex = 0
 
     for (styled in styles) {
@@ -735,7 +736,10 @@ private fun buildDecorations(
             isHorizontalBlank(text, styled.range.end, task.range.start)
         }
         if (owningTask != null) {
-            decorations.add(MaskEdit(MdRange(markerStart, owningTask.range.start), ""))
+            if (markerStart < owningTask.range.end) {
+                decorations.add(MaskEdit(MdRange(markerStart, owningTask.range.end), TaskBoxReplacement))
+                mergedTasks[taskIndex] = true
+            }
             continue
         }
         if (markerStart < styled.range.end) {
@@ -752,8 +756,10 @@ private fun buildDecorations(
         }
     }
 
-    tasks.forEach { task ->
-        decorations.add(MaskEdit(task.range, TaskBoxReplacement))
+    tasks.forEachIndexed { index, task ->
+        if (!mergedTasks[index]) {
+            decorations.add(MaskEdit(task.range, TaskBoxReplacement))
+        }
     }
 
     codeBlocks.forEach { block ->

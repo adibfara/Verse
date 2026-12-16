@@ -1,5 +1,7 @@
 package com.github.adibfara.verse.core.platform
 
+import android.text.InputType
+import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.CorrectionInfo
@@ -16,6 +18,7 @@ import com.github.adibfara.verse.core.markdown.ImeKey
 import com.github.adibfara.verse.core.markdown.TextEdit
 import com.github.adibfara.verse.core.markdown.imeBatchFixup
 import com.github.adibfara.verse.core.markdown.imeKeyEdit
+import com.github.adibfara.verse.core.markdown.shouldCapitalizeAt
 import com.github.adibfara.verse.core.markdown.textChangeBetween
 
 @Composable
@@ -32,7 +35,14 @@ actual fun ListAwareImeInput(
         PlatformTextInputInterceptor { request, nextHandler ->
             nextHandler.startInputMethod(
                 PlatformTextInputMethodRequest { outAttributes ->
-                    ListAwareInputConnection(request.createInputConnection(outAttributes), mirror)
+                    val connection = request.createInputConnection(outAttributes)
+                    if ((outAttributes.inputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0 &&
+                        mirror.selection.start == mirror.selection.end &&
+                        shouldCapitalizeAt(mirror.text, mirror.selection.start)
+                    ) {
+                        outAttributes.initialCapsMode = outAttributes.initialCapsMode or TextUtils.CAP_MODE_SENTENCES
+                    }
+                    ListAwareInputConnection(connection, mirror)
                 },
             )
         }
@@ -156,6 +166,17 @@ private class ListAwareInputConnection(
 
     override fun setSelection(start: Int, end: Int): Boolean =
         tracked { super.setSelection(start, end) }
+
+    override fun getCursorCapsMode(reqModes: Int): Int {
+        val base = super.getCursorCapsMode(reqModes)
+        if ((reqModes and TextUtils.CAP_MODE_SENTENCES) == 0) return base
+        if (mirror.selection.start != mirror.selection.end) return base
+        return if (shouldCapitalizeAt(mirror.text, mirror.selection.start)) {
+            base or TextUtils.CAP_MODE_SENTENCES
+        } else {
+            base
+        }
+    }
 
     override fun sendKeyEvent(event: KeyEvent?): Boolean {
         if (event == null || fixing) return super.sendKeyEvent(event)

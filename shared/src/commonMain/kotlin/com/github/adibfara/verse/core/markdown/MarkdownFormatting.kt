@@ -306,7 +306,25 @@ private fun inlineSplices(text: String, range: MdRange, format: InlineFormat): L
             Splice(wrapped.end - marker.length, wrapped.end, ""),
         )
     }
-    return listOf(Splice(start, start, marker), Splice(end, end, marker))
+    var trimmedStart = start
+    var trimmedEnd = end
+    if (format != InlineFormat.Code) {
+        while (trimmedStart < trimmedEnd && (text[trimmedStart] == ' ' || text[trimmedStart] == '\t')) {
+            trimmedStart++
+        }
+        while (trimmedEnd > trimmedStart && (text[trimmedEnd - 1] == ' ' || text[trimmedEnd - 1] == '\t')) {
+            trimmedEnd--
+        }
+        if (trimmedEnd <= trimmedStart) return emptyList()
+        val trimmedWrapped = wrappedRangeOf(text, MdRange(trimmedStart, trimmedEnd), marker)
+        if (trimmedWrapped != null) {
+            return listOf(
+                Splice(trimmedWrapped.start, trimmedWrapped.start + marker.length, ""),
+                Splice(trimmedWrapped.end - marker.length, trimmedWrapped.end, ""),
+            )
+        }
+    }
+    return listOf(Splice(trimmedStart, trimmedStart, marker), Splice(trimmedEnd, trimmedEnd, marker))
 }
 
 private fun indentSplices(text: String, selection: MdRange, outdent: Boolean): List<Splice> {
@@ -581,7 +599,8 @@ private fun enterEdit(text: String, caretOffset: Int, selection: MdRange): TextE
 private fun continuationEdit(text: String, newlineOffset: Int, selection: MdRange): TextEdit {
     val newline = newlineOffset.coerceIn(0, text.length)
     if (newline >= text.length || text[newline] != '\n') return TextEdit(text, selection)
-    val previousLine = lineRangeAt(text, if (newline == 0) 0 else newline - 1)
+    if (newline == 0 || text[newline - 1] == '\n') return TextEdit(text, selection)
+    val previousLine = lineRangeAt(text, newline - 1)
     val scan = scanLinePrefix(text, previousLine)
     val kind = kindOf(scan)
     if (kind == LineMarkerKind.None) return TextEdit(text, selection)
@@ -799,19 +818,34 @@ private fun mapOffset(offset: Int, splices: List<Splice>, keepLeft: Boolean = fa
 private fun wrappedRangeOf(text: String, range: MdRange, marker: String): MdRange? {
     val character = marker[0]
     val width = marker.length
-    if (range.length >= width * 2 &&
-        runForward(text, range.start, character) == width &&
-        runBackward(text, range.end, character) == width
-    ) {
-        return range
+    val openStart: Int
+    val innerStart: Int
+    when {
+        runForward(text, range.start, character) == width -> {
+            openStart = range.start
+            innerStart = range.start + width
+        }
+        range.start >= width && runBackward(text, range.start, character) == width -> {
+            openStart = range.start - width
+            innerStart = range.start
+        }
+        else -> return null
     }
-    if (range.start >= width && range.end + width <= text.length &&
-        runBackward(text, range.start, character) == width &&
-        runForward(text, range.end, character) == width
-    ) {
-        return MdRange(range.start - width, range.end + width)
+    val closeEnd: Int
+    val innerEnd: Int
+    when {
+        runBackward(text, range.end, character) == width -> {
+            closeEnd = range.end
+            innerEnd = range.end - width
+        }
+        range.end + width <= text.length && runForward(text, range.end, character) == width -> {
+            closeEnd = range.end + width
+            innerEnd = range.end
+        }
+        else -> return null
     }
-    return null
+    if (innerStart >= innerEnd) return null
+    return MdRange(openStart, closeEnd)
 }
 
 private fun runForward(text: String, from: Int, character: Char): Int {

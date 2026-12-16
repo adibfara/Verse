@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
@@ -753,7 +754,10 @@ private fun EditableTitle(
             textDirection = if (isRtlLine(value.text)) TextDirection.Rtl else TextDirection.Ltr,
         ),
         cursorBrush = SolidColor(colors.caret),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            imeAction = ImeAction.Next,
+        ),
         keyboardActions = KeyboardActions(onNext = { startBody() }, onDone = { startBody() }),
         modifier = modifier
             .testTag(VerseTestTags.EditorTitle)

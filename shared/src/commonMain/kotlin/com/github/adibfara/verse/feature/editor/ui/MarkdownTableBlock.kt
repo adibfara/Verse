@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -1352,9 +1353,12 @@ private fun TableCellInput(
         textStyle = style,
         cursorBrush = SolidColor(colors.caret),
         keyboardOptions = if (isMobile) {
-            KeyboardOptions(imeAction = ImeAction.Next)
+            KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Next,
+            )
         } else {
-            KeyboardOptions.Default
+            KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
         },
         keyboardActions = if (isMobile) {
             KeyboardActions(

@@ -1,12 +1,16 @@
 package com.github.adibfara.verse
 
 import com.github.adibfara.verse.core.markdown.MarkdownParser
+import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.markdown.TaskBoxPlaceholder
 import com.github.adibfara.verse.core.markdown.MaskEdit
 import com.github.adibfara.verse.core.markdown.buildMaskedText
 import com.github.adibfara.verse.core.markdown.lineRangeAt
+import com.github.adibfara.verse.core.markdown.listMarkerCaretRange
+import com.github.adibfara.verse.core.markdown.maskEditsFor
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private val corpus = listOf(
@@ -122,5 +126,39 @@ class MaskReplacementTest {
         )
         assertEquals("• ☐ task", mask.transformedText)
         assertEquals(text.length, mask.transformedToOriginal(mask.transformedText.length))
+    }
+
+    @Test
+    fun deletingVisualSelectionAcrossCheckboxesRemovesFullPrefixWithNoLeftoverDash() {
+        val multiTasks = "- [ ] first\n- [ ] second"
+        val multiDoc = parser.parse(multiTasks)
+        val multiMask = buildMaskedText(multiTasks, maskEditsFor(multiDoc), null)
+        val multiStart = multiMask.transformedToOriginal(0)
+        val multiEnd = multiMask.transformedToOriginal(multiMask.transformedText.length)
+        assertEquals("", multiTasks.removeRange(multiStart, multiEnd))
+
+        val withIntro = "Intro\n- [ ] first\n- [ ] second"
+        val introDoc = parser.parse(withIntro)
+        val introMask = buildMaskedText(withIntro, maskEditsFor(introDoc), null)
+        val secondLineVisualStart = introMask.originalToTransformed(withIntro.indexOf("- [ ] first"))
+        val sliceStart = introMask.transformedToOriginal(secondLineVisualStart)
+        val sliceEnd = introMask.transformedToOriginal(introMask.transformedText.length)
+        assertEquals("Intro\n", withIntro.removeRange(sliceStart, sliceEnd))
+
+        val orderedTasks = "1. [ ] first\n2. [ ] second"
+        val orderedDoc = parser.parse(orderedTasks)
+        val orderedMask = buildMaskedText(orderedTasks, maskEditsFor(orderedDoc), null)
+        val orderedStart = orderedMask.transformedToOriginal(0)
+        val orderedEnd = orderedMask.transformedToOriginal(orderedMask.transformedText.length)
+        assertEquals("", orderedTasks.removeRange(orderedStart, orderedEnd))
+    }
+
+    @Test
+    fun listMarkerCaretRangeCoversCheckboxesBulletsAndShortOrderedMarkers() {
+        assertEquals(MdRange(0, 6), listMarkerCaretRange("- [ ] milk", MdRange(0, 10)))
+        assertEquals(MdRange(2, 8), listMarkerCaretRange("  - [x] milk", MdRange(0, 12)))
+        assertEquals(MdRange(0, 2), listMarkerCaretRange("- milk", MdRange(0, 6)))
+        assertEquals(MdRange(0, 3), listMarkerCaretRange("1. milk", MdRange(0, 7)))
+        assertNull(listMarkerCaretRange("plain text", MdRange(0, 10)))
     }
 }

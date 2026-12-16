@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -91,10 +93,10 @@ import com.github.adibfara.verse.core.markdown.inlineLinkAt
 import com.github.adibfara.verse.core.markdown.isRtlLine
 import com.github.adibfara.verse.core.markdown.lineMarkerKindAt
 import com.github.adibfara.verse.core.markdown.lineRangeAt
+import com.github.adibfara.verse.core.markdown.listMarkerCaretRange
 import com.github.adibfara.verse.core.markdown.maskDocument
 import com.github.adibfara.verse.core.markdown.maskEditsFor
 import com.github.adibfara.verse.core.markdown.specialSpanAt
-import com.github.adibfara.verse.core.markdown.taskCaretRange
 import com.github.adibfara.verse.core.platform.ImeBufferMirror
 import com.github.adibfara.verse.core.platform.ListAwareImeInput
 import com.github.adibfara.verse.core.platform.rememberImeBottomPx
@@ -469,7 +471,7 @@ private fun MaskedMarkdownField(
                         column.x = null
                         tapCaret.value = null
                     }
-                    val snapped = snapTaskCaret(
+                    val snapped = snapListMarkerCaret(
                         next = next,
                         previousCaret = lastCaret.value,
                         tapOffset = tapCaret.value,
@@ -505,6 +507,7 @@ private fun MaskedMarkdownField(
                     .then(topKeys),
                 textStyle = textStyle,
                 cursorBrush = cursorBrush,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 visualTransformation = transformation,
                 onTextLayout = { layout.value = it },
                 readOnly = readOnly,
@@ -776,6 +779,7 @@ fun RawMarkdownField(
                 .then(topKeys),
             textStyle = VerseTheme.typography.editorRaw.copy(color = colors.textPrimary),
             cursorBrush = SolidColor(colors.caret),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             visualTransformation = rawTransformation,
             onTextLayout = { layout.value = it },
             readOnly = readOnly,
@@ -794,7 +798,7 @@ private sealed interface TapTarget {
     data class CopyCode(val block: MdCodeBlock) : TapTarget
 }
 
-private fun snapTaskCaret(
+private fun snapListMarkerCaret(
     next: TextFieldValue,
     previousCaret: Int,
     tapOffset: Int?,
@@ -803,16 +807,26 @@ private fun snapTaskCaret(
 ): TextFieldValue {
     if (!next.selection.collapsed) return next
     val caret = next.selection.start
-    val task = masked.tasks.firstOrNull { task ->
-        val range = taskCaretRange(next.text, task.range)
-        range.start < caret &&
-            caret < range.end &&
-            (revealedLine == null || !task.range.overlaps(revealedLine))
-    } ?: return next
+    val line = lineRangeAt(next.text, caret)
+    if (revealedLine != null && line.overlaps(revealedLine)) return next
+    val hasRenderedMarker = masked.tasks.any { it.range.start >= line.start && it.range.end <= line.end } ||
+        masked.styles.any { styled ->
+            if (styled.kind != StyleKind.ListMarker) return@any false
+            if (styled.range.start < line.start || styled.range.end > line.end) return@any false
+            val transformedRange = masked.transformedRangeOf(styled.range)
+            listMarkerPlaceholderIndexIn(
+                masked.mask.transformedText,
+                transformedRange.start,
+                transformedRange.end,
+            ) >= 0
+        }
+    if (!hasRenderedMarker) return next
+    val range = listMarkerCaretRange(next.text, line) ?: return next
+    if (caret <= range.start || caret >= range.end) return next
     val tappedAfter = tapOffset?.let { offset ->
-        offset > masked.mask.originalToTransformed(task.range.start)
+        offset > masked.mask.originalToTransformed(range.start)
     }
-    val target = caretTargetForTaskRange(taskCaretRange(next.text, task.range), caret, previousCaret, tappedAfter)
+    val target = caretTargetForTaskRange(range, caret, previousCaret, tappedAfter)
     if (target == caret) return next
     return next.copy(selection = TextRange(target))
 }

@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
@@ -262,6 +264,52 @@ class VerseUiDriver(
         settle(100L)
     }
 
+    fun pressLeft(times: Int = 1) {
+        val target = focusedInputNode() ?: uiTest.onAllNodesWithTag(VerseTestTags.EditorBody).onFirst()
+        target.performKeyInput {
+            repeat(times) { pressKey(Key.DirectionLeft) }
+        }
+        settle(80L)
+    }
+
+    fun pressRight(times: Int = 1) {
+        val target = focusedInputNode() ?: uiTest.onAllNodesWithTag(VerseTestTags.EditorBody).onFirst()
+        target.performKeyInput {
+            repeat(times) { pressKey(Key.DirectionRight) }
+        }
+        settle(80L)
+    }
+
+    fun pressUp(times: Int = 1) {
+        val target = focusedInputNode() ?: uiTest.onAllNodesWithTag(VerseTestTags.EditorBody).onFirst()
+        target.performKeyInput {
+            repeat(times) { pressKey(Key.DirectionUp) }
+        }
+        settle(80L)
+    }
+
+    fun pressDown(times: Int = 1) {
+        val target = focusedInputNode() ?: uiTest.onAllNodesWithTag(VerseTestTags.EditorBody).onFirst()
+        target.performKeyInput {
+            repeat(times) { pressKey(Key.DirectionDown) }
+        }
+        settle(80L)
+    }
+
+    fun pressDelete(times: Int = 1) {
+        val target = focusedInputNode() ?: uiTest.onAllNodesWithTag(VerseTestTags.EditorBody).onFirst()
+        target.performKeyInput {
+            repeat(times) { pressKey(Key.Delete) }
+        }
+        settle(100L)
+    }
+
+    fun pressEscape() {
+        val target = focusedInputNode() ?: uiTest.onRoot()
+        target.performKeyInput { pressKey(Key.Escape) }
+        settle(100L)
+    }
+
     fun pressShortcut(
         key: Key,
         ctrl: Boolean = false,
@@ -291,6 +339,25 @@ class VerseUiDriver(
             action(start, end, true)
         }
         settle(80L)
+    }
+
+    fun selectVisualRange(transformedStart: Int, transformedEnd: Int) {
+        val target = uiTest.onAllNodesWithTag(VerseTestTags.EditorBody).onFirst()
+        target.performSemanticsAction(SemanticsActions.SetSelection) { action ->
+            action(transformedStart, transformedEnd, false)
+        }
+        settle(80L)
+    }
+
+    fun originalToTransformed(offset: Int): Int =
+        currentMaskedDocument(editorState).mask.originalToTransformed(offset)
+
+    fun currentTransformedLength(): Int {
+        val layouts = editorTextLayouts()
+        if (layouts.isNotEmpty()) {
+            return layouts.first().layout.layoutInput.text.length
+        }
+        return currentMaskedDocument(editorState).mask.transformedText.length
     }
 
     fun moveCaret(offset: Int) {
@@ -391,6 +458,15 @@ class VerseUiDriver(
         val tasks = editorState.document.tasks
         assertTrue(index in tasks.indices, "Expected task index $index, but found ${tasks.size} task(s)")
         assertEquals(expected, tasks[index].checked)
+    }
+
+    fun assertEditorFocused(expected: Boolean) {
+        val node = uiTest.onAllNodesWithTag(VerseTestTags.EditorBody).onFirst()
+        if (expected) {
+            node.assertIsFocused()
+        } else {
+            node.assertIsNotFocused()
+        }
     }
 
     private fun focusedInputNode(): SemanticsNodeInteraction? {

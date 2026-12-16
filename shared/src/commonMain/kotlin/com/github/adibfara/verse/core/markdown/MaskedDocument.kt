@@ -25,6 +25,42 @@ fun taskCaretRange(text: String, taskRange: MdRange): MdRange {
     return if (spaced) MdRange(taskRange.start, end + 1) else taskRange
 }
 
+fun listMarkerCaretRange(text: String, line: MdRange): MdRange? {
+    val end = line.end.coerceIn(0, text.length)
+    var index = line.start.coerceIn(0, end)
+    while (index < end && (text[index] == ' ' || text[index] == '\t')) index++
+    val markerStart = index
+    if (markerStart >= end) return null
+
+    if (text[index] == '-' || text[index] == '*' || text[index] == '+') {
+        index++
+    } else {
+        var digits = 0
+        while (index < end && text[index].isDigit()) {
+            digits++
+            index++
+        }
+        if (digits !in 1..2 || index >= end || (text[index] != '.' && text[index] != ')')) return null
+        index++
+    }
+
+    if (index >= end || text[index] != ' ') return null
+    var afterBulletSpace = index + 1
+    while (afterBulletSpace < end && text[afterBulletSpace] == ' ') afterBulletSpace++
+
+    if (afterBulletSpace + 3 <= end &&
+        text[afterBulletSpace] == '[' &&
+        text[afterBulletSpace + 2] == ']' &&
+        (text[afterBulletSpace + 1] == ' ' || text[afterBulletSpace + 1] == 'x' || text[afterBulletSpace + 1] == 'X')
+    ) {
+        val boxEnd = afterBulletSpace + 3
+        val contentStart = if (boxEnd < end && text[boxEnd] == ' ') boxEnd + 1 else boxEnd
+        return MdRange(markerStart, contentStart)
+    }
+
+    return MdRange(markerStart, index + 1)
+}
+
 fun caretTargetForTaskRange(range: MdRange, caret: Int, previousCaret: Int?, tappedAfterPlaceholder: Boolean?): Int = when {
     tappedAfterPlaceholder == true -> range.end
     tappedAfterPlaceholder == false -> range.start

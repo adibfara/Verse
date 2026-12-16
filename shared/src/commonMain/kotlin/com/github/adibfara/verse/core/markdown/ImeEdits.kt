@@ -47,3 +47,81 @@ fun imeBatchFixup(before: String, after: String, selection: MdRange): TextEdit? 
     }
     return taskMarkerBackspaceEdit(before, after, selection)
 }
+
+fun shouldCapitalizeAt(text: String, offset: Int): Boolean {
+    val caret = offset.coerceIn(0, text.length)
+    val line = lineRangeAt(text, caret)
+    if (caret == line.start) return true
+
+    var cursor = line.start
+    while (cursor < line.end && (text[cursor] == ' ' || text[cursor] == '\t')) cursor++
+    if (cursor == caret) return true
+
+    if (text[cursor] == '#') {
+        var hashes = 0
+        var headingCursor = cursor
+        while (headingCursor < line.end && text[headingCursor] == '#') {
+            hashes++
+            headingCursor++
+        }
+        if (hashes in 1..6 && headingCursor < line.end && text[headingCursor] == ' ') {
+            while (headingCursor < line.end && text[headingCursor] == ' ') headingCursor++
+            if (headingCursor == caret) return true
+        }
+        return false
+    }
+
+    if (text[cursor] == '>') {
+        var quoteCursor = cursor
+        var sawTrailingSpace = false
+        while (quoteCursor < line.end) {
+            when (text[quoteCursor]) {
+                '>' -> {
+                    sawTrailingSpace = false
+                    quoteCursor++
+                }
+                ' ', '\t' -> {
+                    sawTrailingSpace = true
+                    quoteCursor++
+                }
+                else -> break
+            }
+        }
+        if (sawTrailingSpace && quoteCursor == caret) return true
+        return false
+    }
+
+    var listCursor = cursor
+    val hasBullet = text[listCursor] == '-' || text[listCursor] == '*' || text[listCursor] == '+'
+    if (hasBullet) {
+        listCursor++
+    } else {
+        var digits = 0
+        while (listCursor < line.end && text[listCursor].isDigit()) {
+            digits++
+            listCursor++
+        }
+        if (digits == 0 || listCursor >= line.end || (text[listCursor] != '.' && text[listCursor] != ')')) {
+            return false
+        }
+        listCursor++
+    }
+
+    if (listCursor >= line.end || text[listCursor] != ' ') return false
+    while (listCursor < line.end && text[listCursor] == ' ') listCursor++
+    if (listCursor == caret) return true
+
+    if (listCursor + 3 <= line.end &&
+        text[listCursor] == '[' &&
+        text[listCursor + 2] == ']' &&
+        (text[listCursor + 1] == ' ' || text[listCursor + 1] == 'x' || text[listCursor + 1] == 'X')
+    ) {
+        var taskCursor = listCursor + 3
+        if (taskCursor < line.end && text[taskCursor] == ' ') {
+            while (taskCursor < line.end && text[taskCursor] == ' ') taskCursor++
+            if (taskCursor == caret) return true
+        }
+    }
+
+    return false
+}

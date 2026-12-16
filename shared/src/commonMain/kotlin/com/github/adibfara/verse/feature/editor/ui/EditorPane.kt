@@ -180,6 +180,15 @@ fun EditorPane(
         )
     }
 
+    var previousFindOpen by remember(state.path) { mutableStateOf(false) }
+    LaunchedEffect(findState != null) {
+        val open = findState != null
+        if (previousFindOpen && !open) {
+            runCatching { focusRequester.requestFocus() }
+        }
+        previousFindOpen = open
+    }
+
     LaunchedEffect(state.findOpen, state.findShowReplace, state.findFocusNonce) {
         if (state.findOpen) {
             openFindBar(showReplace = state.findShowReplace)
@@ -344,6 +353,7 @@ fun EditorPane(
                 onClose = {
                     findState = null
                     onEvent(EditorEvent.CloseFind)
+                    runCatching { focusRequester.requestFocus() }
                 },
                 onToggleMatchCase = {
                     val nextMatchCase = !current.matchCase
@@ -1157,39 +1167,46 @@ private fun MobileFormatToolbar(
                     icon = VerseIcons.Heading,
                     contentDescription = "Heading",
                     selected = currentHeadingLevel > 0,
+                    focusable = false,
                     onClick = { onFormat(FormatAction.SetHeading(caretOffset, nextHeadingLevel)) },
                 )
                 VerseIconButton(
                     icon = VerseIcons.CheckSquare,
                     contentDescription = "Checklist",
                     selected = currentLineMarker == LineMarkerKind.Task,
+                    focusable = false,
                     onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Task)) },
                 )
                 VerseIconButton(
                     icon = VerseIcons.ListBullet,
                     contentDescription = "Bulleted list",
                     selected = currentLineMarker == LineMarkerKind.Bullet,
+                    focusable = false,
                     onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Bullet)) },
                 )
                 VerseIconButton(
                     icon = VerseIcons.ListOrdered,
                     contentDescription = "Numbered list",
                     selected = currentLineMarker == LineMarkerKind.Ordered,
+                    focusable = false,
                     onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Ordered)) },
                 )
                 VerseIconButton(
                     icon = VerseIcons.IndentIncrease,
                     contentDescription = "Indent",
+                    focusable = false,
                     onClick = { onFormat(FormatAction.Indent(outdent = false)) },
                 )
                 VerseIconButton(
                     icon = VerseIcons.IndentDecrease,
                     contentDescription = "Outdent",
+                    focusable = false,
                     onClick = { onFormat(FormatAction.Indent(outdent = true)) },
                 )
                 VerseIconButton(
                     icon = VerseIcons.Table,
                     contentDescription = "Insert table",
+                    focusable = false,
                     onClick = { onFormat(FormatAction.InsertTable()) },
                 )
                 Box(
@@ -1266,23 +1283,27 @@ private fun FormatToolbarButtons(
         icon = VerseIcons.ListBullet,
         contentDescription = "Bulleted list",
         selected = currentLineMarker == LineMarkerKind.Bullet,
+        focusable = false,
         onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Bullet)) },
     )
     VerseIconButton(
         icon = VerseIcons.CheckSquare,
         contentDescription = "Checklist",
         selected = currentLineMarker == LineMarkerKind.Task,
+        focusable = false,
         onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Task)) },
     )
     VerseIconButton(
         icon = VerseIcons.ListOrdered,
         contentDescription = "Numbered list",
         selected = currentLineMarker == LineMarkerKind.Ordered,
+        focusable = false,
         onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Ordered)) },
     )
     VerseIconButton(
         icon = VerseIcons.Table,
         contentDescription = "Insert table",
+        focusable = false,
         onClick = { onFormat(FormatAction.InsertTable()) },
     )
     InlineFormatButtons(state = popupState, onAction = onFormat)
