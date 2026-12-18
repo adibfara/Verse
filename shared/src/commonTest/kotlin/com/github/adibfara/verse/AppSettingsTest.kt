@@ -3,6 +3,7 @@ package com.github.adibfara.verse
 import com.github.adibfara.verse.core.command.Commands
 import com.github.adibfara.verse.core.command.KeyBinding
 import com.github.adibfara.verse.core.command.ShortcutKey
+import com.github.adibfara.verse.core.designsystem.theme.BuiltInThemes
 import com.github.adibfara.verse.core.persistence.AppSettings
 import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
 import com.github.adibfara.verse.core.persistence.MaxEditorFontSize
@@ -99,5 +100,24 @@ class AppSettingsTest {
         assertFalse(AppSettings(liquidGlassEnabled = false).isLiquidGlassActive(windows))
 
         assertFalse(AppSettings(liquidGlassEnabled = true).isLiquidGlassActive(unsupported))
+    }
+
+    @Test
+    fun builtInThemesIncludeNewDefaultsAndPreserveClassicIds() {
+        assertEquals("verse-light", BuiltInThemes.VerseLight.id)
+        assertEquals("verse-dark", BuiltInThemes.VerseDark.id)
+        assertFalse(BuiltInThemes.VerseLight.isClassic)
+        assertFalse(BuiltInThemes.VerseDark.isClassic)
+
+        assertTrue(BuiltInThemes.Cream.isClassic)
+        assertTrue(BuiltInThemes.Paper.isClassic)
+        assertTrue(BuiltInThemes.Sepia.isClassic)
+        assertTrue(BuiltInThemes.Charcoal.isClassic)
+        assertTrue(BuiltInThemes.Obsidian.isClassic)
+
+        assertEquals(BuiltInThemes.Cream, BuiltInThemes.byId("mds-light"))
+        assertEquals(BuiltInThemes.Charcoal, BuiltInThemes.byId("mds-dark"))
+        assertEquals(BuiltInThemes.VerseLight, BuiltInThemes.byId("verse-light"))
+        assertEquals(BuiltInThemes.VerseDark, BuiltInThemes.byId("verse-dark"))
     }
 }

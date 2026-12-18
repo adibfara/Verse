@@ -42,13 +42,19 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.app.AppUiState
+import com.github.adibfara.verse.core.designsystem.component.MenuEntry
+import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseEdgeFadeScrim
 import com.github.adibfara.verse.core.designsystem.component.VerseFloatingBar
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.designsystem.component.VerseText
+import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.RecentSpace
@@ -93,6 +99,7 @@ fun MobileShell(
     onToggleTheme: () -> Unit,
     onOpenInDefaultApplication: () -> Unit,
     onOpenLink: (String) -> Unit,
+    onOpenLinkInNewTab: (String) -> Unit = onOpenLink,
     onOpenImageInNewTab: (String) -> Unit = onOpenLink,
     onEditorCopyPath: () -> Unit,
     onEditorShare: () -> Unit,
@@ -129,6 +136,7 @@ fun MobileShell(
     var drawerOpen by remember { mutableStateOf(false) }
     var attachTrayOpen by remember { mutableStateOf(false) }
     var attachSheetOpen by remember { mutableStateOf(false) }
+    var longPressedLinkTarget by remember { mutableStateOf<String?>(null) }
     var bottomBarVisible by remember(editorState.path) { mutableStateOf(true) }
     var scrollHideDelta by remember(editorState.path) { mutableIntStateOf(0) }
 
@@ -214,17 +222,27 @@ fun MobileShell(
                         screen = MobileScreen.Note
                         onOpenDailyNote()
                     },
+                    onOpenSearch = {
+                        drawerOpen = false
+                        onOpenSearch()
+                    },
                     modifier = Modifier.fillMaxWidth(0.8f).align(Alignment.CenterStart),
                 )
             }
 
+            val mobileBodyHazeState = remember { HazeState() }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { translationX = size.width * pushFraction },
             ) {
                 Box(modifier = Modifier.fillMaxSize().background(VerseTheme.colors.surface)) {
-                    Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .safeDrawingPadding()
+                            .hazeSource(mobileBodyHazeState),
+                    ) {
                         when (screen) {
                             MobileScreen.Note -> {
                                 EditorPane(
@@ -234,6 +252,7 @@ fun MobileShell(
                                     onRevealInFileManager = onOpenInDefaultApplication,
                                     onOpenLink = onOpenLink,
                                     onOpenImageInNewTab = onOpenImageInNewTab,
+                                    onLongPressLink = { target -> longPressedLinkTarget = target },
                                     showStatusBar = false,
                                     showKeyboardToolbar = imeVisible && showKeyboardFormattingToolbar,
                                     onDismissKeyboard = ::dismissKeyboard,
@@ -372,47 +391,49 @@ fun MobileShell(
                         )
                     }
 
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = VerseTheme.sizes.floatingBarInset),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
-                    ) {
-                        if (attachActions != null) {
-                            AttachTray(
-                                visible = attachTrayOpen && screen == MobileScreen.Note && !imeVisible,
-                                actions = attachActions,
-                                canLinkInCurrentNote = canLinkInCurrentNote,
-                                onDismiss = { attachTrayOpen = false },
-                            )
-                        }
-                        AnimatedVisibility(
-                            visible = screen == MobileScreen.Note && !imeVisible && (bottomBarVisible || attachTrayOpen),
-                            enter = fadeIn(tween(motion.standardMillis)) +
-                                    slideInVertically(tween(motion.standardMillis)) { it / 2 },
-                            exit = fadeOut(tween(motion.fastMillis)) +
-                                    slideOutVertically(tween(motion.fastMillis)) { it / 2 },
+                    CompositionLocalProvider(LocalVerseHazeState provides mobileBodyHazeState) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = VerseTheme.sizes.floatingBarInset),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
                         ) {
-                            MobileBottomBar(
-                                tabCount = tabsState.tabs.size,
-                                onSearch = {
-                                    attachTrayOpen = false
-                                    onOpenSearch()
-                                },
-                                onAdd = {
-                                    attachTrayOpen = false
-                                    onExplorerEvent(ExplorerEvent.RequestNewNote(null))
-                                },
-                                onAttach = {
-                                    if (attachActions != null) {
-                                        attachTrayOpen = !attachTrayOpen
-                                    }
-                                },
-                                attachOpen = attachTrayOpen,
-                                onTabs = { openTabsGrid() },
-                            )
+                            if (attachActions != null) {
+                                AttachTray(
+                                    visible = attachTrayOpen && screen == MobileScreen.Note && !imeVisible,
+                                    actions = attachActions,
+                                    canLinkInCurrentNote = canLinkInCurrentNote,
+                                    onDismiss = { attachTrayOpen = false },
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = screen == MobileScreen.Note && !imeVisible && (bottomBarVisible || attachTrayOpen),
+                                enter = fadeIn(tween(motion.standardMillis)) +
+                                        slideInVertically(tween(motion.standardMillis)) { it / 2 },
+                                exit = fadeOut(tween(motion.fastMillis)) +
+                                        slideOutVertically(tween(motion.fastMillis)) { it / 2 },
+                            ) {
+                                MobileBottomBar(
+                                    tabCount = tabsState.tabs.size,
+                                    onSearch = {
+                                        attachTrayOpen = false
+                                        onOpenSearch()
+                                    },
+                                    onAdd = {
+                                        attachTrayOpen = false
+                                        onExplorerEvent(ExplorerEvent.RequestNewNote(null))
+                                    },
+                                    onAttach = {
+                                        if (attachActions != null) {
+                                            attachTrayOpen = !attachTrayOpen
+                                        }
+                                    },
+                                    attachOpen = attachTrayOpen,
+                                    onTabs = { openTabsGrid() },
+                                )
+                            }
                         }
                     }
                 }
@@ -456,7 +477,7 @@ fun MobileShell(
                 FileActionsBottomSheet(
                     target = target,
                     onEvent = { event ->
-                        if (event is ExplorerEvent.LinkInCurrentNote) {
+                        if (event is ExplorerEvent.LinkInCurrentNote || event is ExplorerEvent.OpenInNewTab) {
                             drawerOpen = false
                             screen = MobileScreen.Note
                         }
@@ -492,6 +513,26 @@ fun MobileShell(
                     onCopyMarkdown = onCopyMarkdown,
                     onDismiss = onDismissShareSheet,
                 )
+            }
+
+            longPressedLinkTarget?.let { target ->
+                VerseBottomSheet(onDismiss = { longPressedLinkTarget = null }) {
+                    VerseMenuSheetList(
+                        entries = listOf(
+                            MenuEntry.Action(
+                                label = "Open in new tab",
+                                icon = VerseIcons.ExternalLink,
+                                onClick = { onOpenLinkInNewTab(target) },
+                            ),
+                            MenuEntry.Action(
+                                label = "Open",
+                                icon = VerseIcons.FileText,
+                                onClick = { onOpenLink(target) },
+                            ),
+                        ),
+                        onEntryClicked = { longPressedLinkTarget = null },
+                    )
+                }
             }
 
             TextToolbarPopup(textToolbar)

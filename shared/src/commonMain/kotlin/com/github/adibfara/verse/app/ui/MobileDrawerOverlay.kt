@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.LocalBottomSheetDismiss
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
@@ -35,12 +37,22 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.designsystem.component.VerseText
+import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
+import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.model.SortOrder
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
+import com.github.adibfara.verse.feature.explorer.ExplorerListMode
 import com.github.adibfara.verse.feature.explorer.ExplorerUiState
+import com.github.adibfara.verse.feature.explorer.ui.ExplorerListTabs
+import com.github.adibfara.verse.feature.explorer.ui.ExplorerToolbar
 import com.github.adibfara.verse.feature.explorer.ui.FileTree
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 
 @Composable
 fun MobileDrawerPanel(
@@ -53,60 +65,90 @@ fun MobileDrawerPanel(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenDailyNote: (() -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     var actionsOpen by remember { mutableStateOf(false) }
+    val colors = VerseTheme.colors
+    val drawerHazeState = remember { HazeState() }
+    val topOverlayPadding = VerseTheme.sizes.pillToolbarHeight * 2 + VerseTheme.spacing.lg
+    val footerPadding = VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(VerseTheme.colors.sidebar)
             .safeDrawingPadding(),
     ) {
-        Row(
+        FileTree(
+            state = explorerState,
+            onEvent = onExplorerEvent,
             modifier = Modifier
-                .fillMaxWidth()
-                .height(VerseTheme.sizes.mobileTopBarHeight)
-                .padding(end = VerseTheme.spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SpaceSwitcher(
+                .fillMaxSize()
+                .hazeSource(drawerHazeState),
+            showToolbar = false,
+            showFooter = false,
+            showListModes = true,
+            showListModeTabs = false,
+            topContentPadding = topOverlayPadding,
+            bottomContentPadding = footerPadding,
+        )
+
+        CompositionLocalProvider(LocalVerseHazeState provides drawerHazeState) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .hazeEffect(
+                        state = drawerHazeState,
+                        style = HazeStyle(
+                            backgroundColor = colors.sidebar,
+                            tint = HazeTint(colors.sidebar.copy(alpha = 0.70f)),
+                            blurRadius = 20.dp,
+                        ),
+                    )
+                    .padding(bottom = VerseTheme.spacing.xs),
+            ) {
+                CompositionLocalProvider(LocalVerseHazeState provides null) {
+                    ExplorerToolbar(
+                        sortOrder = explorerState.sortOrder,
+                        onNewNote = { onExplorerEvent(ExplorerEvent.RequestNewNote(null)) },
+                        onNewFolder = { onExplorerEvent(ExplorerEvent.RequestNewFolder(null)) },
+                        onSortOrderChange = { onExplorerEvent(ExplorerEvent.ChangeSortOrder(it)) },
+                        onCollapseAll = { onExplorerEvent(ExplorerEvent.CollapseAll) },
+                        followEnabled = explorerState.followEnabled,
+                        onToggleFollow = { onExplorerEvent(ExplorerEvent.ToggleFollowSelection) },
+                        favoritesFilterEnabled = explorerState.listMode == ExplorerListMode.Favorites,
+                        onToggleFavoritesFilter = {
+                            val next = if (explorerState.listMode == ExplorerListMode.Favorites) {
+                                ExplorerListMode.All
+                            } else {
+                                ExplorerListMode.Favorites
+                            }
+                            onExplorerEvent(ExplorerEvent.SelectListMode(next))
+                        },
+                        onOpenQuickOpen = onOpenSearch,
+                        showSortOrder = false,
+                        showFavoritesFilter = true,
+                        showCollapseAll = false,
+                        onOpenMoreActions = { actionsOpen = true },
+                    )
+                    ExplorerListTabs(
+                        selected = explorerState.listMode,
+                        onSelect = { onExplorerEvent(ExplorerEvent.SelectListMode(it)) },
+                    )
+                }
+            }
+
+            DrawerFooter(
                 spaceName = explorerState.spaceName,
                 recentSpaces = recentSpaces,
                 onOpenSpace = onOpenSpace,
                 onCloseSpace = onCloseSpace,
                 onAddSpace = onAddSpace,
+                onOpenDailyNote = onOpenDailyNote,
                 onOpenSettings = onOpenSettings,
-                modifier = Modifier.weight(1f),
-            )
-            VerseIconButton(
-                icon = VerseIcons.FilePlus,
-                contentDescription = "New note",
-                onClick = { onExplorerEvent(ExplorerEvent.RequestNewNote(null)) },
-            )
-            VerseIconButton(
-                icon = VerseIcons.FolderPlus,
-                contentDescription = "New folder",
-                onClick = { onExplorerEvent(ExplorerEvent.RequestNewFolder(null)) },
-            )
-            VerseIconButton(
-                icon = VerseIcons.MoreVertical,
-                contentDescription = "Explorer actions",
-                onClick = { actionsOpen = true },
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-        VerseDivider()
-        FileTree(
-            state = explorerState,
-            onEvent = onExplorerEvent,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            showToolbar = false,
-            showFooter = false,
-            showListModes = true,
-        )
-        DrawerFooter(
-            onOpenDailyNote = onOpenDailyNote,
-            onOpenSettings = onOpenSettings,
-        )
     }
 
     if (actionsOpen) {
@@ -167,82 +209,45 @@ private fun ExplorerActionsBottomSheet(
 
 @Composable
 private fun DrawerFooter(
+    spaceName: String,
+    recentSpaces: List<RecentSpace>,
+    onOpenSpace: (RecentSpace) -> Unit,
+    onCloseSpace: (RecentSpace) -> Unit,
+    onAddSpace: () -> Unit,
     onOpenDailyNote: (() -> Unit)?,
     onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val spacing = VerseTheme.spacing
-    VerseDivider()
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+            .padding(horizontal = spacing.sm, vertical = spacing.sm)
+            .verseGlassSurface(shape = VerseTheme.shapes.card, elevated = true)
+            .padding(horizontal = spacing.xs, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
+        SpaceSwitcher(
+            spaceName = spaceName,
+            recentSpaces = recentSpaces,
+            onOpenSpace = onOpenSpace,
+            onCloseSpace = onCloseSpace,
+            onAddSpace = onAddSpace,
+            onOpenSettings = onOpenSettings,
+            modifier = Modifier.weight(1f),
+        )
         if (onOpenDailyNote != null) {
-            DrawerFooterButton(
+            VerseIconButton(
                 icon = VerseIcons.Calendar,
-                label = "Daily Note",
                 contentDescription = "Daily Note",
                 onClick = onOpenDailyNote,
             )
         }
-        Spacer(modifier = Modifier.weight(1f))
-        DrawerFooterButton(
-            icon = VerseIcons.Sliders,
-            label = "Settings",
+        VerseIconButton(
+            icon = VerseIcons.Settings,
             contentDescription = "Settings",
             onClick = onOpenSettings,
-        )
-    }
-}
-
-@Composable
-private fun DrawerFooterButton(
-    icon: ImageVector,
-    label: String,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val pressed by interactionSource.collectIsPressedAsState()
-    val colors = VerseTheme.colors
-    val spacing = VerseTheme.spacing
-    val sizes = VerseTheme.sizes
-    val background by animateColorAsState(
-        targetValue = when {
-            pressed -> colors.surfaceSelected
-            hovered -> colors.surfaceHover
-            else -> colors.surfaceHover.copy(alpha = 0f)
-        },
-        animationSpec = tween(VerseTheme.motion.fastMillis),
-    )
-    Row(
-        modifier = modifier
-            .height(sizes.rowHeight)
-            .background(background, VerseTheme.shapes.small)
-            .hoverable(interactionSource)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-    ) {
-        VerseIcon(
-            icon = icon,
-            contentDescription = contentDescription,
-            tint = colors.textSecondary,
-            size = sizes.icon,
-        )
-        VerseText(
-            text = label,
-            style = VerseTheme.typography.uiLabel,
-            color = colors.textPrimary,
-            maxLines = 1,
         )
     }
 }
@@ -263,26 +268,27 @@ private fun SpaceSwitcher(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(VerseTheme.sizes.mobileTopBarHeight)
+                .height(VerseTheme.sizes.rowHeight)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { expanded = true }
-                .padding(horizontal = VerseTheme.spacing.md),
+                .padding(horizontal = VerseTheme.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
         ) {
             VerseText(
                 text = spaceName,
                 modifier = Modifier.weight(1f, fill = false),
-                style = VerseTheme.typography.uiTitle,
+                style = VerseTheme.typography.uiLabel,
                 color = colors.textPrimary,
                 maxLines = 1,
             )
             VerseIcon(
                 icon = VerseIcons.ChevronDown,
                 contentDescription = "Switch space",
-                tint = colors.textSecondary,
+                tint = colors.textMuted,
+                size = VerseTheme.sizes.iconSmall,
             )
         }
         if (expanded) {
@@ -342,7 +348,7 @@ private fun SpaceSwitcher(
                         ),
                         MenuEntry.Action(
                             label = "Options...",
-                            icon = VerseIcons.Sliders,
+                            icon = VerseIcons.Settings,
                             onClick = onOpenSettings,
                         ),
                     )

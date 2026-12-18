@@ -4,10 +4,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -61,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -78,6 +82,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -87,6 +92,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -97,6 +103,7 @@ import androidx.compose.ui.zIndex
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
+import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
@@ -106,6 +113,7 @@ import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.MarkdownTableData
 import com.github.adibfara.verse.core.markdown.MaskedDocument
 import com.github.adibfara.verse.core.markdown.MdDocument
+import com.github.adibfara.verse.core.markdown.MdImage
 import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.markdown.StyleKind
 import com.github.adibfara.verse.core.markdown.TableColumnAlign
@@ -122,6 +130,7 @@ import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.core.platform.fetchPageTitle
 import com.github.adibfara.verse.feature.editor.PastedLinkPrompt
+import com.github.adibfara.verse.feature.viewer.ui.LocalSpaceImageLoader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -143,6 +152,7 @@ fun MarkdownTableBlock(
     modifier: Modifier = Modifier,
     onDeleteTable: (() -> Unit)? = null,
     onOpenLink: ((String) -> Unit)? = null,
+    onOpenImageInNewTab: ((String) -> Unit)? = onOpenLink,
     pasteSupport: TableCellPasteSupport? = null,
 ) {
     if (data.columnCount <= 0) return
@@ -164,11 +174,12 @@ fun MarkdownTableBlock(
     val extraCaretSpace = spacing.md
     val minColWidth = sizes.tableCellMinWidth
     val maxColWidth = sizes.tableCellMaxWidth
+    val minImageColWidth = sizes.tableImageMinWidth
     val controlSize = sizes.tableControlSize
     val controlGap = spacing.xs
     val rowHandleWidth = if (showDesktopHandles) sizes.iconSmall + spacing.xs else 0.dp
 
-    val measuredWidths: List<Dp> = remember(data, readOnly, cellStyle, headerStyle, density, minColWidth, maxColWidth) {
+    val measuredWidths: List<Dp> = remember(data, readOnly, cellStyle, headerStyle, density, minColWidth, maxColWidth, minImageColWidth) {
         (0 until data.columnCount).map { col ->
             val headerText = data.headers.getOrElse(col) { "" }
             val headerSample = if (headerText.isNotEmpty() || readOnly) {
@@ -176,24 +187,36 @@ fun MarkdownTableBlock(
             } else {
                 "Column ${col + 1}"
             }
-            val visibleHeader = visibleTableCellText(cellParser, headerSample)
+            val headerDoc = parseTableCellInlineDocument(cellParser, headerSample)
+            val visibleHeader = buildMaskedText(headerSample, maskEditsFor(headerDoc)).transformedText
             var maxPx = textMeasurer.measure(
                 text = visibleHeader.ifEmpty { " " },
                 style = headerStyle,
                 softWrap = false,
                 maxLines = 1,
             ).size.width
+            if (headerDoc.images.isNotEmpty()) {
+                val imageDp = headerDoc.images.maxOf { it.requestedWidthDp?.dp ?: minImageColWidth }
+                maxPx = maxOf(maxPx, with(density) { imageDp.roundToPx() })
+            }
             data.rows.forEach { row ->
                 val cellText = row.getOrElse(col) { "" }
                 if (cellText.isNotEmpty()) {
-                    val visibleCell = visibleTableCellText(cellParser, cellText)
-                    val widthPx = textMeasurer.measure(
-                        text = visibleCell.ifEmpty { " " },
-                        style = cellStyle,
-                        softWrap = false,
-                        maxLines = 1,
-                    ).size.width
-                    if (widthPx > maxPx) maxPx = widthPx
+                    val cellDoc = parseTableCellInlineDocument(cellParser, cellText)
+                    if (cellDoc.images.isNotEmpty()) {
+                        val imageDp = cellDoc.images.maxOf { it.requestedWidthDp?.dp ?: minImageColWidth }
+                        maxPx = maxOf(maxPx, with(density) { imageDp.roundToPx() })
+                    }
+                    if (!tableCellHasOnlyImages(cellText, cellDoc.images)) {
+                        val visibleCell = buildMaskedText(cellText, maskEditsFor(cellDoc)).transformedText
+                        val widthPx = textMeasurer.measure(
+                            text = visibleCell.ifEmpty { " " },
+                            style = cellStyle,
+                            softWrap = false,
+                            maxLines = 1,
+                        ).size.width
+                        if (widthPx > maxPx) maxPx = widthPx
+                    }
                 }
             }
             val measuredDp = with(density) { maxPx.toDp() } + horizontalCellPad + extraCaretSpace
@@ -553,6 +576,7 @@ fun MarkdownTableBlock(
                                             cellParser = cellParser,
                                             markdownStyles = markdownStyles,
                                             onOpenLink = onOpenLink,
+                                            onOpenImageInNewTab = onOpenImageInNewTab,
                                             style = headerStyle.copy(
                                                 color = colors.textPrimary,
                                                 textAlign = align,
@@ -853,6 +877,7 @@ fun MarkdownTableBlock(
                                             cellParser = cellParser,
                                             markdownStyles = markdownStyles,
                                             onOpenLink = onOpenLink,
+                                            onOpenImageInNewTab = onOpenImageInNewTab,
                                             style = cellStyle.copy(
                                                 color = colors.textPrimary,
                                                 textAlign = align,
@@ -1411,11 +1436,34 @@ private fun parseTableCellInlineDocument(parser: MarkdownParser, text: String): 
     )
 }
 
-private fun visibleTableCellText(parser: MarkdownParser, text: String): String {
-    if (text.isEmpty()) return text
-    val inlineDoc = parseTableCellInlineDocument(parser, text)
-    val masked = buildMaskedText(text, maskEditsFor(inlineDoc))
-    return masked.transformedText
+internal fun tableCellHasOnlyImages(text: String, images: List<MdImage>): Boolean {
+    if (images.isEmpty()) return false
+    var cursor = 0
+    for (image in images.sortedBy { it.range.start }) {
+        val start = image.range.start.coerceIn(cursor, text.length)
+        for (index in cursor until start) {
+            if (!text[index].isWhitespace()) return false
+        }
+        cursor = image.range.end.coerceIn(start, text.length)
+    }
+    for (index in cursor until text.length) {
+        if (!text[index].isWhitespace()) return false
+    }
+    return true
+}
+
+internal fun removeImageFromTableCell(text: String, range: MdRange): String {
+    val start = range.start.coerceIn(0, text.length)
+    val end = range.end.coerceIn(start, text.length)
+    val before = text.substring(0, start)
+    val after = text.substring(end)
+    return when {
+        before.isBlank() && after.isBlank() -> ""
+        before.isBlank() -> after.trimStart()
+        after.isBlank() -> before.trimEnd()
+        before.endsWith(' ') && after.startsWith(' ') -> before + after.drop(1)
+        else -> before + after
+    }
 }
 
 @Composable
@@ -1428,6 +1476,7 @@ private fun TableCellInput(
     cellParser: MarkdownParser,
     markdownStyles: MarkdownStyles,
     onOpenLink: ((String) -> Unit)?,
+    onOpenImageInNewTab: ((String) -> Unit)?,
     style: TextStyle,
     focusRequester: FocusRequester,
     onFocusChange: (Boolean) -> Unit,
@@ -1438,12 +1487,25 @@ private fun TableCellInput(
     modifier: Modifier = Modifier,
 ) {
     val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
     val density = LocalDensity.current
     val pasteScope = rememberCoroutineScope()
     val codeFontSizePx = with(density) { VerseTheme.typography.editorCode.fontSize.toPx() }
     val inlinePillPadPx = with(density) { 2.dp.toPx() }
     val inlinePillCorner = with(density) { CornerRadius(4.dp.toPx()) }
     val inlineDoc = remember(value, cellParser) { parseTableCellInlineDocument(cellParser, value) }
+    val images = inlineDoc.images
+    val imageOnly = remember(value, images) { tableCellHasOnlyImages(value, images) }
+    var isFocused by remember { mutableStateOf(false) }
+    var editRequested by remember { mutableStateOf(false) }
+    val showTextField = !imageOnly || isFocused || (editRequested && !readOnly)
+    LaunchedEffect(editRequested, showTextField) {
+        if (editRequested && showTextField) {
+            withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
+            editRequested = false
+        }
+    }
     val edits = remember(inlineDoc) { maskEditsFor(inlineDoc) }
     val masked = remember(inlineDoc, edits, value) {
         maskDocument(inlineDoc, edits, value)
@@ -1451,6 +1513,7 @@ private fun TableCellInput(
     val transformation = remember(masked, markdownStyles) {
         MarkdownVisualTransformation(masked, markdownStyles)
     }
+    val activeTransformation = if (isFocused && images.isNotEmpty()) VisualTransformation.None else transformation
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
     val overLink = remember { mutableStateOf(false) }
     val currentMasked = rememberUpdatedState(masked)
@@ -1543,23 +1606,47 @@ private fun TableCellInput(
         TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
         else -> Alignment.CenterStart
     }
-    Box(modifier = modifier) {
-    BasicTextField(
-        value = value,
-        onValueChange = { next ->
-            if (!readOnly) {
-                cellPastePrompt = null
-                if (next.length == value.length + 1 && next.contains('\n')) {
-                    onImeNext()
-                } else {
-                    onValueChange(next.replace('\n', ' ').replace('\r', ' '))
-                }
-            }
-        },
-        readOnly = readOnly,
-        textStyle = style,
-        cursorBrush = SolidColor(colors.caret),
-        visualTransformation = transformation,
+    val columnAlignment = when (style.textAlign) {
+        TextAlign.Center -> Alignment.CenterHorizontally
+        TextAlign.End, TextAlign.Right -> Alignment.End
+        else -> Alignment.Start
+    }
+    Column(
+        modifier = modifier.then(
+            if (!showTextField && !readOnly) {
+                Modifier
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { focusState ->
+                        if (focusState.isFocused) {
+                            editRequested = true
+                        }
+                    }
+                    .focusable()
+            } else {
+                Modifier
+            },
+        ),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+        horizontalAlignment = columnAlignment,
+    ) {
+        if (showTextField) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = { next ->
+                        if (!readOnly) {
+                            cellPastePrompt = null
+                            if (next.length == value.length + 1 && next.contains('\n')) {
+                                onImeNext()
+                            } else {
+                                onValueChange(next.replace('\n', ' ').replace('\r', ' '))
+                            }
+                        }
+                    },
+                    readOnly = readOnly,
+                    textStyle = style,
+                    cursorBrush = SolidColor(colors.caret),
+                    visualTransformation = activeTransformation,
         onTextLayout = { layout.value = it },
         keyboardOptions = if (isMobile) {
             KeyboardOptions(
@@ -1690,7 +1777,11 @@ private fun TableCellInput(
             .fillMaxWidth()
             .focusRequester(focusRequester)
             .onFocusChanged { focusState ->
-                if (!focusState.isFocused) cellPastePrompt = null
+                isFocused = focusState.isFocused
+                if (!focusState.isFocused) {
+                    cellPastePrompt = null
+                    editRequested = false
+                }
                 onFocusChange(focusState.isFocused)
             }
             .onPreviewKeyEvent { event ->
@@ -1748,6 +1839,192 @@ private fun TableCellInput(
             onDismiss = { cellPastePrompt = null },
         )
     }
+            }
+        }
+        if (images.isNotEmpty()) {
+            val imageOpenHandler = onOpenImageInNewTab ?: onOpenLink
+            images.forEach { image ->
+                TableCellImage(
+                    image = image,
+                    readOnly = readOnly,
+                    isMobile = isMobile,
+                    onOpenImage = imageOpenHandler?.let { handler ->
+                        { handler(image.linkTarget ?: image.target) }
+                    },
+                    onEdit = if (readOnly) null else {
+                        { editRequested = true }
+                    },
+                    onDelete = if (readOnly) null else {
+                        {
+                            val updated = removeImageFromTableCell(currentValue.value, image.range)
+                            currentOnValueChange.value(updated)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+private sealed interface TableCellImageState {
+    data object Loading : TableCellImageState
+    data class Loaded(val bitmap: ImageBitmap) : TableCellImageState
+    data object Failed : TableCellImageState
+}
+
+@Composable
+private fun TableCellImage(
+    image: MdImage,
+    readOnly: Boolean,
+    isMobile: Boolean,
+    onOpenImage: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val loader = LocalSpaceImageLoader.current
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val shapes = VerseTheme.shapes
+    val typography = VerseTheme.typography
+
+    var loadState by remember(image.target) { mutableStateOf<TableCellImageState>(TableCellImageState.Loading) }
+    LaunchedEffect(image.target, loader) {
+        loadState = TableCellImageState.Loading
+        val decoded = loader.load(image.target)
+        loadState = if (decoded != null) TableCellImageState.Loaded(decoded) else TableCellImageState.Failed
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val showActions = (hovered || isMobile) && (onOpenImage != null || (!readOnly && (onEdit != null || onDelete != null)))
+    val actionsAlpha by animateFloatAsState(
+        targetValue = if (showActions) 1f else 0f,
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+
+    val imageShape = RoundedCornerShape(sizes.imageCornerRadius)
+    val widthConstraint = image.requestedWidthDp?.let { Modifier.widthIn(max = it.dp) } ?: Modifier
+
+    Box(
+        modifier = modifier
+            .then(widthConstraint)
+            .clip(imageShape)
+            .border(sizes.borderWidth, colors.border, imageShape)
+            .background(colors.surfaceRaised, imageShape)
+            .hoverable(interactionSource)
+            .then(
+                if (onOpenImage != null) {
+                    Modifier
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onOpenImage,
+                        )
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        when (val state = loadState) {
+            TableCellImageState.Loading -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.CenterHorizontally),
+            ) {
+                VerseIcon(
+                    icon = VerseIcons.Image,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    size = sizes.iconSmall,
+                )
+                VerseText(
+                    text = "Loading...",
+                    style = typography.uiSmall,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                )
+            }
+
+            is TableCellImageState.Loaded -> Image(
+                bitmap = state.bitmap,
+                contentDescription = image.alt.ifBlank { image.target },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = sizes.tableImageMaxHeight),
+            )
+
+            TableCellImageState.Failed -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                VerseIcon(
+                    icon = VerseIcons.Image,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    size = sizes.icon,
+                )
+                VerseText(
+                    text = image.alt.ifBlank { image.target },
+                    style = typography.uiSmall,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        if (actionsAlpha > 0f) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(spacing.xs)
+                    .graphicsLayer { alpha = actionsAlpha }
+                    .background(colors.surfaceRaised.copy(alpha = 0.92f), shapes.medium)
+                    .border(sizes.borderWidth, colors.border, shapes.medium)
+                    .padding(spacing.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+            ) {
+                onOpenImage?.let { open ->
+                    VerseIconButton(
+                        icon = VerseIcons.ExternalLink,
+                        contentDescription = "Open image",
+                        tooltip = "Open in new tab",
+                        onClick = open,
+                        iconSize = sizes.iconSmall,
+                    )
+                }
+                if (!readOnly) {
+                    onEdit?.let { edit ->
+                        VerseIconButton(
+                            icon = VerseIcons.Pencil,
+                            contentDescription = "Edit image markdown",
+                            tooltip = "Edit markdown",
+                            onClick = edit,
+                            iconSize = sizes.iconSmall,
+                        )
+                    }
+                    onDelete?.let { delete ->
+                        VerseIconButton(
+                            icon = VerseIcons.Trash,
+                            contentDescription = "Delete image",
+                            tooltip = "Delete image",
+                            onClick = delete,
+                            iconSize = sizes.iconSmall,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

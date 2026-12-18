@@ -85,15 +85,13 @@ fun VerseMorphMenu(
         Column(
             modifier = Modifier
                 .width(width)
-                .shadow(
-                    elevation = elevation,
+                .verseGlassSurface(
                     shape = shape,
-                    ambientColor = colors.shadow,
-                    spotColor = colors.shadow,
-                )
-                .clip(shape)
-                .background(colors.surfaceRaised, shape)
-                .border(VerseTheme.sizes.borderWidth, borderColor, shape),
+                    elevated = true,
+                    heavy = true,
+                    elevation = elevation,
+                    borderColor = borderColor,
+                ),
         ) {
             Box(
                 modifier = Modifier

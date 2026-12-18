@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,8 +29,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -83,17 +86,18 @@ fun TabItem(
 
     val background by animateColorAsState(
         targetValue = when {
-            isActive || isDragging -> colors.surfaceRaised
+            isActive || isDragging -> colors.glassSurfaceElevated
             pressed -> colors.surfaceSelected
             hovered -> colors.surfaceHover
-            else -> colors.surfaceHover.copy(alpha = 0f)
+            else -> colors.tabInactiveSurface
         },
         animationSpec = tween(motion.fastMillis),
     )
     val borderColor by animateColorAsState(
         targetValue = when {
             isActive || isDragging -> colors.borderStrong
-            else -> colors.borderStrong.copy(alpha = 0f)
+            hovered -> colors.borderStrong
+            else -> colors.tabInactiveBorder
         },
         animationSpec = tween(motion.fastMillis),
     )
@@ -105,8 +109,8 @@ fun TabItem(
         },
         animationSpec = tween(motion.fastMillis),
     )
-    val indicatorColor by animateColorAsState(
-        targetValue = if (isActive) colors.accent else colors.accent.copy(alpha = 0f),
+    val sheenColor by animateColorAsState(
+        targetValue = if (isActive || isDragging) colors.glassHighlight else colors.glassHighlight.copy(alpha = 0f),
         animationSpec = tween(motion.fastMillis),
     )
     val closeBackground by animateColorAsState(
@@ -124,7 +128,7 @@ fun TabItem(
     )
 
     val anyHovered = hovered || closeHovered
-    val showCloseIcon = isActive || anyHovered
+    val showCloseIcon = anyHovered
     val closeIconAlpha by animateFloatAsState(
         targetValue = if (showCloseIcon) 1f else 0f,
         animationSpec = tween(motion.fastMillis),
@@ -190,15 +194,22 @@ fun TabItem(
                 .widthIn(min = sizes.tabMinWidth, max = sizes.tabMaxWidth)
                 .shadow(
                     elevation = elevation,
-                    shape = shapes.small,
+                    shape = shapes.tab,
                     ambientColor = colors.shadow,
                     spotColor = colors.shadow,
                 )
-                .background(background, shapes.small)
+                .clip(shapes.tab)
+                .background(background, shapes.tab)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(sheenColor, sheenColor.copy(alpha = 0f)),
+                    ),
+                    shapes.tab,
+                )
                 .border(
                     width = sizes.borderWidth,
                     color = borderColor,
-                    shape = shapes.small,
+                    shape = shapes.tab,
                 ),
         ) {
             Row(
@@ -244,18 +255,15 @@ fun TabItem(
                             tint = closeTint,
                             size = sizes.iconSmall,
                         )
+                    } else if (tab.isDirty) {
+                        Box(
+                            modifier = Modifier
+                                .size(spacing.xs + spacing.xxs)
+                                .background(colors.accent, CircleShape),
+                        )
                     }
                 }
             }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = spacing.md)
-                    .height(spacing.xxs)
-                    .background(indicatorColor, shapes.round),
-            )
         }
 
         overlayContent?.invoke()

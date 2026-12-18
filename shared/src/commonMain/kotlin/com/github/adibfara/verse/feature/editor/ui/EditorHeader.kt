@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -514,6 +515,7 @@ fun EditorTitleBar(
     readOnly: Boolean = false,
     icon: String? = null,
     onPickIcon: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
@@ -528,109 +530,127 @@ fun EditorTitleBar(
         modifier = modifier
             .fillMaxWidth()
             .hoverable(titleHoverSource)
-            .padding(top = spacing.none, bottom = spacing.sm),
+            .padding(top = spacing.none, bottom = spacing.md),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .widthIn(max = sizes.editorMaxWidth)
                 .fillMaxWidth()
                 .padding(horizontal = horizontalPadding),
         ) {
-            if (icon != null) {
-                val iconInteraction = remember { MutableInteractionSource() }
-                val iconHovered by iconInteraction.collectIsHoveredAsState()
-                val iconBg by animateColorAsState(
-                    targetValue = if (iconHovered && !readOnly && onPickIcon != null) {
-                        colors.surfaceHover
-                    } else {
-                        colors.surfaceHover.copy(alpha = 0f)
-                    },
-                    animationSpec = tween(VerseTheme.motion.fastMillis),
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = -(sizes.iconLarge + spacing.md))
-                        .background(iconBg, shapes.medium)
-                        .hoverable(iconInteraction)
-                        .then(
-                            if (!readOnly && onPickIcon != null) {
-                                Modifier
-                                    .pointerHoverIcon(PointerIcon.Hand)
-                                    .clickable(
-                                        interactionSource = iconInteraction,
-                                        indication = null,
-                                        onClick = onPickIcon,
-                                    )
-                            } else {
-                                Modifier
-                            },
+            Box(modifier = Modifier.fillMaxWidth()) {
+                if (icon != null) {
+                    val iconInteraction = remember { MutableInteractionSource() }
+                    val iconHovered by iconInteraction.collectIsHoveredAsState()
+                    val iconBg by animateColorAsState(
+                        targetValue = if (iconHovered && !readOnly && onPickIcon != null) {
+                            colors.surfaceHover
+                        } else {
+                            colors.surfaceHover.copy(alpha = 0f)
+                        },
+                        animationSpec = tween(VerseTheme.motion.fastMillis),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .offset(x = -(sizes.iconLarge + spacing.md))
+                            .background(iconBg, shapes.medium)
+                            .hoverable(iconInteraction)
+                            .then(
+                                if (!readOnly && onPickIcon != null) {
+                                    Modifier
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable(
+                                            interactionSource = iconInteraction,
+                                            indication = null,
+                                            onClick = onPickIcon,
+                                        )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(spacing.xxs),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        NodeIcon(
+                            customIcon = icon,
+                            isDirectory = false,
+                            size = sizes.iconLarge + spacing.xs,
+                            tint = colors.textPrimary,
                         )
-                        .padding(spacing.xxs),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    NodeIcon(
-                        customIcon = icon,
-                        isDirectory = false,
-                        size = sizes.iconLarge + spacing.xs,
-                        tint = colors.textPrimary,
+                    }
+                } else if (!readOnly && onPickIcon != null && isDesktop) {
+                    val pillInteraction = remember { MutableInteractionSource() }
+                    val pillHovered by pillInteraction.collectIsHoveredAsState()
+                    val pillAlpha by animateFloatAsState(
+                        targetValue = if (isTitleHovered || pillHovered) 1f else 0f,
+                        animationSpec = tween(VerseTheme.motion.fastMillis),
                     )
+                    val pillBg by animateColorAsState(
+                        targetValue = if (pillHovered) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
+                        animationSpec = tween(VerseTheme.motion.fastMillis),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .offset(x = -(sizes.iconButton + spacing.xs))
+                            .size(sizes.iconButton)
+                            .graphicsLayer { alpha = pillAlpha }
+                            .background(pillBg, shapes.small)
+                            .hoverable(pillInteraction)
+                            .then(
+                                if (isTitleHovered || pillHovered) {
+                                    Modifier
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable(
+                                            interactionSource = pillInteraction,
+                                            indication = null,
+                                            onClick = onPickIcon,
+                                        )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VerseIcon(
+                            icon = VerseIcons.Smile,
+                            contentDescription = "Add icon",
+                            tint = colors.textMuted,
+                            size = sizes.icon,
+                        )
+                    }
                 }
-            } else if (!readOnly && onPickIcon != null && isDesktop) {
-                val pillInteraction = remember { MutableInteractionSource() }
-                val pillHovered by pillInteraction.collectIsHoveredAsState()
-                val pillAlpha by animateFloatAsState(
-                    targetValue = if (isTitleHovered || pillHovered) 1f else 0f,
-                    animationSpec = tween(VerseTheme.motion.fastMillis),
-                )
-                val pillBg by animateColorAsState(
-                    targetValue = if (pillHovered) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
-                    animationSpec = tween(VerseTheme.motion.fastMillis),
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = -(sizes.iconButton + spacing.xs))
-                        .size(sizes.iconButton)
-                        .graphicsLayer { alpha = pillAlpha }
-                        .background(pillBg, shapes.small)
-                        .hoverable(pillInteraction)
-                        .then(
-                            if (isTitleHovered || pillHovered) {
-                                Modifier
-                                    .pointerHoverIcon(PointerIcon.Hand)
-                                    .clickable(
-                                        interactionSource = pillInteraction,
-                                        indication = null,
-                                        onClick = onPickIcon,
-                                    )
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
-                    VerseIcon(
-                        icon = VerseIcons.Smile,
-                        contentDescription = "Add icon",
-                        tint = colors.textMuted,
-                        size = sizes.icon,
+                    EditableTitle(
+                        title = title,
+                        onRename = onRename,
+                        onStartNoteBody = onStartNoteBody,
+                        focusRequester = titleFocusRequester,
+                        focusRequestId = focusRequestId,
+                        highlightOf = highlightOf,
+                        readOnly = readOnly,
+                        style = VerseTheme.typography.noteTitle,
+                        modifier = Modifier.weight(1f),
                     )
+                    trailing?.invoke()
                 }
             }
-
-            EditableTitle(
-                title = title,
-                onRename = onRename,
-                onStartNoteBody = onStartNoteBody,
-                focusRequester = titleFocusRequester,
-                focusRequestId = focusRequestId,
-                highlightOf = highlightOf,
-                readOnly = readOnly,
-                style = VerseTheme.typography.noteTitle,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (isDesktop) {
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(sizes.borderWidth)
+                        .background(colors.titleDivider),
+                )
+            }
         }
     }
 }

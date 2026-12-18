@@ -33,6 +33,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseTextField
+import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 
 private const val LockedFieldAlpha = 0.5f
@@ -73,7 +74,13 @@ fun FindReplaceBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.sidebar)
+            .padding(horizontal = VerseTheme.spacing.md, vertical = VerseTheme.spacing.xs)
+            .verseGlassSurface(
+                shape = VerseTheme.shapes.pill,
+                elevated = true,
+                heavy = true,
+                elevation = VerseTheme.elevation.popup,
+            )
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
                     onClose()

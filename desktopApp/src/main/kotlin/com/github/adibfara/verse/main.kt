@@ -161,6 +161,7 @@ fun main(args: Array<String>) {
         var windowVisible by remember { mutableStateOf(!(startMinimized && traySupported)) }
         var liquidGlassEnabled by remember { mutableStateOf(false) }
         var liquidGlassDark by remember { mutableStateOf(false) }
+        var liquidGlassTintArgb by remember { mutableIntStateOf(0) }
         var windowOpenedNonce by remember { mutableIntStateOf(0) }
         val windowRef = remember { AtomicReference<ComposeWindow?>(null) }
         val serverRef = remember { AtomicReference<AutoCloseable?>(null) }
@@ -297,9 +298,10 @@ fun main(args: Array<String>) {
                     },
                     onClose = hideOrExit,
                     draggableArea = { content -> WindowDraggableArea { content() } },
-                    onLiquidGlassStateChanged = { enabled, isDark ->
+                    onLiquidGlassStateChanged = { enabled, isDark, tintArgb ->
                         liquidGlassEnabled = enabled
                         liquidGlassDark = isDark
+                        liquidGlassTintArgb = tintArgb
                     },
                     controlsStyle = if (macOs) WindowControlsStyle.MacOs else WindowControlsStyle.Standard,
                     isWindowFocused = isWindowFocused,
@@ -336,6 +338,7 @@ fun main(args: Array<String>) {
                 windowOpenedNonce,
                 liquidGlassEnabled,
                 liquidGlassDark,
+                liquidGlassTintArgb,
                 isMaximized,
             ) {
                 if (!windowVisible) return@LaunchedEffect
@@ -344,12 +347,14 @@ fun main(args: Array<String>) {
                         enabled = liquidGlassEnabled,
                         isDarkTheme = liquidGlassDark,
                         cornerRadius = if (isMaximized) 0.0 else 12.0,
+                        tintArgb = liquidGlassTintArgb,
                     )
 
                     windowsOs -> window.applyWindowsGlass(
                         enabled = liquidGlassEnabled,
                         isDarkTheme = liquidGlassDark,
                         isMaximized = isMaximized,
+                        tintArgb = liquidGlassTintArgb,
                     )
                 }
             }

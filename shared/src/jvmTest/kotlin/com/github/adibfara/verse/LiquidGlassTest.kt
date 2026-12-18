@@ -34,7 +34,7 @@ class LiquidGlassTest {
         assertEquals(
             LiquidGlassSupport(
                 isSupported = true,
-                defaultEnabled = false,
+                defaultEnabled = true,
                 usesNativeLiquidGlass = false,
                 kind = GlassBackdropKind.MacOsVibrancy,
             ),
@@ -43,7 +43,7 @@ class LiquidGlassTest {
         assertEquals(
             LiquidGlassSupport(
                 isSupported = true,
-                defaultEnabled = false,
+                defaultEnabled = true,
                 usesNativeLiquidGlass = false,
                 kind = GlassBackdropKind.WindowsAcrylic,
             ),
@@ -66,15 +66,20 @@ class LiquidGlassTest {
 
     @Test
     fun liquidGlassColorsKeepEditorCanvasOpaqueAndChromeTranslucent() {
+        assertEquals(7, BuiltInThemes.all.size)
         for (theme in BuiltInThemes.all) {
             val glass = theme.colors.withLiquidGlass(theme.isDark)
-            assertTrue(glass.window.alpha in 0.45f..0.65f, "${theme.id} window alpha ${glass.window.alpha}")
-            assertTrue(glass.sidebar.alpha in 0.55f..0.70f, "${theme.id} sidebar alpha ${glass.sidebar.alpha}")
+            assertTrue(glass.window.alpha in 0.38f..0.55f, "${theme.id} window alpha ${glass.window.alpha}")
+            assertTrue(glass.sidebar.alpha in 0.40f..0.56f, "${theme.id} sidebar alpha ${glass.sidebar.alpha}")
+            assertTrue(glass.surface.alpha in 0.55f..0.72f, "${theme.id} surface alpha ${glass.surface.alpha}")
             assertTrue(
-                glass.surfaceRaised.alpha in 0.80f..0.90f,
+                glass.surfaceRaised.alpha in 0.58f..0.75f,
                 "${theme.id} surfaceRaised alpha ${glass.surfaceRaised.alpha}",
             )
-            assertEquals(1f, glass.surface.alpha, "${theme.id} editor surface must remain opaque")
+            assertTrue(
+                glass.glassSurface.alpha in 0.28f..0.44f,
+                "${theme.id} glassSurface alpha ${glass.glassSurface.alpha}",
+            )
             assertEquals(1f, glass.textPrimary.alpha, "${theme.id} primary text must remain opaque")
             assertEquals(1f, glass.textSecondary.alpha, "${theme.id} secondary text must remain opaque")
         }

@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -43,10 +44,13 @@ import com.github.adibfara.verse.core.command.KeyBinding
 import com.github.adibfara.verse.core.command.commandShortcuts
 import com.github.adibfara.verse.core.common.StartupTimer
 import com.github.adibfara.verse.core.common.currentTimeMillis
+import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
 import com.github.adibfara.verse.core.designsystem.theme.MobileUiScale
 import com.github.adibfara.verse.core.designsystem.theme.VerseSizes
 import com.github.adibfara.verse.core.designsystem.theme.VerseSpacing
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import com.github.adibfara.verse.core.designsystem.theme.mobileSizes
 import com.github.adibfara.verse.core.designsystem.theme.mobileSpacing
 import com.github.adibfara.verse.core.designsystem.theme.resolveTheme
@@ -139,8 +143,9 @@ fun AppRoot(
     }
 
     LaunchedEffect(Unit) { workspaceViewModel.start(launchArguments) }
-    LaunchedEffect(windowChrome, liquidGlassActive, theme.isDark) {
-        windowChrome?.onLiquidGlassStateChanged?.invoke(liquidGlassActive, theme.isDark)
+    val windowTintArgb = theme.colors.window.toArgb()
+    LaunchedEffect(windowChrome, liquidGlassActive, theme.isDark, windowTintArgb) {
+        windowChrome?.onLiquidGlassStateChanged?.invoke(liquidGlassActive, theme.isDark, windowTintArgb)
     }
 
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
@@ -183,6 +188,7 @@ fun AppRoot(
         } else {
             Modifier
         }
+        val appHazeState = remember { HazeState() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -194,95 +200,99 @@ fun AppRoot(
                     StartupTimer.finish("first_frame_drawn")
                 },
         ) {
-            when {
-                !appState.isReady -> if (isMobile) StartupLoadingIndicator() else Unit
-                !appState.hasSpace -> {
-                    LaunchedEffect(Unit) { StartupTimer.mark("space_picker_composed") }
-                    LaunchedEffect(menuBridge, theme.isDark, settingsVisible, resolvedShortcuts) {
-                        menuBridge?.updateState(
-                            DesktopMenuState(
-                                hasSpace = false,
-                                isDarkTheme = theme.isDark,
-                                settingsOpen = settingsVisible,
-                                hasModalOverlay = settingsVisible,
-                                shortcuts = resolvedShortcuts,
-                            ),
-                        )
-                    }
-                    val currentIsDark by rememberUpdatedState(theme.isDark)
-                    LaunchedEffect(menuBridge) {
-                        menuBridge?.actions?.collect { action ->
-                            when (action) {
-                                DesktopMenuAction.OpenSettings -> settingsVisible = true
-                                DesktopMenuAction.OpenSpace -> {
-                                    settingsVisible = false
-                                    workspaceViewModel.chooseFolder()
+            CompositionLocalProvider(LocalVerseHazeState provides appHazeState) {
+                when {
+                    !appState.isReady -> if (isMobile) StartupLoadingIndicator() else Unit
+                    !appState.hasSpace -> {
+                        LaunchedEffect(Unit) { StartupTimer.mark("space_picker_composed") }
+                        LaunchedEffect(menuBridge, theme.isDark, settingsVisible, resolvedShortcuts) {
+                            menuBridge?.updateState(
+                                DesktopMenuState(
+                                    hasSpace = false,
+                                    isDarkTheme = theme.isDark,
+                                    settingsOpen = settingsVisible,
+                                    hasModalOverlay = settingsVisible,
+                                    shortcuts = resolvedShortcuts,
+                                ),
+                            )
+                        }
+                        val currentIsDark by rememberUpdatedState(theme.isDark)
+                        LaunchedEffect(menuBridge) {
+                            menuBridge?.actions?.collect { action ->
+                                when (action) {
+                                    DesktopMenuAction.OpenSettings -> settingsVisible = true
+                                    DesktopMenuAction.OpenSpace -> {
+                                        settingsVisible = false
+                                        workspaceViewModel.chooseFolder()
+                                    }
+                                    is DesktopMenuAction.RunCommand -> when (action.id) {
+                                        Commands.OpenSettings.id -> settingsVisible = !settingsVisible
+                                        Commands.ToggleTheme.id -> workspaceViewModel.toggleTheme(currentIsDark)
+                                        Commands.IncreaseFontSize.id -> workspaceViewModel.updateSettings {
+                                            it.withAdjustedEditorFontSize(EditorFontSizeStep)
+                                        }
+                                        Commands.DecreaseFontSize.id -> workspaceViewModel.updateSettings {
+                                            it.withAdjustedEditorFontSize(-EditorFontSizeStep)
+                                        }
+                                        Commands.ResetFontSize.id -> workspaceViewModel.updateSettings {
+                                            it.copy(editorFontSize = AppSettings().editorFontSize)
+                                        }
+                                    }
+                                    else -> Unit
                                 }
-                                is DesktopMenuAction.RunCommand -> when (action.id) {
-                                    Commands.OpenSettings.id -> settingsVisible = !settingsVisible
-                                    Commands.ToggleTheme.id -> workspaceViewModel.toggleTheme(currentIsDark)
-                                    Commands.IncreaseFontSize.id -> workspaceViewModel.updateSettings {
-                                        it.withAdjustedEditorFontSize(EditorFontSizeStep)
-                                    }
-                                    Commands.DecreaseFontSize.id -> workspaceViewModel.updateSettings {
-                                        it.withAdjustedEditorFontSize(-EditorFontSizeStep)
-                                    }
-                                    Commands.ResetFontSize.id -> workspaceViewModel.updateSettings {
-                                        it.copy(editorFontSize = AppSettings().editorFontSize)
-                                    }
-                                }
-                                else -> Unit
                             }
                         }
+                        SpacePickerScreen(
+                            recentSpaces = appState.recentSpaces,
+                            canChooseFolder = !isMobile || appState.isStorageAccessGranted,
+                            onOpenRecent = workspaceViewModel::openRecent,
+                            onForgetRecent = workspaceViewModel::forgetRecent,
+                            onChooseFolder = workspaceViewModel::chooseFolder,
+                            showStorageOnboarding = isMobile,
+                            isStorageAccessGranted = appState.isStorageAccessGranted,
+                            onRequestStorageAccess = workspaceViewModel::requestStorageAccess,
+                            onUseInternalFolder = workspaceViewModel::openInternalFolder,
+                            windowChrome = windowChrome,
+                            modifier = Modifier.hazeSource(appHazeState),
+                        )
+                        if (settingsVisible) {
+                            SettingsPanel(
+                                settings = appState.settings,
+                                sortOrder = appState.settings.sortOrder,
+                                followEnabled = false,
+                                onSettingsChange = workspaceViewModel::updateSettings,
+                                onSortOrderChange = { order ->
+                                    workspaceViewModel.updateSettings { it.copy(sortOrder = order) }
+                                },
+                                onToggleFollow = null,
+                                onAddSpace = {
+                                    settingsVisible = false
+                                    workspaceViewModel.chooseFolder()
+                                },
+                                onCloseSpace = null,
+                                onDismiss = { settingsVisible = false },
+                            )
+                        }
                     }
-                    SpacePickerScreen(
-                        recentSpaces = appState.recentSpaces,
-                        canChooseFolder = !isMobile || appState.isStorageAccessGranted,
-                        onOpenRecent = workspaceViewModel::openRecent,
-                        onForgetRecent = workspaceViewModel::forgetRecent,
-                        onChooseFolder = workspaceViewModel::chooseFolder,
-                        showStorageOnboarding = isMobile,
-                        isStorageAccessGranted = appState.isStorageAccessGranted,
-                        onRequestStorageAccess = workspaceViewModel::requestStorageAccess,
-                        onUseInternalFolder = workspaceViewModel::openInternalFolder,
-                        windowChrome = windowChrome,
-                    )
-                    if (settingsVisible) {
-                        SettingsPanel(
-                            settings = appState.settings,
-                            sortOrder = appState.settings.sortOrder,
-                            followEnabled = false,
-                            onSettingsChange = workspaceViewModel::updateSettings,
-                            onSortOrderChange = { order ->
-                                workspaceViewModel.updateSettings { it.copy(sortOrder = order) }
-                            },
-                            onToggleFollow = null,
-                            onAddSpace = {
-                                settingsVisible = false
-                                workspaceViewModel.chooseFolder()
-                            },
-                            onCloseSpace = null,
-                            onDismiss = { settingsVisible = false },
+
+                    else -> {
+                        LaunchedEffect(Unit) { StartupTimer.mark("workspace_composed") }
+                        WorkspaceScreen(
+                            workspaceViewModel = workspaceViewModel,
+                            appState = appState,
+                            isDarkTheme = theme.isDark,
+                            liquidGlassSupport = liquidGlassSupport,
+                            windowChrome = windowChrome,
+                            settingsVisible = settingsVisible,
+                            onSettingsVisibleChange = { settingsVisible = it },
+                            resolvedShortcuts = resolvedShortcuts,
+                            menuBridge = menuBridge,
+                            appHazeState = appHazeState,
                         )
                     }
                 }
-
-                else -> {
-                    LaunchedEffect(Unit) { StartupTimer.mark("workspace_composed") }
-                    WorkspaceScreen(
-                        workspaceViewModel = workspaceViewModel,
-                        appState = appState,
-                        isDarkTheme = theme.isDark,
-                        liquidGlassSupport = liquidGlassSupport,
-                        windowChrome = windowChrome,
-                        settingsVisible = settingsVisible,
-                        onSettingsVisibleChange = { settingsVisible = it },
-                        resolvedShortcuts = resolvedShortcuts,
-                        menuBridge = menuBridge,
-                    )
-                }
+                PlatformFolderPickerOverlay()
             }
-            PlatformFolderPickerOverlay()
         }
     }
 }
@@ -309,6 +319,7 @@ private fun WorkspaceScreen(
     onSettingsVisibleChange: (Boolean) -> Unit,
     resolvedShortcuts: Map<CommandId, KeyBinding?>,
     menuBridge: DesktopMenuBridge?,
+    appHazeState: HazeState,
 ) {
     val explorerViewModel: ExplorerViewModel = koinViewModel()
     val tabsViewModel: TabsViewModel = koinViewModel()
@@ -991,12 +1002,14 @@ private fun WorkspaceScreen(
     CompositionLocalProvider(LocalSpaceImageLoader provides imageLoader) {
         val shellModifier = Modifier
             .fillMaxSize()
+            .hazeSource(appHazeState)
             .focusRequester(focusRequester)
             .focusable()
             .commandShortcuts(registry, handleCommand)
 
-        if (currentPlatformKind() == PlatformKind.Desktop) {
-            DesktopShell(
+        CompositionLocalProvider(LocalVerseHazeState provides null) {
+            if (currentPlatformKind() == PlatformKind.Desktop) {
+                DesktopShell(
                 appState = appState,
                 explorerState = explorerState,
                 tabsState = tabsState,
@@ -1051,7 +1064,7 @@ private fun WorkspaceScreen(
                 onEditorPaste = handleEditorPaste,
                 tableCellPasteSupport = tableCellPasteSupport,
             )
-        } else {
+            } else {
             MobileShell(
                 appState = appState,
                 explorerState = explorerState,
@@ -1066,6 +1079,7 @@ private fun WorkspaceScreen(
                     editorState.path?.let { systemOpener.openInDefaultApplication(absolutePathOf(it)) }
                 },
                 onOpenLink = openLink,
+                onOpenLinkInNewTab = openLinkInNewTab,
                 onOpenImageInNewTab = openLinkInNewTab,
                 onEditorCopyPath = onEditorCopyPath,
                 onEditorShare = onEditorShare,
@@ -1099,6 +1113,7 @@ private fun WorkspaceScreen(
                 onEditorPaste = handleEditorPaste,
                 tableCellPasteSupport = tableCellPasteSupport,
             )
+            }
         }
 
         if (settingsVisible) {

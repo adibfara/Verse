@@ -1,7 +1,6 @@
 package com.github.adibfara.verse.feature.editor.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -9,8 +8,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,21 +22,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import com.github.adibfara.verse.core.designsystem.component.LocalBottomSheetDismiss
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
+import com.github.adibfara.verse.core.designsystem.component.VerseGlassCircleButton
+import com.github.adibfara.verse.core.designsystem.component.VerseGlassSegmentedBar
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.designsystem.component.VerseMorphMenu
-import com.github.adibfara.verse.core.designsystem.component.VerseSegmentedControl
 import com.github.adibfara.verse.core.designsystem.component.VerseStepper
 import com.github.adibfara.verse.core.designsystem.component.VerseText
+import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
@@ -69,15 +71,26 @@ fun EditorOverflowButton(
     onModeChange: ((EditorMode) -> Unit)? = null,
     isDarkTheme: Boolean = false,
     onToggleTheme: (() -> Unit)? = null,
+    circularGlassTrigger: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
+    val triggerIcon = if (circularGlassTrigger) VerseIcons.MoreHorizontal else VerseIcons.MoreVertical
     Box(modifier = modifier) {
-        VerseIconButton(
-            icon = VerseIcons.MoreVertical,
-            contentDescription = "More actions",
-            onClick = { expanded = true },
-        )
+        if (circularGlassTrigger) {
+            VerseGlassCircleButton(
+                icon = triggerIcon,
+                contentDescription = "More actions",
+                onClick = { expanded = true },
+                tooltip = "More actions",
+            )
+        } else {
+            VerseIconButton(
+                icon = triggerIcon,
+                contentDescription = "More actions",
+                onClick = { expanded = true },
+            )
+        }
         if (expanded) {
             fun act(action: EditorOverflowAction) {
                 onAction(action)
@@ -127,18 +140,15 @@ fun EditorOverflowButton(
                             verticalArrangement = Arrangement.spacedBy(spacing.sm),
                         ) {
                             if (hasFile) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                                ) {
-                                    MobileSheetTileButton(
+                                MobileSheetButtonGroup {
+                                    MobileSheetGroupButton(
                                         label = "Copy content",
                                         icon = VerseIcons.FilesCopy,
                                         onClick = { dismissAndAct(EditorOverflowAction.CopyContent) },
                                         modifier = Modifier.weight(1f),
                                     )
                                     if (showShare) {
-                                        MobileSheetTileButton(
+                                        MobileSheetGroupButton(
                                             label = "Share",
                                             icon = VerseIcons.Share,
                                             onClick = { dismissAndAct(EditorOverflowAction.Share) },
@@ -149,28 +159,23 @@ fun EditorOverflowButton(
                             }
                             if (mode != null && onModeChange != null) {
                                 val modes = listOf(EditorMode.Preview, EditorMode.Raw)
-                                VerseSegmentedControl(
+                                VerseGlassSegmentedBar(
                                     options = listOf("Preview", "Raw"),
                                     selectedIndex = modes.indexOf(mode).coerceAtLeast(0),
                                     onSelect = { index -> onModeChange(modes[index]) },
-                                    fillWidth = true,
                                 )
                             }
                             if ((fontSize != null && onAdjustFontSize != null) || onToggleTheme != null) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+                                MobileSheetButtonGroup {
                                     if (fontSize != null && onAdjustFontSize != null) {
-                                        MobileFontSizeTile(
+                                        MobileFontSizeSegment(
                                             fontSize = fontSize,
                                             onAdjustFontSize = onAdjustFontSize,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
                                     if (onToggleTheme != null) {
-                                        MobileSheetTileButton(
+                                        MobileSheetGroupButton(
                                             label = if (isDarkTheme) "Light" else "Dark",
                                             icon = if (isDarkTheme) VerseIcons.Sun else VerseIcons.Moon,
                                             onClick = onToggleTheme,
@@ -180,34 +185,28 @@ fun EditorOverflowButton(
                                 }
                             }
                             if (hasFile) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                                ) {
-                                    MobileSheetTileButton(
+                                MobileSheetButtonGroup {
+                                    MobileSheetGroupButton(
                                         label = "Find",
                                         icon = VerseIcons.Search,
                                         onClick = { dismissAndAct(EditorOverflowAction.Find) },
                                         modifier = Modifier.weight(1f),
                                     )
-                                    MobileSheetTileButton(
+                                    MobileSheetGroupButton(
                                         label = "Replace",
                                         icon = VerseIcons.Sliders,
                                         onClick = { dismissAndAct(EditorOverflowAction.Replace) },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                                ) {
-                                    MobileSheetTileButton(
+                                MobileSheetButtonGroup {
+                                    MobileSheetGroupButton(
                                         label = "Rename",
                                         icon = VerseIcons.Pencil,
                                         onClick = { dismissAndAct(EditorOverflowAction.Rename) },
                                         modifier = Modifier.weight(1f),
                                     )
-                                    MobileSheetTileButton(
+                                    MobileSheetGroupButton(
                                         label = "Move",
                                         icon = VerseIcons.MoveTo,
                                         onClick = { dismissAndAct(EditorOverflowAction.Move) },
@@ -312,7 +311,7 @@ fun EditorOverflowButton(
                 }
                 VerseMorphMenu(
                     entries = entries,
-                    triggerIcon = VerseIcons.MoreVertical,
+                    triggerIcon = triggerIcon,
                     onDismiss = { expanded = false },
                 )
             }
@@ -321,7 +320,27 @@ fun EditorOverflowButton(
 }
 
 @Composable
-private fun MobileSheetTileButton(
+private fun MobileSheetButtonGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val shapes = VerseTheme.shapes
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(sizes.pillToolbarHeight)
+            .verseGlassSurface(shape = shapes.pill)
+            .padding(spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+        content = content,
+    )
+}
+
+@Composable
+private fun MobileSheetGroupButton(
     label: String,
     icon: ImageVector,
     onClick: () -> Unit,
@@ -333,31 +352,29 @@ private fun MobileSheetTileButton(
     val spacing = VerseTheme.spacing
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val background = if (pressed) colors.surfaceSelected else colors.surfaceHover
+    val background = if (pressed) colors.surfaceSelected else colors.surfaceHover.copy(alpha = 0f)
     Row(
         modifier = modifier
-            .heightIn(min = sizes.rowHeight + spacing.xs)
-            .clip(shapes.medium)
-            .background(background, shapes.medium)
-            .border(sizes.borderWidth, colors.border, shapes.medium)
+            .fillMaxHeight()
+            .background(background, shapes.tab)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = spacing.md, vertical = spacing.sm),
+            .padding(horizontal = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.CenterHorizontally),
     ) {
         VerseIcon(
             icon = icon,
             contentDescription = null,
             tint = colors.textPrimary,
-            size = sizes.iconLarge,
+            size = sizes.icon,
         )
         VerseText(
             text = label,
-            style = VerseTheme.typography.uiBody.copy(fontWeight = FontWeight.Medium),
+            style = VerseTheme.typography.uiSmall.copy(fontWeight = FontWeight.Medium),
             color = colors.textPrimary,
             maxLines = 1,
         )
@@ -365,22 +382,18 @@ private fun MobileSheetTileButton(
 }
 
 @Composable
-private fun MobileFontSizeTile(
+private fun MobileFontSizeSegment(
     fontSize: Float,
     onAdjustFontSize: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = VerseTheme.colors
-    val shapes = VerseTheme.shapes
     val sizes = VerseTheme.sizes
     val spacing = VerseTheme.spacing
     Row(
         modifier = modifier
-            .heightIn(min = sizes.rowHeight + spacing.xs)
-            .clip(shapes.medium)
-            .background(colors.surfaceHover, shapes.medium)
-            .border(sizes.borderWidth, colors.border, shapes.medium)
-            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+            .fillMaxHeight()
+            .padding(horizontal = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -388,7 +401,7 @@ private fun MobileFontSizeTile(
             icon = VerseIcons.TextFormat,
             contentDescription = "Font size",
             tint = colors.textPrimary,
-            size = sizes.icon,
+            size = sizes.iconSmall,
         )
         VerseStepper(
             value = formatEditorFontSize(fontSize),

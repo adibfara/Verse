@@ -70,14 +70,12 @@ fun VerseContextMenu(
         Column(
             modifier = Modifier
                 .widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
-                .shadow(
-                    elevation = VerseTheme.elevation.popup,
+                .verseGlassSurface(
                     shape = shape,
-                    ambientColor = colors.shadow,
-                    spotColor = colors.shadow,
+                    elevated = true,
+                    heavy = true,
+                    elevation = VerseTheme.elevation.popup,
                 )
-                .background(colors.surfaceRaised, shape)
-                .border(VerseTheme.sizes.borderWidth, colors.border, shape)
                 .padding(vertical = VerseTheme.spacing.xs),
         ) {
             entries.forEach { entry ->

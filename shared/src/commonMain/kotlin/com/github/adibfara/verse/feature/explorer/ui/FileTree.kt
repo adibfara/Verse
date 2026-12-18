@@ -1,5 +1,12 @@
 package com.github.adibfara.verse.feature.explorer.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,12 +16,12 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,11 +31,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -41,7 +50,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
@@ -51,7 +62,13 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.onBackgroundSecondaryClick
+import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
+import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.RecentSpace
@@ -83,9 +100,17 @@ fun FileTree(
     onOpenDailyNote: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
     dragCallbacks: FileDragCallbacks? = null,
+    onToggleSidebar: (() -> Unit)? = null,
+    isDualPane: Boolean = false,
+    toggleSidebarShortcut: String? = null,
+    showListModeTabs: Boolean = true,
+    topContentPadding: Dp = 0.dp,
+    bottomContentPadding: Dp = 0.dp,
+    emptyAreaWrapper: (@Composable (@Composable () -> Unit) -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
+    val sidebarHazeState = remember { HazeState() }
     val favoritesFilterActive = state.favoritesFilterEnabled && !showListModes
     val listMode = if (showListModes) state.listMode else ExplorerListMode.All
     val visibleRows = if (favoritesFilterActive) {
@@ -126,132 +151,187 @@ fun FileTree(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize().background(colors.sidebar)) {
-        if (showToolbar) {
-            ExplorerToolbar(
-                sortOrder = state.sortOrder,
-                onNewNote = { onEvent(ExplorerEvent.RequestNewNote(null)) },
-                onNewFolder = { onEvent(ExplorerEvent.RequestNewFolder(null)) },
-                onSortOrderChange = { onEvent(ExplorerEvent.ChangeSortOrder(it)) },
-                onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
-                followEnabled = state.followEnabled,
-                onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
-                favoritesFilterEnabled = state.favoritesFilterEnabled,
-                onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
-                onOpenQuickOpen = onOpenQuickOpen,
-                showSortOrder = !showListModes,
-                showFavoritesFilter = !showListModes,
-            )
-            VerseDivider()
-        }
+    val footerPadding = if (showFooter) VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg else bottomContentPadding
+    val toolbarTopPadding = if (showToolbar && !isMobile) {
+        VerseTheme.sizes.pillToolbarHeight + VerseTheme.spacing.sm
+    } else {
+        topContentPadding
+    }
 
-        state.errorMessage?.let { message ->
-            ExplorerErrorBanner(
-                message = message,
-                onDismiss = { onEvent(ExplorerEvent.DismissError) },
-            )
-            VerseDivider()
-        }
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(sidebarHazeState)
+                .background(colors.sidebar),
+        ) {
+            if (showToolbar && isMobile) {
+                ExplorerToolbar(
+                    sortOrder = state.sortOrder,
+                    onNewNote = { onEvent(ExplorerEvent.RequestNewNote(null)) },
+                    onNewFolder = { onEvent(ExplorerEvent.RequestNewFolder(null)) },
+                    onSortOrderChange = { onEvent(ExplorerEvent.ChangeSortOrder(it)) },
+                    onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
+                    followEnabled = state.followEnabled,
+                    onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
+                    favoritesFilterEnabled = state.favoritesFilterEnabled,
+                    onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
+                    onOpenQuickOpen = onOpenQuickOpen,
+                    showSortOrder = !showListModes,
+                    showFavoritesFilter = !showListModes,
+                )
+                VerseDivider()
+            }
 
-        val pagerState = rememberPagerState(initialPage = listMode.ordinal) { ExplorerListMode.entries.size }
-        if (showListModes) {
-            LaunchedEffect(pagerState) {
-                snapshotFlow { pagerState.settledPage }.collect { page ->
-                    onEvent(ExplorerEvent.SelectListMode(ExplorerListMode.entries[page]))
+            state.errorMessage?.let { message ->
+                ExplorerErrorBanner(
+                    message = message,
+                    onDismiss = { onEvent(ExplorerEvent.DismissError) },
+                )
+                VerseDivider()
+            }
+
+            val pagerState = rememberPagerState(initialPage = listMode.ordinal) { ExplorerListMode.entries.size }
+            if (showListModes) {
+                LaunchedEffect(pagerState) {
+                    snapshotFlow { pagerState.settledPage }.collect { page ->
+                        onEvent(ExplorerEvent.SelectListMode(ExplorerListMode.entries[page]))
+                    }
+                }
+                LaunchedEffect(listMode) {
+                    if (pagerState.targetPage != listMode.ordinal) pagerState.animateScrollToPage(listMode.ordinal)
+                }
+                if (showListModeTabs) {
+                    ExplorerListTabs(
+                        selected = ExplorerListMode.entries[pagerState.targetPage],
+                        onSelect = { onEvent(ExplorerEvent.SelectListMode(it)) },
+                    )
                 }
             }
-            LaunchedEffect(listMode) {
-                if (pagerState.targetPage != listMode.ordinal) pagerState.animateScrollToPage(listMode.ordinal)
-            }
-            ExplorerListTabs(
-                selected = ExplorerListMode.entries[pagerState.targetPage],
-                onSelect = { onEvent(ExplorerEvent.SelectListMode(it)) },
-            )
-            VerseDivider()
-        }
 
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .onGloballyPositioned { listOrigin = it.positionInRoot() }
-                .onBackgroundSecondaryClick(key = null) { position ->
-                    onEvent(
-                        ExplorerEvent.OpenEmptyAreaMenu(
-                            x = (listOrigin.x + position.x).toInt(),
-                            y = (listOrigin.y + position.y).toInt(),
-                        ),
-                    )
-                },
-        ) {
-            if (showListModes) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                ) { page ->
-                    when (ExplorerListMode.entries[page]) {
-                        ExplorerListMode.Recent -> FlatListPage(
-                            nodes = state.recentFiles,
-                            isLoading = state.isRecentLoading,
-                            emptyMessage = "No recent files",
-                            state = state,
-                            favoritedPaths = state.favoritedPaths,
-                            onEvent = onEvent,
-                        )
+            val listContent: @Composable () -> Unit = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { listOrigin = it.positionInRoot() }
+                        .onBackgroundSecondaryClick(key = null) { position ->
+                            onEvent(
+                                ExplorerEvent.OpenEmptyAreaMenu(
+                                    x = (listOrigin.x + position.x).toInt(),
+                                    y = (listOrigin.y + position.y).toInt(),
+                                ),
+                            )
+                        },
+                ) {
+                    if (showListModes) {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                        ) { page ->
+                            when (ExplorerListMode.entries[page]) {
+                                ExplorerListMode.Recent -> FlatListPage(
+                                    nodes = state.recentFiles,
+                                    isLoading = state.isRecentLoading,
+                                    emptyMessage = "No recent files",
+                                    state = state,
+                                    favoritedPaths = state.favoritedPaths,
+                                    topContentPadding = toolbarTopPadding,
+                                    bottomContentPadding = footerPadding,
+                                    onEvent = onEvent,
+                                )
 
-                        ExplorerListMode.Favorites -> FlatListPage(
-                            nodes = state.favoriteNodes,
-                            isLoading = state.isFavoritesLoading,
-                            emptyMessage = "No favorites yet",
-                            state = state,
-                            favoritedPaths = emptySet(),
-                            onEvent = onEvent,
-                        )
+                                ExplorerListMode.Favorites -> FlatListPage(
+                                    nodes = state.favoriteNodes,
+                                    isLoading = state.isFavoritesLoading,
+                                    emptyMessage = "No favorites yet",
+                                    state = state,
+                                    favoritedPaths = emptySet(),
+                                    topContentPadding = toolbarTopPadding,
+                                    bottomContentPadding = footerPadding,
+                                    onEvent = onEvent,
+                                )
 
-                        ExplorerListMode.All -> TreeContent(
+                                ExplorerListMode.All -> TreeContent(
+                                    state = state,
+                                    visibleRows = visibleRows,
+                                    isLoading = state.isLoading,
+                                    emptyMessage = "This space is empty",
+                                    listState = listState,
+                                    isMobile = isMobile,
+                                    favoritesFilterActive = false,
+                                    topContentPadding = toolbarTopPadding,
+                                    bottomContentPadding = footerPadding,
+                                    onEvent = onEvent,
+                                    dragCallbacks = dragCallbacks,
+                                )
+                            }
+                        }
+                    } else {
+                        TreeContent(
                             state = state,
                             visibleRows = visibleRows,
-                            isLoading = state.isLoading,
-                            emptyMessage = "This space is empty",
+                            isLoading = if (favoritesFilterActive) {
+                                state.isFavoritesLoading && visibleRows.isEmpty()
+                            } else {
+                                state.isLoading
+                            },
+                            emptyMessage = if (favoritesFilterActive) "No favorites yet" else "This space is empty",
                             listState = listState,
                             isMobile = isMobile,
-                            favoritesFilterActive = false,
+                            favoritesFilterActive = favoritesFilterActive,
+                            topContentPadding = toolbarTopPadding,
+                            bottomContentPadding = footerPadding,
                             onEvent = onEvent,
                             dragCallbacks = dragCallbacks,
                         )
                     }
                 }
-            } else {
-                TreeContent(
-                    state = state,
-                    visibleRows = visibleRows,
-                    isLoading = if (favoritesFilterActive) {
-                        state.isFavoritesLoading && visibleRows.isEmpty()
-                    } else {
-                        state.isLoading
-                    },
-                    emptyMessage = if (favoritesFilterActive) "No favorites yet" else "This space is empty",
-                    listState = listState,
-                    isMobile = isMobile,
-                    favoritesFilterActive = favoritesFilterActive,
-                    onEvent = onEvent,
-                    dragCallbacks = dragCallbacks,
-                )
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (emptyAreaWrapper != null) {
+                    emptyAreaWrapper { listContent() }
+                } else {
+                    listContent()
+                }
             }
         }
 
-        if (showFooter) {
-            VerseDivider()
-            SpaceFooter(
-                spaceName = state.spaceName,
-                recentSpaces = recentSpaces,
-                currentSpaceId = currentSpaceId,
-                onSwitchSpace = onSwitchSpace,
-                onCloseSpace = onCloseSpace,
-                onAddSpace = onAddSpace,
-                onOpenDailyNote = onOpenDailyNote,
-                onOpenSettings = onOpenSettings,
-            )
+        CompositionLocalProvider(LocalVerseHazeState provides sidebarHazeState) {
+            if (showToolbar && !isMobile) {
+                ExplorerToolbar(
+                    sortOrder = state.sortOrder,
+                    onNewNote = { onEvent(ExplorerEvent.RequestNewNote(null)) },
+                    onNewFolder = { onEvent(ExplorerEvent.RequestNewFolder(null)) },
+                    onSortOrderChange = { onEvent(ExplorerEvent.ChangeSortOrder(it)) },
+                    onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
+                    followEnabled = state.followEnabled,
+                    onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
+                    favoritesFilterEnabled = state.favoritesFilterEnabled,
+                    onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
+                    onOpenQuickOpen = onOpenQuickOpen,
+                    showSortOrder = !showListModes,
+                    showFavoritesFilter = !showListModes,
+                    onToggleSidebar = onToggleSidebar,
+                    isDualPane = isDualPane,
+                    toggleSidebarShortcut = toggleSidebarShortcut,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            }
+
+            if (showFooter) {
+                SpaceFooter(
+                    spaceName = state.spaceName,
+                    recentSpaces = recentSpaces,
+                    currentSpaceId = currentSpaceId,
+                    onSwitchSpace = onSwitchSpace,
+                    onCloseSpace = onCloseSpace,
+                    onAddSpace = onAddSpace,
+                    onOpenDailyNote = onOpenDailyNote,
+                    onOpenSettings = onOpenSettings,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
         }
     }
 }
@@ -298,13 +378,19 @@ private fun TreeContent(
     favoritesFilterActive: Boolean,
     onEvent: (ExplorerEvent) -> Unit,
     dragCallbacks: FileDragCallbacks? = null,
+    topContentPadding: Dp = 0.dp,
+    bottomContentPadding: Dp = 0.dp,
 ) {
     when {
         isLoading -> TreeMessage("Loading...")
         visibleRows.isEmpty() -> TreeMessage(emptyMessage)
         else -> Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(vertical = VerseTheme.spacing.xs),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = VerseTheme.spacing.xs + topContentPadding,
+                    bottom = VerseTheme.spacing.xs + bottomContentPadding,
+                ),
                 state = listState,
             ) {
                 items(items = visibleRows, key = { row: TreeRow -> row.node.path.value }) { row ->
@@ -367,6 +453,8 @@ private fun FlatListPage(
     state: ExplorerUiState,
     favoritedPaths: Set<FilePath>,
     onEvent: (ExplorerEvent) -> Unit,
+    topContentPadding: Dp = 0.dp,
+    bottomContentPadding: Dp = 0.dp,
 ) {
     if (nodes.isEmpty()) {
         TreeMessage(if (isLoading) "Loading..." else emptyMessage)
@@ -377,6 +465,8 @@ private fun FlatListPage(
         selectedPath = state.selectedPath,
         favoritedPaths = favoritedPaths,
         customIcons = state.customIcons,
+        topContentPadding = topContentPadding,
+        bottomContentPadding = bottomContentPadding,
         onActivate = { node ->
             if (node.isDirectory) {
                 onEvent(ExplorerEvent.RevealFolder(node.path))
@@ -410,20 +500,27 @@ internal fun SpaceFooter(
     onOpenDailyNote: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
     dragCallbacks: FileDragCallbacks? = null,
+    modifier: Modifier = Modifier,
 ) {
     val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
     val sizes = VerseTheme.sizes
     var menuOpen by remember { mutableStateOf(false) }
     var triggerHeightPx by remember { mutableIntStateOf(0) }
-    val gapPx = with(LocalDensity.current) { spacing.xs.roundToPx() }
+    var footerWidthPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val gapPx = with(density) { spacing.xs.roundToPx() }
+    val footerWidthDp = with(density) { footerWidthPx.toDp() }
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+            .padding(horizontal = spacing.sm, vertical = spacing.sm)
+            .onGloballyPositioned { footerWidthPx = it.size.width }
+            .verseGlassSurface(shape = VerseTheme.shapes.card, elevated = true)
+            .padding(horizontal = spacing.xs, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
@@ -446,12 +543,6 @@ internal fun SpaceFooter(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                VerseIcon(
-                    icon = VerseIcons.Folder,
-                    contentDescription = null,
-                    tint = colors.textMuted,
-                    size = sizes.iconSmall,
-                )
                 VerseText(
                     text = spaceName,
                     modifier = Modifier.weight(1f),
@@ -459,20 +550,23 @@ internal fun SpaceFooter(
                     color = colors.textPrimary,
                     maxLines = 1,
                 )
-                VerseIcon(
-                    icon = VerseIcons.ChevronDown,
-                    contentDescription = "Switch space",
-                    tint = colors.textMuted,
-                    size = sizes.iconSmall,
-                    modifier = Modifier.graphicsLayer { rotationZ = if (menuOpen) 0f else 180f },
-                )
+                if (hovered || menuOpen) {
+                    VerseIcon(
+                        icon = VerseIcons.ChevronDown,
+                        contentDescription = "Switch space",
+                        tint = colors.textMuted,
+                        size = sizes.iconSmall,
+                        modifier = Modifier.graphicsLayer { rotationZ = if (menuOpen) 0f else 180f },
+                    )
+                }
             }
 
             if (menuOpen) {
                 SpaceSwitcherPopup(
                     recentSpaces = recentSpaces,
                     currentSpaceId = currentSpaceId,
-                    offset = IntOffset(0, -(triggerHeightPx + gapPx)),
+                    width = footerWidthDp,
+                    offset = IntOffset(-with(density) { spacing.xs.roundToPx() }, -(triggerHeightPx + gapPx * 2)),
                     onSwitchSpace = { space ->
                         menuOpen = false
                         if (space.id != currentSpaceId) {
@@ -502,7 +596,7 @@ internal fun SpaceFooter(
         }
         if (onOpenSettings != null) {
             VerseIconButton(
-                icon = VerseIcons.Sliders,
+                icon = VerseIcons.Settings,
                 contentDescription = "Settings",
                 tooltip = "Settings",
                 onClick = onOpenSettings,
@@ -515,6 +609,7 @@ internal fun SpaceFooter(
 private fun SpaceSwitcherPopup(
     recentSpaces: List<RecentSpace>,
     currentSpaceId: SpaceId?,
+    width: Dp,
     offset: IntOffset,
     onSwitchSpace: (RecentSpace) -> Unit,
     onCloseSpace: (RecentSpace) -> Unit,
@@ -523,26 +618,50 @@ private fun SpaceSwitcherPopup(
 ) {
     val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
-    val shape = VerseTheme.shapes.medium
+    val shape = VerseTheme.shapes.card
+    val motion = VerseTheme.motion
+    var visible by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { visible = true }
+    val animateDismiss: () -> Unit = {
+        if (visible) {
+            visible = false
+            scope.launch {
+                delay(motion.fastMillis.toLong())
+                onDismiss()
+            }
+        } else {
+            onDismiss()
+        }
+    }
+    val widthModifier = if (width > 0.dp) {
+        Modifier.width(width)
+    } else {
+        Modifier.widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
+    }
     Popup(
         alignment = Alignment.BottomStart,
         offset = offset,
-        onDismissRequest = onDismiss,
+        onDismissRequest = animateDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
-                .shadow(
-                    elevation = VerseTheme.elevation.popup,
-                    shape = shape,
-                    ambientColor = colors.shadow,
-                    spotColor = colors.shadow,
-                )
-                .background(colors.surfaceRaised, shape)
-                .border(VerseTheme.sizes.borderWidth, colors.border, shape)
-                .padding(vertical = spacing.xs),
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(motion.fastMillis)) +
+                slideInVertically(tween(motion.standardMillis, easing = FastOutSlowInEasing)) { it / 6 },
+            exit = fadeOut(tween(motion.fastMillis)) +
+                slideOutVertically(tween(motion.fastMillis)) { it / 6 },
         ) {
+            Column(
+                modifier = widthModifier
+                    .verseGlassSurface(
+                        shape = shape,
+                        elevated = true,
+                        heavy = true,
+                        elevation = VerseTheme.elevation.popup,
+                    )
+                    .padding(vertical = spacing.xs),
+            ) {
             recentSpaces.forEach { space ->
                 val isCurrent = space.id == currentSpaceId
                 val rowInteraction = remember { MutableInteractionSource() }
@@ -626,6 +745,7 @@ private fun SpaceSwitcherPopup(
                     color = colors.textPrimary,
                     maxLines = 1,
                 )
+            }
             }
         }
     }

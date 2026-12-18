@@ -419,14 +419,12 @@ fun VerseDialog(
                 .safeDrawingPadding()
                 .padding(VerseTheme.spacing.lg)
                 .widthIn(min = VerseTheme.sizes.dialogMinWidth, max = VerseTheme.sizes.dialogMaxWidth)
-                .shadow(
-                    elevation = VerseTheme.elevation.dialog,
+                .verseGlassSurface(
                     shape = shape,
-                    ambientColor = colors.shadow,
-                    spotColor = colors.shadow,
+                    elevated = true,
+                    heavy = true,
+                    elevation = VerseTheme.elevation.dialog,
                 )
-                .background(colors.surfaceRaised, shape)
-                .border(VerseTheme.sizes.borderWidth, colors.border, shape)
                 .padding(VerseTheme.spacing.xl),
             verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.lg),
         ) {

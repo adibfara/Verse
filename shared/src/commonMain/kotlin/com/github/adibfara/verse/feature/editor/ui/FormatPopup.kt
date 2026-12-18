@@ -53,6 +53,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseTextField
+import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.InlineFormat
@@ -102,22 +103,18 @@ internal fun FormatPopup(
         popupPositionProvider = provider,
         properties = PopupProperties(focusable = false, clippingEnabled = false),
     ) {
-        val colors = VerseTheme.colors
-        val shape = VerseTheme.shapes.medium
+        val shape = VerseTheme.shapes.pill
         Row(
             modifier = Modifier
                 .testTag(VerseTestTags.FormatPopup)
                 .graphicsLayer { alpha = appearance.value }
-                .shadow(
-                    elevation = VerseTheme.elevation.popup,
+                .verseGlassSurface(
                     shape = shape,
-                    ambientColor = colors.shadow,
-                    spotColor = colors.shadow,
+                    elevated = true,
+                    elevation = VerseTheme.elevation.popup,
                 )
-                .background(colors.surfaceRaised, shape)
-                .border(VerseTheme.sizes.borderWidth, colors.border, shape)
                 .hoverable(interactionSource)
-                .padding(VerseTheme.spacing.xxs),
+                .padding(horizontal = VerseTheme.spacing.xs, vertical = VerseTheme.spacing.xxs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
         ) {

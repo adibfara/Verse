@@ -28,6 +28,14 @@ private interface ObjCRuntime : Library {
     fun objc_msgSend(
         receiver: Pointer,
         selector: Pointer,
+        arg1: Double,
+        arg2: Double,
+        arg3: Double,
+        arg4: Double,
+    ): Pointer?
+    fun objc_msgSend(
+        receiver: Pointer,
+        selector: Pointer,
         arg1: Pointer?,
         arg2: Long,
         arg3: Pointer?,
@@ -70,14 +78,14 @@ private object MacLiquidGlassBridge {
     private val pendingCallbacks = ConcurrentHashMap.newKeySet<DispatchLibrary.DispatchFunction>()
     private val selectorCache = ConcurrentHashMap<String, Pointer>()
 
-    fun apply(awtWindow: Window, enabled: Boolean, isDarkTheme: Boolean, cornerRadius: Double) {
+    fun apply(awtWindow: Window, enabled: Boolean, isDarkTheme: Boolean, cornerRadius: Double, tintArgb: Int) {
         if (!isMacOs()) return
         val title = awtWindow.titleForMatch() ?: return
         dispatchOnMainQueue {
             runCatching {
                 val nsWindow = findNsWindow(title) ?: return@runCatching
                 if (enabled) {
-                    enableOnMainThread(nsWindow, isDarkTheme, cornerRadius)
+                    enableOnMainThread(nsWindow, isDarkTheme, cornerRadius, tintArgb)
                 } else {
                     disableOnMainThread(nsWindow)
                 }
@@ -117,7 +125,12 @@ private object MacLiquidGlassBridge {
         }
     }
 
-    private fun enableOnMainThread(nsWindow: Pointer, isDarkTheme: Boolean, cornerRadius: Double) {
+    private fun enableOnMainThread(
+        nsWindow: Pointer,
+        isDarkTheme: Boolean,
+        cornerRadius: Double,
+        tintArgb: Int,
+    ) {
         val runtime = objc ?: return
         val windowKey = Pointer.nativeValue(nsWindow)
 
@@ -132,13 +145,13 @@ private object MacLiquidGlassBridge {
 
         val existing = attachedBackdrops[windowKey]
         if (existing != null) {
-            updateBackdropGeometry(runtime, existing, cornerRadius)
+            updateBackdropGeometry(runtime, existing, cornerRadius, tintArgb)
             runtime.objc_msgSend(nsWindow, sel(runtime, "invalidateShadow"))
             return
         }
 
         val contentView = runtime.objc_msgSend(nsWindow, sel(runtime, "contentView")) ?: return
-        val backdrop = createBackdropView(runtime, cornerRadius) ?: return
+        val backdrop = createBackdropView(runtime, cornerRadius, tintArgb) ?: return
 
         runtime.objc_msgSend(backdrop.view, sel(runtime, "setTranslatesAutoresizingMaskIntoConstraints:"), ObjcBoolFalse)
         val superview = runtime.objc_msgSend(contentView, sel(runtime, "superview"))
@@ -168,7 +181,11 @@ private object MacLiquidGlassBridge {
         runtime.objc_msgSend(nsWindow, sel(runtime, "invalidateShadow"))
     }
 
-    private fun createBackdropView(runtime: ObjCRuntime, cornerRadius: Double): AttachedBackdrop? {
+    private fun createBackdropView(
+        runtime: ObjCRuntime,
+        cornerRadius: Double,
+        tintArgb: Int,
+    ): AttachedBackdrop? {
         val glassClass = runtime.objc_getClass("NSGlassEffectView")
         if (glassClass != null) {
             val allocated = runtime.objc_msgSend(glassClass, sel(runtime, "alloc"))
@@ -180,6 +197,7 @@ private object MacLiquidGlassBridge {
                 if (respondsTo(runtime, view, "setCornerRadius:")) {
                     runtime.objc_msgSend(view, sel(runtime, "setCornerRadius:"), cornerRadius)
                 }
+                applyGlassTintColor(runtime, view, tintArgb)
                 return AttachedBackdrop(view = view, isNativeGlass = true)
             }
         }
@@ -203,17 +221,36 @@ private object MacLiquidGlassBridge {
         runtime: ObjCRuntime,
         backdrop: AttachedBackdrop,
         cornerRadius: Double,
+        tintArgb: Int,
     ) {
         if (backdrop.isNativeGlass) {
             if (respondsTo(runtime, backdrop.view, "setCornerRadius:")) {
                 runtime.objc_msgSend(backdrop.view, sel(runtime, "setCornerRadius:"), cornerRadius)
             }
+            applyGlassTintColor(runtime, backdrop.view, tintArgb)
         } else {
             val layer = runtime.objc_msgSend(backdrop.view, sel(runtime, "layer"))
             if (layer != null) {
                 runtime.objc_msgSend(layer, sel(runtime, "setCornerRadius:"), cornerRadius)
             }
         }
+    }
+
+    private fun applyGlassTintColor(runtime: ObjCRuntime, view: Pointer, tintArgb: Int) {
+        if (!respondsTo(runtime, view, "setTintColor:")) return
+        val nsColorClass = runtime.objc_getClass("NSColor") ?: return
+        val red = ((tintArgb ushr 16) and 0xFF) / 255.0
+        val green = ((tintArgb ushr 8) and 0xFF) / 255.0
+        val blue = (tintArgb and 0xFF) / 255.0
+        val nsColor = runtime.objc_msgSend(
+            nsColorClass,
+            sel(runtime, "colorWithSRGBRed:green:blue:alpha:"),
+            red,
+            green,
+            blue,
+            0.22,
+        ) ?: return
+        runtime.objc_msgSend(view, sel(runtime, "setTintColor:"), nsColor)
     }
 
     private fun applyAppearance(runtime: ObjCRuntime, nsWindow: Pointer, isDarkTheme: Boolean) {
@@ -290,12 +327,14 @@ fun Window.applyMacLiquidGlass(
     enabled: Boolean,
     isDarkTheme: Boolean,
     cornerRadius: Double = 12.0,
+    tintArgb: Int = 0,
 ) {
     MacLiquidGlassBridge.apply(
         awtWindow = this,
         enabled = enabled,
         isDarkTheme = isDarkTheme,
         cornerRadius = cornerRadius,
+        tintArgb = tintArgb,
     )
 }
 

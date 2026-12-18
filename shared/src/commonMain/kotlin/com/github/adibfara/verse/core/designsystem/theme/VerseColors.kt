@@ -43,6 +43,107 @@ data class VerseColors(
     val tableHeaderBackground: Color,
     val tableRowActive: Color,
     val calloutBackground: Color,
+    val glassSurface: Color,
+    val glassSurfaceElevated: Color,
+    val glassBorder: Color,
+    val glassHighlight: Color,
+    val tabInactiveSurface: Color,
+    val tabInactiveBorder: Color,
+    val titleDivider: Color,
+)
+
+internal val VerseLightColors = VerseColors(
+    window = Color(0xFFE5EAE7),
+    sidebar = Color(0xFFE7ECE8),
+    surface = Color(0xFFF2F4F3),
+    surfaceRaised = Color(0xFFF7F9F8),
+    surfaceHover = Color(0xFFE9EEEC),
+    surfaceSelected = Color(0xFFF4F6F5),
+    border = Color(0xFFDCE2DF),
+    borderStrong = Color(0xFFC8D0CC),
+    textPrimary = Color(0xFF18221F),
+    textSecondary = Color(0xFF4F5C57),
+    textMuted = Color(0xFF7A8782),
+    textOnAccent = Color(0xFFFFFFFF),
+    accent = Color(0xFF6B9481),
+    accentSubtle = Color(0xFFDCE8E2),
+    link = Color(0xFF2D6E62),
+    bold = Color(0xFF0E1714),
+    italic = Color(0xFF3A4742),
+    codeBackground = Color(0xFFE6ECE9),
+    codeText = Color(0xFF2F5E52),
+    codeKeyword = Color(0xFF6D4C8C),
+    codeString = Color(0xFF2B6E4A),
+    codeComment = Color(0xFF788681),
+    codeNumber = Color(0xFFAA5D2E),
+    quoteBar = Color(0xFFB3C2BC),
+    listMarker = Color(0xFF6F7D78),
+    indentGuide = Color(0xFFD7DFDB),
+    danger = Color(0xFFC43B32),
+    statusSaved = Color(0xFF4C8C68),
+    scrollbar = Color(0xFFBDC7C2),
+    overlay = Color(0x33101A17),
+    shadow = Color(0x22101C18),
+    caret = Color(0xFF18221F),
+    selectionBackground = Color(0x406B9481),
+    highlightBackground = Color(0x52D9C66B),
+    tableHeaderBackground = Color(0xFFE7ECE9),
+    tableRowActive = Color(0x35DCE8E2),
+    calloutBackground = Color(0xFFEAEFEA),
+    glassSurface = Color(0xD9EDF1EF),
+    glassSurfaceElevated = Color(0xF0F7F9F8),
+    glassBorder = Color(0xFFD5DDD9),
+    glassHighlight = Color(0x88FFFFFF),
+    tabInactiveSurface = Color(0xFFE5EAE7),
+    tabInactiveBorder = Color(0xFFD4DBD7),
+    titleDivider = Color(0xFFE4E8E6),
+)
+
+internal val VerseDarkColors = VerseColors(
+    window = Color(0xFF0F1817),
+    sidebar = Color(0xFF1A2224),
+    surface = Color(0xFF141E1D),
+    surfaceRaised = Color(0xFF212F2F),
+    surfaceHover = Color(0xFF243332),
+    surfaceSelected = Color(0xFF2C3838),
+    border = Color(0xFF253231),
+    borderStrong = Color(0xFF344443),
+    textPrimary = Color(0xFFEAF0EE),
+    textSecondary = Color(0xFFA7B5B1),
+    textMuted = Color(0xFF6E7D79),
+    textOnAccent = Color(0xFF0F1B17),
+    accent = Color(0xFF82BEA5),
+    accentSubtle = Color(0xFF1E362E),
+    link = Color(0xFF7EC8B5),
+    bold = Color(0xFFF5FAF8),
+    italic = Color(0xFFC8D6D2),
+    codeBackground = Color(0xFF1B2726),
+    codeText = Color(0xFFA8D3C2),
+    codeKeyword = Color(0xFFC5A3E8),
+    codeString = Color(0xFF8BD1A4),
+    codeComment = Color(0xFF6C7B77),
+    codeNumber = Color(0xFFE2AE79),
+    quoteBar = Color(0xFF475C58),
+    listMarker = Color(0xFF84948F),
+    indentGuide = Color(0xFF253331),
+    danger = Color(0xFFE06C75),
+    statusSaved = Color(0xFF82BEA5),
+    scrollbar = Color(0xFF374745),
+    overlay = Color(0x66060C0B),
+    shadow = Color(0x66040A09),
+    caret = Color(0xFFEAF0EE),
+    selectionBackground = Color(0x4D82BEA5),
+    highlightBackground = Color(0x45D4B348),
+    tableHeaderBackground = Color(0xFF1B2827),
+    tableRowActive = Color(0x3082BEA5),
+    calloutBackground = Color(0xFF1A2625),
+    glassSurface = Color(0xD91D2A29),
+    glassSurfaceElevated = Color(0xE6233231),
+    glassBorder = Color(0x8C3A4E4B),
+    glassHighlight = Color(0x1EFFFFFF),
+    tabInactiveSurface = Color(0xFF161F1E),
+    tabInactiveBorder = Color(0xFF222D2C),
+    titleDivider = Color(0xFF1F2B2A),
 )
 
 internal val LightColors = VerseColors(
@@ -83,6 +184,13 @@ internal val LightColors = VerseColors(
     tableHeaderBackground = Color(0xFFF0EAE0),
     tableRowActive = Color(0x40EBDCB4),
     calloutBackground = Color(0xFFF3EDE3),
+    glassSurface = Color(0xD9F8F4EC),
+    glassSurfaceElevated = Color(0xF0FFFDF9),
+    glassBorder = Color(0xFFDED5C6),
+    glassHighlight = Color(0x75FFFFFF),
+    tabInactiveSurface = Color(0xFFEBE4D8),
+    tabInactiveBorder = Color(0xFFDAD0C0),
+    titleDivider = Color(0xFFE3DACB),
 )
 
 internal val PaperColors = VerseColors(
@@ -123,6 +231,13 @@ internal val PaperColors = VerseColors(
     tableHeaderBackground = Color(0xFFF3F4F6),
     tableRowActive = Color(0x33DBEAFE),
     calloutBackground = Color(0xFFF4F6FA),
+    glassSurface = Color(0xD9F6F7F9),
+    glassSurfaceElevated = Color(0xF0FFFFFF),
+    glassBorder = Color(0xFFDCE0E6),
+    glassHighlight = Color(0x80FFFFFF),
+    tabInactiveSurface = Color(0xFFEBECEF),
+    tabInactiveBorder = Color(0xFFD8DCE2),
+    titleDivider = Color(0xFFE5E7EB),
 )
 
 internal val SepiaColors = VerseColors(
@@ -163,6 +278,13 @@ internal val SepiaColors = VerseColors(
     tableHeaderBackground = Color(0xFFEDE2CE),
     tableRowActive = Color(0x45EBD7C2),
     calloutBackground = Color(0xFFEFE6D4),
+    glassSurface = Color(0xD9F2E8D5),
+    glassSurfaceElevated = Color(0xF0FAF5EA),
+    glassBorder = Color(0xFFD6C7AE),
+    glassHighlight = Color(0x66FFFFFF),
+    tabInactiveSurface = Color(0xFFE6DBC5),
+    tabInactiveBorder = Color(0xFFD0C0A5),
+    titleDivider = Color(0xFFDFD2BC),
 )
 
 internal val DarkColors = VerseColors(
@@ -203,6 +325,13 @@ internal val DarkColors = VerseColors(
     tableHeaderBackground = Color(0xFF28282E),
     tableRowActive = Color(0x33D4A017),
     calloutBackground = Color(0xFF26262D),
+    glassSurface = Color(0xD9232328),
+    glassSurfaceElevated = Color(0xE628282E),
+    glassBorder = Color(0x8C3D3D47),
+    glassHighlight = Color(0x1CFFFFFF),
+    tabInactiveSurface = Color(0xFF1A1A1E),
+    tabInactiveBorder = Color(0xFF2B2B32),
+    titleDivider = Color(0xFF2B2B32),
 )
 
 internal val ObsidianColors = VerseColors(
@@ -243,23 +372,38 @@ internal val ObsidianColors = VerseColors(
     tableHeaderBackground = Color(0xFF1E2331),
     tableRowActive = Color(0x30A78BFA),
     calloutBackground = Color(0xFF1C2130),
+    glassSurface = Color(0xD91A1F2B),
+    glassSurfaceElevated = Color(0xE6202636),
+    glassBorder = Color(0x8C353F58),
+    glassHighlight = Color(0x1EFFFFFF),
+    tabInactiveSurface = Color(0xFF11151E),
+    tabInactiveBorder = Color(0xFF22293B),
+    titleDivider = Color(0xFF222838),
 )
 
 fun VerseColors.withLiquidGlass(isDark: Boolean): VerseColors = copy(
-    window = window.copy(alpha = if (isDark) 0.52f else 0.56f),
-    sidebar = sidebar.copy(alpha = if (isDark) 0.60f else 0.64f),
-    surfaceRaised = surfaceRaised.copy(alpha = if (isDark) 0.84f else 0.86f),
-    surfaceHover = surfaceHover.copy(alpha = if (isDark) 0.62f else 0.68f),
-    surfaceSelected = surfaceSelected.copy(alpha = if (isDark) 0.74f else 0.78f),
-    border = if (isDark) {
-        lerp(border, Color(0xFFFFFFFF), 0.14f).copy(alpha = 0.68f)
+    window = window.copy(alpha = if (isDark) 0.42f else 0.48f),
+    sidebar = sidebar.copy(alpha = if (isDark) 0.44f else 0.50f),
+    surface = surface.copy(alpha = if (isDark) 0.60f else 0.66f),
+    surfaceRaised = surfaceRaised.copy(alpha = if (isDark) 0.62f else 0.68f),
+    surfaceHover = surfaceHover.copy(alpha = if (isDark) 0.54f else 0.60f),
+    surfaceSelected = surfaceSelected.copy(alpha = if (isDark) 0.66f else 0.72f),
+    glassSurface = glassSurface.copy(alpha = if (isDark) 0.32f else 0.38f),
+    glassSurfaceElevated = glassSurfaceElevated.copy(alpha = if (isDark) 0.40f else 0.46f),
+    glassBorder = if (isDark) {
+        lerp(glassBorder, Color(0xFFFFFFFF), 0.14f).copy(alpha = 0.56f)
     } else {
-        border.copy(alpha = 0.72f)
+        glassBorder.copy(alpha = 0.70f)
+    },
+    border = if (isDark) {
+        lerp(border, Color(0xFFFFFFFF), 0.12f).copy(alpha = 0.56f)
+    } else {
+        border.copy(alpha = 0.66f)
     },
     borderStrong = if (isDark) {
-        lerp(borderStrong, Color(0xFFFFFFFF), 0.20f).copy(alpha = 0.80f)
+        lerp(borderStrong, Color(0xFFFFFFFF), 0.18f).copy(alpha = 0.70f)
     } else {
-        borderStrong.copy(alpha = 0.82f)
+        borderStrong.copy(alpha = 0.76f)
     },
 )
 

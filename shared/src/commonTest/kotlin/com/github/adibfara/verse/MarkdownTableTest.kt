@@ -7,11 +7,15 @@ import com.github.adibfara.verse.core.markdown.defaultMarkdownTable
 import com.github.adibfara.verse.core.markdown.parseMarkdownTable
 import com.github.adibfara.verse.core.markdown.segmentDocument
 import com.github.adibfara.verse.core.markdown.tableDeletionRange
+import com.github.adibfara.verse.feature.editor.ui.removeImageFromTableCell
+import com.github.adibfara.verse.feature.editor.ui.tableCellHasOnlyImages
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class MarkdownTableTest {
 
@@ -146,5 +150,35 @@ class MarkdownTableTest {
         val bottomDoc = parser.parse(atBottom)
         val bottomRange = tableDeletionRange(atBottom, bottomDoc.tables.single().range)
         assertEquals("Before", atBottom.removeRange(bottomRange.start, bottomRange.end))
+    }
+
+    @Test
+    fun tableCellImageHelpersDetectImageOnlyCellsAndRemoveImagesCleanly() {
+        val parser = MarkdownParser()
+
+        val singleImage = "![pasted-image-1](Attachments/pasted-image-1.png)"
+        val singleDoc = parser.parse(singleImage, includeBlocks = false)
+        assertEquals(1, singleDoc.images.size)
+        assertTrue(tableCellHasOnlyImages(singleImage, singleDoc.images))
+        assertEquals("", removeImageFromTableCell(singleImage, singleDoc.images[0].range))
+
+        val wikiImage = "![[Attachments/photo.png|120]]"
+        val wikiDoc = parser.parse(wikiImage, includeBlocks = false)
+        assertEquals(1, wikiDoc.images.size)
+        assertTrue(tableCellHasOnlyImages(wikiImage, wikiDoc.images))
+        assertEquals("", removeImageFromTableCell(wikiImage, wikiDoc.images[0].range))
+
+        val twoImages = "![a](a.png) ![b](b.png)"
+        val twoDoc = parser.parse(twoImages, includeBlocks = false)
+        assertEquals(2, twoDoc.images.size)
+        assertTrue(tableCellHasOnlyImages(twoImages, twoDoc.images))
+        assertEquals("![b](b.png)", removeImageFromTableCell(twoImages, twoDoc.images[0].range))
+        assertEquals("![a](a.png)", removeImageFromTableCell(twoImages, twoDoc.images[1].range))
+
+        val mixed = "Caption ![a](a.png) trailing"
+        val mixedDoc = parser.parse(mixed, includeBlocks = false)
+        assertEquals(1, mixedDoc.images.size)
+        assertFalse(tableCellHasOnlyImages(mixed, mixedDoc.images))
+        assertEquals("Caption trailing", removeImageFromTableCell(mixed, mixedDoc.images[0].range))
     }
 }

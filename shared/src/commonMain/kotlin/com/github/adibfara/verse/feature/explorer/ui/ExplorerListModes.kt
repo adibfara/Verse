@@ -3,13 +3,13 @@ package com.github.adibfara.verse.feature.explorer.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,9 +29,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.github.adibfara.verse.core.designsystem.component.VerseGlassSegmentedBar
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
-import com.github.adibfara.verse.core.designsystem.component.VerseSegmentedControl
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.itemActions
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
@@ -46,18 +48,14 @@ fun ExplorerListTabs(
     onSelect: (ExplorerListMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = VerseTheme.spacing.md, vertical = VerseTheme.spacing.xs),
-    ) {
-        VerseSegmentedControl(
-            options = ExplorerListMode.entries.map { it.label },
-            selectedIndex = selected.ordinal,
-            onSelect = { onSelect(ExplorerListMode.entries[it]) },
-            fillWidth = true,
-        )
-    }
+    val spacing = VerseTheme.spacing
+    val modes = ExplorerListMode.entries
+    VerseGlassSegmentedBar(
+        options = modes.map { it.label },
+        selectedIndex = modes.indexOf(selected).coerceAtLeast(0),
+        onSelect = { index -> onSelect(modes[index]) },
+        modifier = modifier.padding(horizontal = spacing.sm, vertical = spacing.xs),
+    )
 }
 
 @Composable
@@ -69,9 +67,15 @@ fun FlatFileList(
     onSecondaryClick: (FileNode, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
     customIcons: Map<FilePath, String> = emptyMap(),
+    topContentPadding: Dp = 0.dp,
+    bottomContentPadding: Dp = 0.dp,
 ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(vertical = VerseTheme.spacing.xs),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            top = VerseTheme.spacing.xs + topContentPadding,
+            bottom = VerseTheme.spacing.xs + bottomContentPadding,
+        ),
     ) {
         items(items = nodes, key = { node: FileNode -> node.path.value }) { node ->
             FlatFileRow(

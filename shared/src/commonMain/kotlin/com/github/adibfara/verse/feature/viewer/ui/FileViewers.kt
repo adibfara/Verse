@@ -47,6 +47,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.adibfara.verse.core.designsystem.component.VerseButton
 import com.github.adibfara.verse.core.designsystem.component.VerseFloatingBar
+import com.github.adibfara.verse.core.designsystem.component.VerseGlassCircleButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
@@ -293,18 +294,15 @@ fun FullScreenImageLightbox(
                 )
             }
 
-            VerseFloatingBar(
+            VerseGlassCircleButton(
+                icon = VerseIcons.Close,
+                contentDescription = "Close",
+                onClick = onDismiss,
+                tooltip = "Close",
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(spacing.lg),
-            ) {
-                VerseIconButton(
-                    icon = VerseIcons.Close,
-                    contentDescription = "Close",
-                    onClick = onDismiss,
-                    tooltip = "Close",
-                )
-            }
+            )
 
             VerseFloatingBar(
                 modifier = Modifier

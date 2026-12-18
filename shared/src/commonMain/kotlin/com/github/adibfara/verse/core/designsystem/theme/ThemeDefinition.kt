@@ -23,6 +23,21 @@ data class ThemeDefinition(
     val name: String,
     val isDark: Boolean,
     val colors: VerseColors,
+    val isClassic: Boolean = false,
+)
+
+val VerseLightThemeDefinition = ThemeDefinition(
+    id = "verse-light",
+    name = "Verse Light",
+    isDark = false,
+    colors = VerseLightColors,
+)
+
+val VerseDarkThemeDefinition = ThemeDefinition(
+    id = "verse-dark",
+    name = "Verse Dark",
+    isDark = true,
+    colors = VerseDarkColors,
 )
 
 val LightThemeDefinition = ThemeDefinition(
@@ -30,6 +45,7 @@ val LightThemeDefinition = ThemeDefinition(
     name = "Cream",
     isDark = false,
     colors = LightColors,
+    isClassic = true,
 )
 
 val PaperThemeDefinition = ThemeDefinition(
@@ -37,6 +53,7 @@ val PaperThemeDefinition = ThemeDefinition(
     name = "Paper",
     isDark = false,
     colors = PaperColors,
+    isClassic = true,
 )
 
 val SepiaThemeDefinition = ThemeDefinition(
@@ -44,6 +61,7 @@ val SepiaThemeDefinition = ThemeDefinition(
     name = "Sepia",
     isDark = false,
     colors = SepiaColors,
+    isClassic = true,
 )
 
 val DarkThemeDefinition = ThemeDefinition(
@@ -51,6 +69,7 @@ val DarkThemeDefinition = ThemeDefinition(
     name = "Charcoal",
     isDark = true,
     colors = DarkColors,
+    isClassic = true,
 )
 
 val ObsidianThemeDefinition = ThemeDefinition(
@@ -58,9 +77,12 @@ val ObsidianThemeDefinition = ThemeDefinition(
     name = "Obsidian",
     isDark = true,
     colors = ObsidianColors,
+    isClassic = true,
 )
 
 private val AllBuiltInThemes: List<ThemeDefinition> = listOf(
+    VerseLightThemeDefinition,
+    VerseDarkThemeDefinition,
     LightThemeDefinition,
     PaperThemeDefinition,
     SepiaThemeDefinition,
@@ -70,6 +92,8 @@ private val AllBuiltInThemes: List<ThemeDefinition> = listOf(
 
 object BuiltInThemes : List<ThemeDefinition> by AllBuiltInThemes {
 
+    val VerseLight: ThemeDefinition = VerseLightThemeDefinition
+    val VerseDark: ThemeDefinition = VerseDarkThemeDefinition
     val Cream: ThemeDefinition = LightThemeDefinition
     val Paper: ThemeDefinition = PaperThemeDefinition
     val Sepia: ThemeDefinition = SepiaThemeDefinition

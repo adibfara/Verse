@@ -178,7 +178,7 @@ class TabsViewModelTest {
     }
 
     @Test
-    fun openInCurrentTabActivatesExistingTabAndRecordsHistory() {
+    fun openInCurrentTabActivatesExistingTabAndRecordsBackAndForwardHistory() {
         viewModel.onEvent(TabsEvent.Open(node("a.md")))
         viewModel.onEvent(TabsEvent.Open(node("b.md")))
         viewModel.onEvent(TabsEvent.OpenInCurrentTab(node("a.md")))
@@ -186,9 +186,37 @@ class TabsViewModelTest {
         assertEquals(listOf("a.md", "b.md"), viewModel.state.value.tabs.map { it.path.value })
         assertEquals(tabIdOf(FilePath("a.md")), viewModel.state.value.activeTabId)
         assertEquals(true, viewModel.state.value.canGoBack)
+        assertEquals(false, viewModel.state.value.canGoForward)
 
         viewModel.onEvent(TabsEvent.NavigateBack)
         assertEquals(tabIdOf(FilePath("b.md")), viewModel.state.value.activeTabId)
+        assertEquals(true, viewModel.state.value.canGoBack)
+        assertEquals(true, viewModel.state.value.canGoForward)
+
+        viewModel.onEvent(TabsEvent.NavigateBack)
+        assertEquals(tabIdOf(FilePath("a.md")), viewModel.state.value.activeTabId)
         assertEquals(false, viewModel.state.value.canGoBack)
+        assertEquals(true, viewModel.state.value.canGoForward)
+
+        viewModel.onEvent(TabsEvent.NavigateForward)
+        assertEquals(tabIdOf(FilePath("b.md")), viewModel.state.value.activeTabId)
+        assertEquals(true, viewModel.state.value.canGoBack)
+        assertEquals(true, viewModel.state.value.canGoForward)
+    }
+
+    @Test
+    fun activatingTabRecordsHistoryAndClearsForwardStack() {
+        viewModel.onEvent(TabsEvent.Open(node("a.md")))
+        viewModel.onEvent(TabsEvent.Open(node("b.md")))
+        viewModel.onEvent(TabsEvent.Open(node("c.md")))
+
+        viewModel.onEvent(TabsEvent.NavigateBack)
+        assertEquals(tabIdOf(FilePath("b.md")), viewModel.state.value.activeTabId)
+        assertEquals(true, viewModel.state.value.canGoForward)
+
+        viewModel.onEvent(TabsEvent.Activate(tabIdOf(FilePath("a.md"))))
+        assertEquals(tabIdOf(FilePath("a.md")), viewModel.state.value.activeTabId)
+        assertEquals(false, viewModel.state.value.canGoForward)
+        assertEquals(true, viewModel.state.value.canGoBack)
     }
 }

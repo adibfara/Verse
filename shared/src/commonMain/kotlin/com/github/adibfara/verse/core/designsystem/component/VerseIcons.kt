@@ -105,6 +105,12 @@ private fun PathBuilder.folderOutline() {
 
 object VerseIcons {
 
+    val ChevronLeft: ImageVector by lazy { strokeIcon("ChevronLeft") {
+        moveTo(14.5f, 6f)
+        lineTo(8.5f, 12f)
+        lineTo(14.5f, 18f)
+    } }
+
     val ChevronRight: ImageVector by lazy { strokeIcon("ChevronRight") {
         moveTo(9.5f, 6f)
         lineTo(15.5f, 12f)
@@ -261,6 +267,60 @@ object VerseIcons {
         segment(1.5f, 14f, 6.5f, 14f)
         segment(9.5f, 8f, 14.5f, 8f)
         segment(17.5f, 16f, 22.5f, 16f)
+    } }
+
+    val Settings: ImageVector by lazy { strokeIcon("Settings") {
+        circle(12f, 12f, 3f)
+        moveTo(19.4f, 15f)
+        curveTo(19.1f, 15.6f, 19.3f, 16.4f, 19.8f, 16.8f)
+        lineTo(19.9f, 16.9f)
+        curveTo(20.6f, 17.6f, 20.6f, 18.8f, 19.9f, 19.5f)
+        curveTo(19.2f, 20.2f, 18f, 20.2f, 17.3f, 19.5f)
+        lineTo(17.2f, 19.4f)
+        curveTo(16.7f, 18.9f, 15.9f, 18.8f, 15.3f, 19.1f)
+        curveTo(14.7f, 19.4f, 14.4f, 20f, 14.4f, 20.6f)
+        lineTo(14.4f, 20.8f)
+        curveTo(14.4f, 21.8f, 13.5f, 22.6f, 12.5f, 22.6f)
+        curveTo(11.5f, 22.6f, 10.6f, 21.8f, 10.6f, 20.8f)
+        lineTo(10.6f, 20.7f)
+        curveTo(10.6f, 20f, 10.1f, 19.4f, 9.4f, 19.1f)
+        curveTo(8.8f, 18.9f, 8f, 19f, 7.5f, 19.5f)
+        lineTo(7.4f, 19.6f)
+        curveTo(6.7f, 20.3f, 5.5f, 20.3f, 4.8f, 19.6f)
+        curveTo(4.1f, 18.9f, 4.1f, 17.7f, 4.8f, 17f)
+        lineTo(4.9f, 16.9f)
+        curveTo(5.4f, 16.4f, 5.5f, 15.6f, 5.2f, 15f)
+        curveTo(4.9f, 14.4f, 4.3f, 14.1f, 3.7f, 14.1f)
+        lineTo(3.5f, 14.1f)
+        curveTo(2.5f, 14.1f, 1.7f, 13.2f, 1.7f, 12.2f)
+        curveTo(1.7f, 11.2f, 2.5f, 10.3f, 3.5f, 10.3f)
+        lineTo(3.6f, 10.3f)
+        curveTo(4.3f, 10.3f, 4.9f, 9.8f, 5.2f, 9.1f)
+        curveTo(5.4f, 8.5f, 5.3f, 7.7f, 4.8f, 7.2f)
+        lineTo(4.7f, 7.1f)
+        curveTo(4f, 6.4f, 4f, 5.2f, 4.7f, 4.5f)
+        curveTo(5.4f, 3.8f, 6.6f, 3.8f, 7.3f, 4.5f)
+        lineTo(7.4f, 4.6f)
+        curveTo(7.9f, 5.1f, 8.7f, 5.2f, 9.3f, 4.9f)
+        curveTo(9.9f, 4.6f, 10.2f, 4f, 10.2f, 3.4f)
+        lineTo(10.2f, 3.2f)
+        curveTo(10.2f, 2.2f, 11.1f, 1.4f, 12.1f, 1.4f)
+        curveTo(13.1f, 1.4f, 14f, 2.2f, 14f, 3.2f)
+        lineTo(14f, 3.3f)
+        curveTo(14f, 4f, 14.5f, 4.6f, 15.2f, 4.9f)
+        curveTo(15.8f, 5.1f, 16.6f, 5f, 17.1f, 4.5f)
+        lineTo(17.2f, 4.4f)
+        curveTo(17.9f, 3.7f, 19.1f, 3.7f, 19.8f, 4.4f)
+        curveTo(20.5f, 5.1f, 20.5f, 6.3f, 19.8f, 7f)
+        lineTo(19.7f, 7.1f)
+        curveTo(19.2f, 7.6f, 19.1f, 8.4f, 19.4f, 9f)
+        curveTo(19.7f, 9.6f, 20.3f, 9.9f, 20.9f, 9.9f)
+        lineTo(21.1f, 9.9f)
+        curveTo(22.1f, 9.9f, 22.9f, 10.8f, 22.9f, 11.8f)
+        curveTo(22.9f, 12.8f, 22.1f, 13.7f, 21.1f, 13.7f)
+        lineTo(21f, 13.7f)
+        curveTo(20.3f, 13.7f, 19.7f, 14.2f, 19.4f, 15f)
+        close()
     } }
 
     val MoreVertical: ImageVector by lazy { strokeIcon("MoreVertical") {

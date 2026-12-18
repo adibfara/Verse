@@ -368,7 +368,7 @@ internal fun detectDesktopLiquidGlassSupport(osName: String, osVersion: String):
             val nativeGlass = major >= 26
             LiquidGlassSupport(
                 isSupported = true,
-                defaultEnabled = nativeGlass,
+                defaultEnabled = true,
                 usesNativeLiquidGlass = nativeGlass,
                 kind = if (nativeGlass) {
                     GlassBackdropKind.MacOsLiquidGlass
@@ -378,12 +378,19 @@ internal fun detectDesktopLiquidGlassSupport(osName: String, osVersion: String):
             )
         }
 
-        lower.contains("win") -> LiquidGlassSupport(
-            isSupported = true,
-            defaultEnabled = false,
-            usesNativeLiquidGlass = false,
-            kind = GlassBackdropKind.WindowsAcrylic,
-        )
+        lower.contains("win") -> {
+            val winMajor = Regex("""Windows\s+(\d+)""", RegexOption.IGNORE_CASE)
+                .find(osName)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull() ?: 0
+            LiquidGlassSupport(
+                isSupported = true,
+                defaultEnabled = winMajor >= 11,
+                usesNativeLiquidGlass = false,
+                kind = GlassBackdropKind.WindowsAcrylic,
+            )
+        }
 
         else -> LiquidGlassSupport()
     }

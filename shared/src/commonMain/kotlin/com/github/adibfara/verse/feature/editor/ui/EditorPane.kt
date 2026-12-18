@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
@@ -57,7 +58,11 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseVerticalScrollbar
+import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
+import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import com.github.adibfara.verse.core.markdown.DocumentSegment
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.LineMarkerKind
@@ -131,6 +136,7 @@ fun EditorPane(
     showShare: Boolean = true,
     onPickIcon: (() -> Unit)? = null,
     showHeader: Boolean = true,
+    titleTrailing: (@Composable () -> Unit)? = null,
     onDismissKeyboard: (() -> Unit)? = null,
     onVerticalScrollDelta: ((Int) -> Unit)? = null,
     onPaste: (() -> Unit)? = null,
@@ -138,6 +144,7 @@ fun EditorPane(
     dragPointerInRoot: Offset? = null,
     onUpdateDropOffset: ((Int?) -> Unit)? = null,
     onInsertLink: (() -> Unit)? = null,
+    onLongPressLink: ((String) -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     var findState by remember(state.path) { mutableStateOf<FindReplaceUiState?>(null) }
@@ -285,220 +292,289 @@ fun EditorPane(
     }
     val hasOutline = state.hasFile && state.kind == FileKind.Markdown && outline.size >= 2
 
-    Column(modifier = modifier.fillMaxSize().background(colors.surface)) {
-        if (!state.hasFile && headerLeading != null) {
-            MinimalMobileHeader(
-                leading = headerLeading,
-                title = emptyStateTitle.orEmpty(),
-                compact = compactHeader,
-            )
-            if (!compactHeader) VerseDivider()
-        }
-        if (showHeader && state.hasFile) {
-            EditorHeader(
-                breadcrumb = state.breadcrumb,
-                mode = state.mode,
-                isFavorite = state.isFavorite,
-                isLocked = state.isLocked,
-                onModeChange = { onEvent(EditorEvent.SetMode(it)) },
-                onRevealInFileManager = onRevealInFileManager,
-                onToggleFavorite = { onEvent(EditorEvent.ToggleFavorite) },
-                onToggleLock = { onEvent(EditorEvent.ToggleLock) },
-                leading = headerLeading,
-                isDarkTheme = isDarkTheme,
-                onToggleTheme = onToggleTheme,
-                showBreadcrumbPath = showBreadcrumbPath,
-                showRevealAction = showRevealAction,
-                onVoiceInput = onVoiceInput,
-                centerBreadcrumb = centerBreadcrumb,
-                onOverflowAction = { action ->
-                    when (action) {
-                        EditorOverflowAction.Find -> {
-                            openFindBar(showReplace = false)
-                            onEvent(EditorEvent.OpenFind(showReplace = false))
+    val editorHazeState = remember { HazeState() }
+
+    Box(modifier = modifier.fillMaxSize().background(colors.surface)) {
+        Column(modifier = Modifier.fillMaxSize().hazeSource(editorHazeState)) {
+            if (!state.hasFile && headerLeading != null && !compactHeader) {
+                MinimalMobileHeader(
+                    leading = headerLeading,
+                    title = emptyStateTitle.orEmpty(),
+                    compact = compactHeader,
+                )
+                VerseDivider()
+            }
+            if (showHeader && state.hasFile && !compactHeader) {
+                EditorHeader(
+                    breadcrumb = state.breadcrumb,
+                    mode = state.mode,
+                    isFavorite = state.isFavorite,
+                    isLocked = state.isLocked,
+                    onModeChange = { onEvent(EditorEvent.SetMode(it)) },
+                    onRevealInFileManager = onRevealInFileManager,
+                    onToggleFavorite = { onEvent(EditorEvent.ToggleFavorite) },
+                    onToggleLock = { onEvent(EditorEvent.ToggleLock) },
+                    leading = headerLeading,
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = onToggleTheme,
+                    showBreadcrumbPath = showBreadcrumbPath,
+                    showRevealAction = showRevealAction,
+                    onVoiceInput = onVoiceInput,
+                    centerBreadcrumb = centerBreadcrumb,
+                    onOverflowAction = { action ->
+                        when (action) {
+                            EditorOverflowAction.Find -> {
+                                openFindBar(showReplace = false)
+                                onEvent(EditorEvent.OpenFind(showReplace = false))
+                            }
+
+                            EditorOverflowAction.Replace -> {
+                                openFindBar(showReplace = true)
+                                onEvent(EditorEvent.OpenFind(showReplace = true))
+                            }
+
+                            EditorOverflowAction.Rename -> onRequestRename()
+                            EditorOverflowAction.Move -> onRequestMove()
+                            EditorOverflowAction.CopyPath -> onCopyPath()
+                            EditorOverflowAction.CopyContent -> clipboard.setText(AnnotatedString(state.value.text))
+                            EditorOverflowAction.Share -> onShare()
+                            EditorOverflowAction.Delete -> onRequestDelete()
                         }
+                    },
+                    compactActions = false,
+                    onOpenSettings = onOpenSettings,
+                    fontSize = fontSize,
+                    onAdjustFontSize = onAdjustFontSize,
+                    attachActions = if (state.kind == FileKind.Markdown && !state.isLocked) attachActions else null,
+                    showShare = showShare,
+                    hasOutline = hasOutline,
+                    onOpenOutline = { mobileOutlineOpen = true },
+                )
+                VerseDivider()
+            }
 
-                        EditorOverflowAction.Replace -> {
-                            openFindBar(showReplace = true)
-                            onEvent(EditorEvent.OpenFind(showReplace = true))
-                        }
+            state.errorMessage?.let { message ->
+                VerseText(
+                    text = message,
+                    style = VerseTheme.typography.uiSmall,
+                    color = colors.danger,
+                    maxLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onEvent(EditorEvent.DismissError) }
+                        .padding(horizontal = VerseTheme.spacing.lg, vertical = VerseTheme.spacing.sm),
+                )
+                VerseDivider()
+            }
 
-                        EditorOverflowAction.Rename -> onRequestRename()
-                        EditorOverflowAction.Move -> onRequestMove()
-                        EditorOverflowAction.CopyPath -> onCopyPath()
-                        EditorOverflowAction.CopyContent -> clipboard.setText(AnnotatedString(state.value.text))
-                        EditorOverflowAction.Share -> onShare()
-                        EditorOverflowAction.Delete -> onRequestDelete()
-                    }
-                },
-                compactActions = compactHeader,
-                onOpenSettings = onOpenSettings,
-                fontSize = fontSize,
-                onAdjustFontSize = onAdjustFontSize,
-                attachActions = if (state.kind == FileKind.Markdown && !state.isLocked) attachActions else null,
-                showShare = showShare,
-                hasOutline = hasOutline,
-                onOpenOutline = { mobileOutlineOpen = true },
-            )
-            if (!compactHeader) VerseDivider()
-        }
-
-        findState?.let { current ->
-            FindReplaceBar(
-                state = current,
-                onQueryChange = {
-                    updateMatches(it, current.replacement, current.showReplace, current.matchCase)
-                },
-                onReplacementChange = { findState = current.copy(replacement = it) },
-                onNext = { moveMatch(1) },
-                onPrevious = { moveMatch(-1) },
-                onReplace = ::replaceCurrent,
-                onReplaceAll = ::replaceAll,
-                onClose = {
-                    findState = null
-                    onEvent(EditorEvent.CloseFind)
-                    runCatching { focusRequester.requestFocus() }
-                },
-                onToggleMatchCase = {
-                    val nextMatchCase = !current.matchCase
-                    updateMatches(
-                        query = current.query,
-                        replacement = current.replacement,
-                        showReplace = current.showReplace,
-                        matchCase = nextMatchCase,
+            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (state.hasFile && !state.kind.isEditable) {
+                    EditorTitleBar(
+                        title = state.breadcrumb.lastOrNull().orEmpty(),
+                        onRename = { onEvent(EditorEvent.RequestRename(it)) },
+                        horizontalPadding = contentHorizontalPadding,
+                        readOnly = state.isLocked,
+                        icon = state.icon,
+                        onPickIcon = if (state.isLocked) null else onPickIcon,
+                        trailing = titleTrailing,
                     )
-                },
-                isLocked = state.isLocked,
-                findFocusRequester = findFocusRequester,
-                focusNonce = state.findFocusNonce + localFindFocusNonce,
-            )
-            VerseDivider()
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        !state.hasFile -> EmptyEditorPlaceholder(
+                            onNewNote = onNewNote,
+                            onQuickOpen = onQuickOpen,
+                            newNoteShortcut = newNoteShortcut,
+                            quickOpenShortcut = quickOpenShortcut,
+                        )
+
+                        state.kind == FileKind.Image -> ImageViewer(target = state.path?.value.orEmpty())
+                        state.kind == FileKind.Other -> UnsupportedFileCard(
+                            fileName = state.path?.name.orEmpty(),
+                            onOpenInDefaultApplication = onOpenInDefaultApplication,
+                            onRevealInFileManager = onRevealInFileManager,
+                        )
+
+                        else -> EditorContent(
+                            state = state,
+                            onEvent = onEvent,
+                            onOpenLink = onOpenLink,
+                            onOpenImageInNewTab = onOpenImageInNewTab,
+                            focusRequester = focusRequester,
+                            scrollPositions = scrollPositions,
+                            findMatches = activeFindMatches,
+                            activeFindMatchIndex = findState?.currentMatch ?: -1,
+                            horizontalPadding = contentHorizontalPadding,
+                            showFormatPopup = showFormatPopup,
+                            readOnly = state.isLocked,
+                            onPickIcon = if (state.isLocked) null else onPickIcon,
+                            titleTrailing = titleTrailing,
+                            topContentPadding = if (compactHeader) VerseTheme.sizes.mobileTopBarHeight else 0.dp,
+                            onVerticalScrollDelta = onVerticalScrollDelta,
+                            onPaste = onPaste,
+                            tableCellPasteSupport = tableCellPasteSupport,
+                            dragPointerInRoot = dragPointerInRoot,
+                            onUpdateDropOffset = onUpdateDropOffset,
+                            onInsertLink = attachActions?.onLinkNote,
+                            onLongPressLink = onLongPressLink,
+                        )
+                    }
+                }
+            }
+
+            if (showStatusBar && state.hasFile) {
+                EditorStatusBar(stats = state.document.stats)
+            }
+
+            if (showKeyboardToolbar && state.hasFile && state.kind == FileKind.Markdown && !state.isLocked) {
+                VerseDivider()
+                MobileFormatToolbar(
+                    state = state,
+                    onFormat = { onEvent(EditorEvent.ApplyFormat(it)) },
+                    onUndo = { onEvent(EditorEvent.Undo) },
+                    onRedo = { onEvent(EditorEvent.Redo) },
+                    onOpenLink = { target ->
+                        if (isAnchorTarget(target)) {
+                            onEvent(EditorEvent.JumpToAnchor(target))
+                        } else {
+                            onOpenLink(target)
+                        }
+                    },
+                    onAttach = onOpenMobileAttach,
+                    onInsertLink = attachActions?.onLinkNote,
+                    onDismissKeyboard = onDismissKeyboard,
+                )
+            }
         }
 
-        state.errorMessage?.let { message ->
-            VerseText(
-                text = message,
-                style = VerseTheme.typography.uiSmall,
-                color = colors.danger,
-                maxLines = 2,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onEvent(EditorEvent.DismissError) }
-                    .padding(horizontal = VerseTheme.spacing.lg, vertical = VerseTheme.spacing.sm),
-            )
-            VerseDivider()
-        }
+        CompositionLocalProvider(LocalVerseHazeState provides editorHazeState) {
+            if (compactHeader && !state.hasFile && headerLeading != null) {
+                MinimalMobileHeader(
+                    leading = headerLeading,
+                    title = emptyStateTitle.orEmpty(),
+                    compact = true,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            }
+            if (compactHeader && showHeader && state.hasFile) {
+                EditorHeader(
+                    breadcrumb = state.breadcrumb,
+                    mode = state.mode,
+                    isFavorite = state.isFavorite,
+                    isLocked = state.isLocked,
+                    onModeChange = { onEvent(EditorEvent.SetMode(it)) },
+                    onRevealInFileManager = onRevealInFileManager,
+                    onToggleFavorite = { onEvent(EditorEvent.ToggleFavorite) },
+                    onToggleLock = { onEvent(EditorEvent.ToggleLock) },
+                    leading = headerLeading,
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = onToggleTheme,
+                    showBreadcrumbPath = showBreadcrumbPath,
+                    showRevealAction = showRevealAction,
+                    onVoiceInput = onVoiceInput,
+                    centerBreadcrumb = centerBreadcrumb,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    onOverflowAction = { action ->
+                        when (action) {
+                            EditorOverflowAction.Find -> {
+                                openFindBar(showReplace = false)
+                                onEvent(EditorEvent.OpenFind(showReplace = false))
+                            }
 
-        Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (state.hasFile && !state.kind.isEditable) {
-                EditorTitleBar(
-                    title = state.breadcrumb.lastOrNull().orEmpty(),
-                    onRename = { onEvent(EditorEvent.RequestRename(it)) },
-                    horizontalPadding = contentHorizontalPadding,
-                    readOnly = state.isLocked,
-                    icon = state.icon,
-                    onPickIcon = if (state.isLocked) null else onPickIcon,
+                            EditorOverflowAction.Replace -> {
+                                openFindBar(showReplace = true)
+                                onEvent(EditorEvent.OpenFind(showReplace = true))
+                            }
+
+                            EditorOverflowAction.Rename -> onRequestRename()
+                            EditorOverflowAction.Move -> onRequestMove()
+                            EditorOverflowAction.CopyPath -> onCopyPath()
+                            EditorOverflowAction.CopyContent -> clipboard.setText(AnnotatedString(state.value.text))
+                            EditorOverflowAction.Share -> onShare()
+                            EditorOverflowAction.Delete -> onRequestDelete()
+                        }
+                    },
+                    compactActions = true,
+                    onOpenSettings = onOpenSettings,
+                    fontSize = fontSize,
+                    onAdjustFontSize = onAdjustFontSize,
+                    attachActions = if (state.kind == FileKind.Markdown && !state.isLocked) attachActions else null,
+                    showShare = showShare,
+                    hasOutline = hasOutline,
+                    onOpenOutline = { mobileOutlineOpen = true },
+                )
+            }
+            if (!compactHeader && hasOutline) {
+                val topOffset = if (titleTrailing != null) VerseTheme.sizes.mobileTopBarHeight else VerseTheme.spacing.sm
+                DocumentOutline(
+                    entries = outline,
+                    onJump = { onEvent(EditorEvent.JumpToHeading(it.offset)) },
+                    activeOffset = state.value.selection.start,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = topOffset, end = VerseTheme.spacing.sm),
+                )
+            }
+            findState?.let { current ->
+                FindReplaceBar(
+                    state = current,
+                    onQueryChange = {
+                        updateMatches(it, current.replacement, current.showReplace, current.matchCase)
+                    },
+                    onReplacementChange = { findState = current.copy(replacement = it) },
+                    onNext = { moveMatch(1) },
+                    onPrevious = { moveMatch(-1) },
+                    onReplace = ::replaceCurrent,
+                    onReplaceAll = ::replaceAll,
+                    onClose = {
+                        findState = null
+                        onEvent(EditorEvent.CloseFind)
+                        runCatching { focusRequester.requestFocus() }
+                    },
+                    onToggleMatchCase = {
+                        val nextMatchCase = !current.matchCase
+                        updateMatches(
+                            query = current.query,
+                            replacement = current.replacement,
+                            showReplace = current.showReplace,
+                            matchCase = nextMatchCase,
+                        )
+                    },
+                    isLocked = state.isLocked,
+                    findFocusRequester = findFocusRequester,
+                    focusNonce = state.findFocusNonce + localFindFocusNonce,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = if (compactHeader) VerseTheme.sizes.mobileTopBarHeight else VerseTheme.spacing.xs),
                 )
             }
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    !state.hasFile -> EmptyEditorPlaceholder(
-                        onNewNote = onNewNote,
-                        onQuickOpen = onQuickOpen,
-                        newNoteShortcut = newNoteShortcut,
-                        quickOpenShortcut = quickOpenShortcut,
-                    )
-
-                    state.kind == FileKind.Image -> ImageViewer(target = state.path?.value.orEmpty())
-                    state.kind == FileKind.Other -> UnsupportedFileCard(
-                        fileName = state.path?.name.orEmpty(),
-                        onOpenInDefaultApplication = onOpenInDefaultApplication,
-                        onRevealInFileManager = onRevealInFileManager,
-                    )
-
-                    else -> EditorContent(
-                        state = state,
-                        onEvent = onEvent,
-                        onOpenLink = onOpenLink,
-                        onOpenImageInNewTab = onOpenImageInNewTab,
-                        focusRequester = focusRequester,
-                        scrollPositions = scrollPositions,
-                        findMatches = activeFindMatches,
-                        activeFindMatchIndex = findState?.currentMatch ?: -1,
-                        horizontalPadding = contentHorizontalPadding,
-                        showFormatPopup = showFormatPopup,
-                        readOnly = state.isLocked,
-                        onPickIcon = if (state.isLocked) null else onPickIcon,
-                        onVerticalScrollDelta = onVerticalScrollDelta,
-                        onPaste = onPaste,
-                        tableCellPasteSupport = tableCellPasteSupport,
-                        dragPointerInRoot = dragPointerInRoot,
-                        onUpdateDropOffset = onUpdateDropOffset,
-                        onInsertLink = attachActions?.onLinkNote,
-                    )
-                }
-
-                if (!compactHeader && hasOutline) {
-                    DocumentOutline(
-                        entries = outline,
-                        onJump = { onEvent(EditorEvent.JumpToHeading(it.offset)) },
-                        activeOffset = state.value.selection.start,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(VerseTheme.spacing.sm),
-                    )
-                }
-
-                if (showFormattingToolbar &&
-                    state.hasFile &&
-                    state.kind == FileKind.Markdown &&
-                    !state.isLocked
-                ) {
-                    PersistentFormatToolbar(
-                        state = state,
-                        onFormat = { onEvent(EditorEvent.ApplyFormat(it)) },
-                        onUndo = { onEvent(EditorEvent.Undo) },
-                        onRedo = { onEvent(EditorEvent.Redo) },
-                        onOpenLink = { target ->
-                            if (isAnchorTarget(target)) {
-                                onEvent(EditorEvent.JumpToAnchor(target))
-                            } else {
-                                onOpenLink(target)
-                            }
-                        },
-                        attachActions = attachActions,
-                        onInsertLink = attachActions?.onLinkNote,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(VerseTheme.spacing.md),
-                    )
-                }
+            if (showFormattingToolbar &&
+                state.hasFile &&
+                state.kind == FileKind.Markdown &&
+                !state.isLocked
+            ) {
+                val statusBarInset = if (showStatusBar) VerseTheme.sizes.statusBarHeight else 0.dp
+                PersistentFormatToolbar(
+                    state = state,
+                    onFormat = { onEvent(EditorEvent.ApplyFormat(it)) },
+                    onUndo = { onEvent(EditorEvent.Undo) },
+                    onRedo = { onEvent(EditorEvent.Redo) },
+                    onOpenLink = { target ->
+                        if (isAnchorTarget(target)) {
+                            onEvent(EditorEvent.JumpToAnchor(target))
+                        } else {
+                            onOpenLink(target)
+                        }
+                    },
+                    attachActions = attachActions,
+                    onInsertLink = attachActions?.onLinkNote,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = VerseTheme.spacing.md, bottom = VerseTheme.spacing.md + statusBarInset),
+                )
             }
-        }
-
-        if (showStatusBar && state.hasFile) {
-            EditorStatusBar(stats = state.document.stats)
-        }
-
-        if (showKeyboardToolbar && state.hasFile && state.kind == FileKind.Markdown && !state.isLocked) {
-            VerseDivider()
-            MobileFormatToolbar(
-                state = state,
-                onFormat = { onEvent(EditorEvent.ApplyFormat(it)) },
-                onUndo = { onEvent(EditorEvent.Undo) },
-                onRedo = { onEvent(EditorEvent.Redo) },
-                onOpenLink = { target ->
-                    if (isAnchorTarget(target)) {
-                        onEvent(EditorEvent.JumpToAnchor(target))
-                    } else {
-                        onOpenLink(target)
-                    }
-                },
-                onAttach = onOpenMobileAttach,
-                onInsertLink = attachActions?.onLinkNote,
-                onDismissKeyboard = onDismissKeyboard,
-            )
         }
     }
 
@@ -526,9 +602,14 @@ private fun selectedSingleLineText(value: TextFieldValue): String? {
 }
 
 @Composable
-private fun MinimalMobileHeader(leading: @Composable () -> Unit, title: String, compact: Boolean) {
+private fun MinimalMobileHeader(
+    leading: @Composable () -> Unit,
+    title: String,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(if (compact) VerseTheme.sizes.mobileTopBarHeight else VerseTheme.sizes.toolbarHeight)
             .padding(horizontal = VerseTheme.spacing.sm),
@@ -560,6 +641,8 @@ private fun EditorContent(
     showFormatPopup: Boolean = true,
     readOnly: Boolean = false,
     onPickIcon: (() -> Unit)? = null,
+    titleTrailing: (@Composable () -> Unit)? = null,
+    topContentPadding: Dp = 0.dp,
     onVerticalScrollDelta: ((Int) -> Unit)? = null,
     onPaste: (() -> Unit)? = null,
     tableCellPasteSupport: TableCellPasteSupport? = null,
@@ -567,6 +650,7 @@ private fun EditorContent(
     dragPointerInRoot: Offset? = null,
     onUpdateDropOffset: ((Int?) -> Unit)? = null,
     onInsertLink: (() -> Unit)? = null,
+    onLongPressLink: ((String) -> Unit)? = null,
 ) {
     val path = state.path
     val scrollState = remember(path) {
@@ -640,7 +724,7 @@ private fun EditorContent(
                     .padding(
                         start = horizontalPadding,
                         end = horizontalPadding,
-                        top = VerseTheme.spacing.sm,
+                        top = VerseTheme.spacing.sm + topContentPadding,
                         bottom = VerseTheme.spacing.lg,
                     ),
             ) {
@@ -659,6 +743,7 @@ private fun EditorContent(
                 readOnly = readOnly,
                 icon = state.icon,
                 onPickIcon = onPickIcon,
+                trailing = titleTrailing,
             )
             val baseSegments = remember(state.document, state.kind, state.mode) {
                 if (state.mode != EditorMode.Raw && state.kind == FileKind.Markdown) {
@@ -755,6 +840,7 @@ private fun EditorContent(
                             scrollState = scrollState,
                             fieldTopPx = { fieldTopPx.floatValue },
                             onInsertLink = onInsertLink,
+                            onLongPressLink = onLongPressLink,
                         )
                     } else {
                         val fullText = state.value.text
@@ -925,6 +1011,7 @@ private fun EditorContent(
                                         scrollState = scrollState,
                                         fieldTopPx = { segmentTopPx.floatValue },
                                         onInsertLink = onInsertLink,
+                                        onLongPressLink = onLongPressLink,
                                     )
                                 }
 
@@ -933,6 +1020,7 @@ private fun EditorContent(
                                         data = segment.data,
                                         readOnly = readOnly,
                                         onOpenLink = openLink,
+                                        onOpenImageInNewTab = onOpenImageInNewTab,
                                         pasteSupport = tableCellPasteSupport,
                                         onDataChange = { updated ->
                                             onEvent(EditorEvent.ReplaceRange(segment.range, updated.toMarkdown()))
@@ -1165,10 +1253,13 @@ private fun PersistentFormatToolbar(
     Row(
         modifier = modifier
             .testTag(VerseTestTags.PersistentFormatToolbar)
-            .background(colors.surfaceRaised, VerseTheme.shapes.medium)
-            .border(sizes.borderWidth, colors.border, VerseTheme.shapes.medium)
+            .verseGlassSurface(
+                shape = VerseTheme.shapes.pill,
+                elevated = true,
+                elevation = VerseTheme.elevation.popup,
+            )
             .horizontalScroll(rememberScrollState())
-            .padding(spacing.xxs),
+            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {

@@ -170,6 +170,7 @@ fun RenderedMarkdownField(
     scrollState: ScrollState? = null,
     fieldTopPx: () -> Float = { 0f },
     onInsertLink: (() -> Unit)? = null,
+    onLongPressLink: ((String) -> Unit)? = null,
 ) {
     MaskedMarkdownField(
         value = value,
@@ -201,6 +202,7 @@ fun RenderedMarkdownField(
         scrollState = scrollState,
         fieldTopPx = fieldTopPx,
         onInsertLink = onInsertLink,
+        onLongPressLink = onLongPressLink,
     )
 }
 
@@ -236,6 +238,7 @@ private fun MaskedMarkdownField(
     scrollState: ScrollState? = null,
     fieldTopPx: () -> Float = { 0f },
     onInsertLink: (() -> Unit)? = null,
+    onLongPressLink: ((String) -> Unit)? = null,
 ) {
     val styles = rememberMarkdownStyles()
     val colors = VerseTheme.colors
@@ -244,7 +247,7 @@ private fun MaskedMarkdownField(
     val clipboard = LocalClipboardManager.current
     val imageLoader = LocalSpaceImageLoader.current
     val edits = remember(document) {
-        maskEditsFor(document, reflowSoftBreaks = true)
+        maskEditsFor(document)
     }
     val masked = remember(document, edits, value.text) {
         maskDocument(document, edits, value.text)
@@ -289,6 +292,7 @@ private fun MaskedMarkdownField(
     val currentValueChange = rememberUpdatedState(onValueChange)
     val currentToggleTask = rememberUpdatedState(onToggleTask)
     val currentOpenLink = rememberUpdatedState(onOpenLink)
+    val currentLongPressLink = rememberUpdatedState(onLongPressLink)
     val currentBackspaceAtStart = rememberUpdatedState(onBackspaceAtStart)
     val currentFormat = rememberUpdatedState(onFormat)
     val currentUndo = rememberUpdatedState(onUndo)
@@ -313,6 +317,9 @@ private fun MaskedMarkdownField(
                 },
                 onToggleTask = { range, checked -> currentToggleTask.value(range, checked) },
                 onOpenLink = { target -> currentOpenLink.value(target) },
+                onLongPressLink = onLongPressLink?.let {
+                    { target -> currentLongPressLink.value?.invoke(target) }
+                },
                 onCopyCode = { block ->
                     clipboard.setText(AnnotatedString(block.code))
                     copiedBlockStart.value = block.range.start
@@ -471,9 +478,16 @@ private fun MaskedMarkdownField(
     val bodyLineHeightPx = editorBody.lineHeightPx(density)
     val keyboardInset = rememberImeBottomPx()
     val bringCaretIntoView = remember { BringIntoViewRequester() }
+    val caretScrollState = remember { CaretScrollState() }
     val highlight = remember { RevealHighlight() }
     val highlightScope = rememberCoroutineScope()
     var isFocused by remember { mutableStateOf(false) }
+    val currentMaskedForScroll = rememberUpdatedState(masked)
+    val currentViewportPxForScroll = rememberUpdatedState(viewportPx)
+    val currentKeyboardInsetForScroll = rememberUpdatedState(keyboardInset)
+    val currentRevealRequestForScroll = rememberUpdatedState(revealRequest)
+    val currentIsFocusedForScroll = rememberUpdatedState(isFocused)
+    val currentFieldTopForScroll = rememberUpdatedState(fieldTopPx)
     val textToolbar = LocalTextToolbar.current
     DisposableEffect(textToolbar, isFocused, readOnly, onPaste) {
         val popupToolbar = textToolbar as? PopupTextToolbar
@@ -501,6 +515,7 @@ private fun MaskedMarkdownField(
         caretMargin = caretMargin,
         bodyLineHeightPx = bodyLineHeightPx,
         lastPointerTap = lastPointerTap,
+        caretScrollState = caretScrollState,
         bringCaretIntoView = bringCaretIntoView,
         highlight = highlight,
         highlightScope = highlightScope,
@@ -599,7 +614,28 @@ private fun MaskedMarkdownField(
                 cursorBrush = cursorBrush,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 visualTransformation = transformation,
-                onTextLayout = { layout.value = it },
+                onTextLayout = { result ->
+                    layout.value = result
+                    val latestValue = currentValue.value
+                    val latestMasked = currentMaskedForScroll.value
+                    val caret = latestValue.selection.end
+                    applyCaretScrollSync(
+                        activeCaret = caret,
+                        transformedCaret = latestMasked.mask.originalToTransformed(caret),
+                        expectedText = latestMasked.mask.transformedText,
+                        result = result,
+                        viewportPx = currentViewportPxForScroll.value,
+                        keyboardInset = currentKeyboardInsetForScroll.value,
+                        revealRequest = currentRevealRequestForScroll.value,
+                        isFocused = currentIsFocusedForScroll.value,
+                        scrollState = scrollState,
+                        fieldTopPx = currentFieldTopForScroll.value(),
+                        caretMargin = caretMargin,
+                        bodyLineHeightPx = bodyLineHeightPx,
+                        lastPointerTap = lastPointerTap,
+                        caretScrollState = caretScrollState,
+                    )
+                },
                 readOnly = readOnly,
             )
         }
@@ -886,6 +922,11 @@ fun RawMarkdownField(
     val highlight = remember { RevealHighlight() }
     val highlightScope = rememberCoroutineScope()
     var isFocused by remember { mutableStateOf(false) }
+    val caretScrollState = remember { CaretScrollState() }
+    val currentKeyboardInsetForScroll = rememberUpdatedState(keyboardInset)
+    val currentRevealRequestForScroll = rememberUpdatedState(revealRequest)
+    val currentIsFocusedForScroll = rememberUpdatedState(isFocused)
+    val currentFieldTopForScroll = rememberUpdatedState(fieldTopPx)
     val textToolbar = LocalTextToolbar.current
     DisposableEffect(textToolbar, isFocused, readOnly, onPaste) {
         val popupToolbar = textToolbar as? PopupTextToolbar
@@ -913,6 +954,7 @@ fun RawMarkdownField(
         caretMargin = caretMargin,
         bodyLineHeightPx = bodyLineHeightPx,
         lastPointerTap = lastPointerTap,
+        caretScrollState = caretScrollState,
         bringCaretIntoView = bringCaretIntoView,
         highlight = highlight,
         highlightScope = highlightScope,
@@ -995,7 +1037,27 @@ fun RawMarkdownField(
             cursorBrush = SolidColor(colors.caret),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             visualTransformation = rawTransformation,
-            onTextLayout = { layout.value = it },
+            onTextLayout = { result ->
+                layout.value = result
+                val latestValue = currentValue.value
+                val caret = latestValue.selection.end
+                applyCaretScrollSync(
+                    activeCaret = caret,
+                    transformedCaret = caret,
+                    expectedText = latestValue.text,
+                    result = result,
+                    viewportPx = currentViewportPx.value,
+                    keyboardInset = currentKeyboardInsetForScroll.value,
+                    revealRequest = currentRevealRequestForScroll.value,
+                    isFocused = currentIsFocusedForScroll.value,
+                    scrollState = scrollState,
+                    fieldTopPx = currentFieldTopForScroll.value(),
+                    caretMargin = caretMargin,
+                    bodyLineHeightPx = bodyLineHeightPx,
+                    lastPointerTap = lastPointerTap,
+                    caretScrollState = caretScrollState,
+                )
+            },
             readOnly = readOnly,
         )
     }
@@ -1081,8 +1143,9 @@ private fun Modifier.markdownTaps(
     onTapOffset: (Int) -> Unit,
     onToggleTask: (MdRange, Boolean) -> Unit,
     onOpenLink: (String) -> Unit,
+    onLongPressLink: ((String) -> Unit)? = null,
     onCopyCode: (MdCodeBlock) -> Unit,
-): Modifier = pointerInput(toggleOnText) {
+): Modifier = pointerInput(toggleOnText, onLongPressLink != null) {
     val slop = viewConfiguration.touchSlop
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1094,6 +1157,43 @@ private fun Modifier.markdownTaps(
         if (target is TapTarget.Link || target is TapTarget.Image) {
             var last = down.position
             var travelled = 0f
+            val linkTarget = when (target) {
+                is TapTarget.Link -> target.link.target
+                is TapTarget.Image -> target.image.linkTarget ?: target.image.target
+                else -> null
+            }
+            if (onLongPressLink != null && linkTarget != null) {
+                val liftedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                        travelled += (change.position - last).getDistance()
+                        last = change.position
+                        if (travelled > slop) return@withTimeoutOrNull true
+                        if (!change.pressed) {
+                            val hasNavModifier = event.keyboardModifiers.isCtrlPressed ||
+                                event.keyboardModifiers.isMetaPressed
+                            if (hasNavModifier && targetAt(masked, layout, last, toggleOnText) == target) {
+                                change.consume()
+                                onOpenLink(linkTarget)
+                            }
+                            return@withTimeoutOrNull true
+                        }
+                    }
+                    @Suppress("UNREACHABLE_CODE")
+                    false
+                }
+                if (liftedEarly == null && travelled <= slop) {
+                    onLongPressLink(linkTarget)
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        change.consume()
+                        if (!change.pressed) break
+                    }
+                }
+                return@awaitEachGesture
+            }
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
@@ -1105,11 +1205,7 @@ private fun Modifier.markdownTaps(
                         event.keyboardModifiers.isMetaPressed
                     if (hasNavModifier && targetAt(masked, layout, last, toggleOnText) == target) {
                         change.consume()
-                        when (target) {
-                            is TapTarget.Link -> onOpenLink(target.link.target)
-                            is TapTarget.Image -> onOpenLink(target.image.linkTarget ?: target.image.target)
-                            else -> Unit
-                        }
+                        if (linkTarget != null) onOpenLink(linkTarget)
                     }
                     return@awaitEachGesture
                 }
@@ -1658,26 +1754,6 @@ private fun Modifier.drawBlockDecorations(
     }
 
     drawContent()
-
-    if (limit > 0) {
-        masked.styles.forEach { styled ->
-            if (styled.kind != StyleKind.Heading1) return@forEach
-            val range = masked.transformedRangeOf(styled.range)
-            if (range.length <= 0) return@forEach
-            val endOffset = (range.end - 1).coerceIn(0, limit)
-            val lastLine = layout.getLineForOffset(endOffset)
-            if (lastLine < visibleLines.first || lastLine > visibleLines.last) return@forEach
-            val baseline = layout.getLineBaseline(lastLine)
-            val bottom = layout.getLineBottom(lastLine)
-            val y = (bottom - headingDividerInsetPx).coerceAtLeast(baseline + headingDividerStrokePx)
-            drawLine(
-                color = headingDivider,
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = headingDividerStrokePx,
-            )
-        }
-    }
 
     val copiedStart = copiedBlockStartOf()
     masked.codeBlocks.forEach { block ->
@@ -2345,6 +2421,88 @@ private data class CaretScrollKey(
     val caretTopInScroll: Float,
 )
 
+private class CaretScrollState {
+    var previousCaretTopPx: Float? = null
+    var lastRevealId: Int? = null
+    var lastStateKey: CaretScrollKey? = null
+}
+
+private fun applyCaretScrollSync(
+    activeCaret: Int,
+    transformedCaret: Int,
+    expectedText: String,
+    result: TextLayoutResult,
+    viewportPx: Float,
+    keyboardInset: Int,
+    revealRequest: RevealRequest?,
+    isFocused: Boolean,
+    scrollState: ScrollState?,
+    fieldTopPx: Float,
+    caretMargin: Float,
+    bodyLineHeightPx: Float,
+    lastPointerTap: MutableState<Boolean>,
+    caretScrollState: CaretScrollState,
+) {
+    if (scrollState == null) return
+    if (result.layoutInput.text.text != expectedText) return
+    if (!isFocused && keyboardInset <= 0) {
+        caretScrollState.previousCaretTopPx = null
+        caretScrollState.lastStateKey = null
+        return
+    }
+    val reveal = revealRequest?.takeIf {
+        it.id != caretScrollState.lastRevealId && it.offset == activeCaret && viewportPx > 0f
+    }
+    if (reveal != null) return
+
+    val offset = transformedCaret.coerceIn(0, result.layoutInput.text.length)
+    val line = result.getLineForOffset(offset)
+    val lineTop = result.getLineTop(line)
+    val lineBottom = result.getLineBottom(line)
+    val caretTopInScroll = fieldTopPx + lineTop
+    val caretBottomInScroll = fieldTopPx + lineBottom
+    val lineHeight = (lineBottom - lineTop).coerceAtLeast(bodyLineHeightPx)
+    val key = CaretScrollKey(
+        activeCaret = activeCaret,
+        expectedText = expectedText,
+        viewportPx = viewportPx,
+        keyboardInset = keyboardInset,
+        isFocused = isFocused,
+        caretTopInScroll = caretTopInScroll,
+    )
+    if (caretScrollState.lastStateKey == key) return
+
+    val isMobile = currentPlatformKind() == PlatformKind.Mobile
+    val target = computeCaretScrollTarget(
+        currentScroll = scrollState.value,
+        maxScroll = scrollState.maxValue,
+        viewportPx = viewportPx,
+        caretTopPx = caretTopInScroll,
+        caretBottomPx = caretBottomInScroll,
+        lineHeightPx = lineHeight,
+        previousCaretTopPx = caretScrollState.previousCaretTopPx,
+        isPointerTap = lastPointerTap.value,
+        isMobile = isMobile,
+        marginPx = caretMargin,
+    )
+    if (target == null) {
+        caretScrollState.previousCaretTopPx = caretTopInScroll
+        lastPointerTap.value = false
+        caretScrollState.lastStateKey = key
+        return
+    }
+    val before = scrollState.value
+    scrollState.dispatchRawDelta((target - before).toFloat())
+    val applied = scrollState.value - before
+    lastPointerTap.value = false
+    if (scrollState.value == target) {
+        caretScrollState.previousCaretTopPx = caretTopInScroll
+        caretScrollState.lastStateKey = key
+    } else {
+        caretScrollState.previousCaretTopPx = (caretScrollState.previousCaretTopPx ?: caretTopInScroll) + applied
+    }
+}
+
 @Composable
 private fun CaretScrollTracker(
     activeCaret: Int,
@@ -2361,13 +2519,11 @@ private fun CaretScrollTracker(
     caretMargin: Float,
     bodyLineHeightPx: Float,
     lastPointerTap: MutableState<Boolean>,
+    caretScrollState: CaretScrollState,
     bringCaretIntoView: BringIntoViewRequester,
     highlight: RevealHighlight,
     highlightScope: CoroutineScope,
 ) {
-    val previousCaretTopPx = remember { mutableStateOf<Float?>(null) }
-    val lastReveal = remember { mutableStateOf<Int?>(null) }
-    val lastStateKey = remember { mutableStateOf<CaretScrollKey?>(null) }
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
 
     LaunchedEffect(activeCaret, expectedText, layout, viewportPx, keyboardInset, revealRequest, isFocused) {
@@ -2383,7 +2539,7 @@ private fun CaretScrollTracker(
         val lineHeight = (lineBottom - lineTop).coerceAtLeast(bodyLineHeightPx)
 
         val reveal = revealRequest?.takeIf {
-            it.id != lastReveal.value && it.offset == activeCaret && viewportPx > 0f
+            it.id != caretScrollState.lastRevealId && it.offset == activeCaret && viewportPx > 0f
         }
         if (reveal != null) {
             val lineRange = lineRangeAt(originalText, activeCaret)
@@ -2395,10 +2551,10 @@ private fun CaretScrollTracker(
                 val caret = plainCaretBoundsOf(result, offset, caretMargin)
                 bringCaretIntoView.bringIntoView(caret.copy(bottom = caret.top + viewportPx))
             }
-            lastReveal.value = reveal.id
-            previousCaretTopPx.value = caretTopInScroll
+            caretScrollState.lastRevealId = reveal.id
+            caretScrollState.previousCaretTopPx = caretTopInScroll
             lastPointerTap.value = false
-            lastStateKey.value = CaretScrollKey(
+            caretScrollState.lastStateKey = CaretScrollKey(
                 activeCaret = activeCaret,
                 expectedText = expectedText,
                 viewportPx = viewportPx,
@@ -2410,8 +2566,8 @@ private fun CaretScrollTracker(
         }
 
         if (!isFocused && keyboardInset <= 0) {
-            previousCaretTopPx.value = null
-            lastStateKey.value = null
+            caretScrollState.previousCaretTopPx = null
+            caretScrollState.lastStateKey = null
             return@LaunchedEffect
         }
 
@@ -2423,8 +2579,8 @@ private fun CaretScrollTracker(
             isFocused = isFocused,
             caretTopInScroll = caretTopInScroll,
         )
-        if (lastStateKey.value == key) return@LaunchedEffect
-        lastStateKey.value = key
+        if (caretScrollState.lastStateKey == key) return@LaunchedEffect
+        caretScrollState.lastStateKey = key
 
         if (scrollState != null) {
             val target = computeCaretScrollTarget(
@@ -2434,18 +2590,18 @@ private fun CaretScrollTracker(
                 caretTopPx = caretTopInScroll,
                 caretBottomPx = caretBottomInScroll,
                 lineHeightPx = lineHeight,
-                previousCaretTopPx = previousCaretTopPx.value,
+                previousCaretTopPx = caretScrollState.previousCaretTopPx,
                 isPointerTap = lastPointerTap.value,
                 isMobile = isMobile,
                 marginPx = caretMargin,
             )
-            previousCaretTopPx.value = caretTopInScroll
+            caretScrollState.previousCaretTopPx = caretTopInScroll
             lastPointerTap.value = false
             if (target != null) {
                 scrollState.scrollTo(target)
             }
         } else {
-            previousCaretTopPx.value = caretTopInScroll
+            caretScrollState.previousCaretTopPx = caretTopInScroll
             lastPointerTap.value = false
             bringCaretIntoView.bringIntoView(plainCaretBoundsOf(result, offset, caretMargin))
         }

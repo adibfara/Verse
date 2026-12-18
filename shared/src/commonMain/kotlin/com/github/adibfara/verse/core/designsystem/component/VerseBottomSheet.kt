@@ -105,19 +105,17 @@ fun VerseBottomSheet(
                     Column(
                         modifier = modifier
                             .fillMaxWidth()
-                            .shadow(
-                                elevation = VerseTheme.elevation.overlay,
+                            .verseGlassSurface(
                                 shape = shapes.bottomSheet,
-                                ambientColor = colors.shadow,
-                                spotColor = colors.shadow,
+                                elevated = true,
+                                heavy = true,
+                                elevation = VerseTheme.elevation.overlay,
                             )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = {},
                             )
-                            .background(colors.surfaceRaised, shapes.bottomSheet)
-                            .border(sizes.borderWidth, colors.border, shapes.bottomSheet)
                             .navigationBarsPadding()
                             .padding(bottom = spacing.md),
                     ) {

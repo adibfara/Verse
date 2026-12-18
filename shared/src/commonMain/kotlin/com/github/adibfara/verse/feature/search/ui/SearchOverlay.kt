@@ -66,6 +66,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseKeycap
 import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
 import com.github.adibfara.verse.core.designsystem.component.VerseSegmentedControl
 import com.github.adibfara.verse.core.designsystem.component.VerseText
+import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.platform.PlatformKind
@@ -213,15 +214,13 @@ fun SearchOverlay(
                             scaleX = enterScale
                             scaleY = enterScale
                         }
-                        .shadow(
-                            elevation = VerseTheme.elevation.overlay,
+                        .verseGlassSurface(
                             shape = shapes.large,
-                            ambientColor = colors.shadow,
-                            spotColor = colors.shadow,
+                            elevated = true,
+                            heavy = true,
+                            elevation = VerseTheme.elevation.overlay,
+                            borderColor = colors.borderStrong,
                         )
-                        .clip(shapes.large)
-                        .background(colors.surfaceRaised, shapes.large)
-                        .border(VerseTheme.sizes.borderWidth, colors.borderStrong, shapes.large)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,

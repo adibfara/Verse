@@ -49,6 +49,15 @@ fun fileContextMenuEntries(
     val node = target.node
     val slotFourIsLink = !node.isDirectory && canLinkInCurrentNote
     return buildList {
+        if (isMobile && !node.isDirectory) {
+            add(
+                MenuEntry.Action(
+                    label = "Open in new tab",
+                    icon = VerseIcons.ExternalLink,
+                    onClick = { onEvent(ExplorerEvent.OpenInNewTab(node)) },
+                ),
+            )
+        }
         if (!isMobile && !node.isDirectory) {
             add(
                 MenuEntry.Action(

@@ -1029,4 +1029,47 @@ class EditorFormattingTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun typingAfterEnterAtEndOfSentencePreservesNewlineAfterReparse() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(main)
+        try {
+            val dispatchers = TestDispatchers(main)
+            val settingsStore = SettingsStore(
+                storage = InMemoryFileStorage(),
+                appPaths = TestAppPaths(),
+                dispatchers = dispatchers,
+                scope = CoroutineScope(main),
+            )
+            val fileSystem = InMemorySpaceFileSystem(seed = mapOf(NotePath to ""))
+            val spaceRepository = SpaceRepository(
+                fileSystemFactory = SingleFileSystemFactory(fileSystem),
+                locationResolver = TestLocationResolver(),
+                settingsStore = settingsStore,
+            )
+            spaceRepository.openFolder("memory://space")
+            val viewModel = EditorViewModel(spaceRepository, settingsStore, dispatchers)
+            viewModel.onEvent(EditorEvent.Open(FilePath(NotePath), FileKind.Markdown))
+            advanceUntilIdle()
+
+            val afterEnter = "Hello world.\n"
+            viewModel.onEvent(
+                EditorEvent.TextChanged(TextFieldValue(afterEnter, TextRange(afterEnter.length))),
+            )
+            val afterTyping = "Hello world.\nNext line"
+            viewModel.onEvent(
+                EditorEvent.TextChanged(TextFieldValue(afterTyping, TextRange(afterTyping.length))),
+            )
+            advanceTimeBy(150)
+            advanceUntilIdle()
+
+            val state = viewModel.state.value
+            assertEquals(afterTyping, state.document.text)
+            val rendered = renderedTextOf(state)
+            assertEquals("Hello world.\nNext line", rendered)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 }

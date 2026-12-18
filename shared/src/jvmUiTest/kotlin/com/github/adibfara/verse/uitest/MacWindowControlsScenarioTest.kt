@@ -44,7 +44,7 @@ class MacWindowControlsScenarioTest {
 
         assertTrue(closeBounds.left < minimiseBounds.left, "Expected Close before Minimise: $closeBounds vs $minimiseBounds")
         assertTrue(minimiseBounds.left < maximiseBounds.left, "Expected Minimise before Maximise: $minimiseBounds vs $maximiseBounds")
-        assertTrue(maximiseBounds.left < sidebarBounds.left, "Expected Maximise before Toggle sidebar: $maximiseBounds vs $sidebarBounds")
+        assertTrue(maximiseBounds.top < sidebarBounds.top, "Expected Toggle sidebar inside toolbar below traffic lights: $maximiseBounds vs $sidebarBounds")
 
         step("01-macos-desktop-shell")
     }

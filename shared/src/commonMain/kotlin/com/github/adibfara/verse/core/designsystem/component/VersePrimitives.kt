@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,10 +31,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -45,10 +48,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
 
 private const val TooltipShowDelayMillis = 420L
@@ -257,23 +264,170 @@ private class TooltipPositionProvider(
 }
 
 @Composable
+fun Modifier.verseGlassSurface(
+    shape: Shape = VerseTheme.shapes.pill,
+    elevated: Boolean = false,
+    heavy: Boolean = false,
+    elevation: Dp = VerseTheme.elevation.subtle,
+    borderColor: Color = VerseTheme.colors.glassBorder,
+): Modifier {
+    val colors = VerseTheme.colors
+    val hazeState = VerseTheme.hazeState
+    val fill = if (elevated) colors.glassSurfaceElevated else colors.glassSurface
+    val sheen = Brush.verticalGradient(
+        colors = listOf(colors.glassHighlight, colors.glassHighlight.copy(alpha = 0f)),
+    )
+    val backdropModifier = if (hazeState != null) {
+        val tintAlpha = when {
+            heavy -> 0.36f
+            elevated -> 0.30f
+            else -> 0.24f
+        }
+        val blur = if (heavy) 28.dp else 20.dp
+        Modifier.hazeEffect(
+            state = hazeState,
+            style = HazeStyle(
+                backgroundColor = fill,
+                tint = HazeTint(fill.copy(alpha = tintAlpha)),
+                blurRadius = blur,
+            ),
+        )
+    } else {
+        Modifier.background(fill, shape)
+    }
+    return this
+        .shadow(
+            elevation = elevation,
+            shape = shape,
+            ambientColor = colors.shadow,
+            spotColor = colors.shadow,
+        )
+        .clip(shape)
+        .then(backdropModifier)
+        .background(sheen, shape)
+        .border(VerseTheme.sizes.borderWidth, borderColor, shape)
+}
+
+@Composable
+fun VerseGlassCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    selectedIcon: ImageVector? = null,
+    iconSize: Dp = VerseTheme.sizes.iconSmall,
+    tooltip: String? = null,
+    shortcut: String? = null,
+    focusable: Boolean = true,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val colors = VerseTheme.colors
+    val motion = VerseTheme.motion
+    val hazeState = VerseTheme.hazeState
+    val targetBackground = when {
+        !enabled -> colors.glassSurface
+        pressed -> colors.surfaceSelected
+        hovered -> colors.surfaceHover
+        else -> colors.glassSurfaceElevated
+    }
+    val targetTint = when {
+        !enabled -> colors.textMuted.copy(alpha = 0.45f)
+        selected -> colors.accent
+        hovered -> colors.textPrimary
+        else -> colors.textSecondary
+    }
+    val targetBorder = when {
+        selected -> colors.accent.copy(alpha = 0.65f)
+        hovered -> colors.borderStrong
+        else -> colors.glassBorder
+    }
+    val background by animateColorAsState(
+        targetValue = targetBackground,
+        animationSpec = tween(motion.fastMillis),
+    )
+    val tint by animateColorAsState(
+        targetValue = targetTint,
+        animationSpec = tween(motion.fastMillis),
+    )
+    val border by animateColorAsState(
+        targetValue = targetBorder,
+        animationSpec = tween(motion.fastMillis),
+    )
+
+    var showTooltip by remember { mutableStateOf(false) }
+    LaunchedEffect(hovered, pressed, enabled, tooltip) {
+        if (tooltip != null && hovered && !pressed && enabled) {
+            delay(TooltipShowDelayMillis)
+            showTooltip = true
+        } else {
+            showTooltip = false
+        }
+    }
+
+    val circleBackdrop = if (hazeState != null) {
+        Modifier.hazeEffect(
+            state = hazeState,
+            style = HazeStyle(
+                backgroundColor = background,
+                tint = HazeTint(background.copy(alpha = 0.28f)),
+                blurRadius = 20.dp,
+            ),
+        )
+    } else {
+        Modifier.background(background, CircleShape)
+    }
+
+    Box(
+        modifier = modifier
+            .size(VerseTheme.sizes.actionCircleSize)
+            .shadow(
+                elevation = VerseTheme.elevation.subtle,
+                shape = CircleShape,
+                ambientColor = colors.shadow,
+                spotColor = colors.shadow,
+            )
+            .clip(CircleShape)
+            .then(circleBackdrop)
+            .border(VerseTheme.sizes.borderWidth, border, CircleShape)
+            .hoverable(interactionSource, enabled)
+            .then(if (focusable) Modifier else Modifier.focusProperties { canFocus = false })
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        VerseIcon(
+            icon = if (selected) selectedIcon ?: icon else icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            size = iconSize,
+        )
+        if (showTooltip && tooltip != null) {
+            VerseTooltipPopup(label = tooltip, shortcut = shortcut)
+        }
+    }
+}
+
+@Composable
 fun VerseFloatingBar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val colors = VerseTheme.colors
-    val shape = VerseTheme.shapes.round
     Row(
         modifier = modifier
             .height(VerseTheme.sizes.floatingBarHeight)
-            .shadow(
+            .verseGlassSurface(
+                shape = VerseTheme.shapes.round,
+                elevated = true,
                 elevation = VerseTheme.elevation.popup,
-                shape = shape,
-                ambientColor = colors.shadow,
-                spotColor = colors.shadow,
             )
-            .background(colors.surfaceRaised, shape)
-            .border(VerseTheme.sizes.borderWidth, colors.border, shape)
             .padding(horizontal = VerseTheme.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
@@ -355,4 +509,72 @@ fun VerseEdgeFadeScrim(
             .height(height)
             .background(Brush.verticalGradient(*stops)),
     )
+}
+
+@Composable
+fun VerseGlassSegmentedBar(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = VerseTheme.colors
+    val shapes = VerseTheme.shapes
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val motion = VerseTheme.motion
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(sizes.pillToolbarHeight)
+            .verseGlassSurface(shape = shapes.pill)
+            .padding(spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+    ) {
+        options.forEachIndexed { index, label ->
+            val isSelected = index == selectedIndex
+            val interactionSource = remember { MutableInteractionSource() }
+            val hovered by interactionSource.collectIsHoveredAsState()
+            val pressed by interactionSource.collectIsPressedAsState()
+            val bg by animateColorAsState(
+                targetValue = when {
+                    isSelected -> colors.surfaceSelected
+                    pressed -> colors.surfaceSelected
+                    hovered -> colors.surfaceHover
+                    else -> colors.surfaceHover.copy(alpha = 0f)
+                },
+                animationSpec = tween(motion.fastMillis),
+            )
+            val borderColor by animateColorAsState(
+                targetValue = if (isSelected) colors.glassBorder else colors.glassBorder.copy(alpha = 0f),
+                animationSpec = tween(motion.fastMillis),
+            )
+            val textColor by animateColorAsState(
+                targetValue = if (isSelected || hovered) colors.textPrimary else colors.textSecondary,
+                animationSpec = tween(motion.fastMillis),
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(bg, shapes.tab)
+                    .border(sizes.borderWidth, borderColor, shapes.tab)
+                    .hoverable(interactionSource)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onSelect(index) },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                VerseText(
+                    text = label,
+                    style = VerseTheme.typography.uiSmall,
+                    color = textColor,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }

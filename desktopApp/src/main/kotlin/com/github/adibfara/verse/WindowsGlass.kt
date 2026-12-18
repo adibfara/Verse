@@ -68,6 +68,7 @@ suspend fun Window.applyWindowsGlass(
     enabled: Boolean,
     isDarkTheme: Boolean,
     isMaximized: Boolean,
+    tintArgb: Int = 0,
 ) {
     if (!isWindowsOs()) return
     val dwm = withContext(Dispatchers.IO) { cachedDwmBackdropLibrary } ?: return
@@ -101,11 +102,22 @@ suspend fun Window.applyWindowsGlass(
                 4,
             )
             if (result != 0 && user32 != null) {
+                val gradient = if (tintArgb != 0) {
+                    val alpha = if (isDarkTheme) 0x55 else 0x44
+                    val blue = (tintArgb and 0xFF) shl 16
+                    val green = ((tintArgb ushr 8) and 0xFF) shl 8
+                    val red = (tintArgb ushr 16) and 0xFF
+                    (alpha shl 24) or blue or green or red
+                } else if (isDarkTheme) {
+                    AcrylicTintDark
+                } else {
+                    AcrylicTintLight
+                }
                 applyAccentPolicy(
                     user32 = user32,
                     hwnd = hwnd,
                     accentState = AccentEnableAcrylicBlurBehind,
-                    gradientColor = if (isDarkTheme) AcrylicTintDark else AcrylicTintLight,
+                    gradientColor = gradient,
                 )
             }
         } else {

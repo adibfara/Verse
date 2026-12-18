@@ -12,9 +12,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import dev.chrisbanes.haze.HazeState
 
 val LocalVerseColors: ProvidableCompositionLocal<VerseColors> =
-    staticCompositionLocalOf { LightColors }
+    staticCompositionLocalOf { VerseLightColors }
 
 val LocalVerseTypography: ProvidableCompositionLocal<VerseTypography> =
     staticCompositionLocalOf { VerseTypography() }
@@ -39,6 +40,9 @@ val LocalVerseLiquidGlass: ProvidableCompositionLocal<Boolean> =
 
 val LocalVerseIsDark: ProvidableCompositionLocal<Boolean> =
     staticCompositionLocalOf { false }
+
+val LocalVerseHazeState: ProvidableCompositionLocal<HazeState?> =
+    staticCompositionLocalOf { null }
 
 object VerseTheme {
     val colors: VerseColors
@@ -67,15 +71,18 @@ object VerseTheme {
 
     val isDark: Boolean
         @Composable get() = LocalVerseIsDark.current
+
+    val hazeState: HazeState?
+        @Composable get() = LocalVerseHazeState.current
 }
 
 @Composable
 fun resolveTheme(mode: ThemeMode, themeId: String? = null): ThemeDefinition {
     BuiltInThemes.byId(themeId)?.let { return it }
     return when (mode) {
-        ThemeMode.Light -> LightThemeDefinition
-        ThemeMode.Dark -> DarkThemeDefinition
-        ThemeMode.System -> if (isSystemInDarkTheme()) DarkThemeDefinition else LightThemeDefinition
+        ThemeMode.Light -> VerseLightThemeDefinition
+        ThemeMode.Dark -> VerseDarkThemeDefinition
+        ThemeMode.System -> if (isSystemInDarkTheme()) VerseDarkThemeDefinition else VerseLightThemeDefinition
     }
 }
 
@@ -91,7 +98,7 @@ fun VerseTheme(
     content: @Composable () -> Unit,
 ) {
     val resolved = BuiltInThemes.byId(themeId)
-        ?: if (darkTheme) DarkThemeDefinition else LightThemeDefinition
+        ?: if (darkTheme) VerseDarkThemeDefinition else VerseLightThemeDefinition
     VerseTheme(
         theme = resolved,
         editorFontSize = editorFontSize,

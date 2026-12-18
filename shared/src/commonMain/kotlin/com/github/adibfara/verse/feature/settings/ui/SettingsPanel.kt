@@ -62,6 +62,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseSwitch
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseTextField
 import com.github.adibfara.verse.core.designsystem.component.VerseVerticalScrollbar
+import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
 import com.github.adibfara.verse.core.designsystem.theme.BuiltInThemes
 import com.github.adibfara.verse.core.designsystem.theme.ThemeDefinition
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
@@ -253,15 +254,12 @@ fun SettingsPanel(
                 .padding(spacing.lg)
                 .widthIn(min = sizes.dialogMaxWidth, max = sizes.searchPanelWidth)
                 .heightIn(min = sizes.dialogMaxListHeight, max = sizes.pickerMaxWidth)
-                .shadow(
-                    elevation = VerseTheme.elevation.dialog,
+                .verseGlassSurface(
                     shape = shapes.large,
-                    ambientColor = colors.shadow,
-                    spotColor = colors.shadow,
+                    elevated = true,
+                    heavy = true,
+                    elevation = VerseTheme.elevation.dialog,
                 )
-                .clip(shapes.large)
-                .background(colors.surfaceRaised)
-                .border(sizes.borderWidth, colors.border, shapes.large)
         }
 
         Box(
@@ -820,57 +818,76 @@ private fun ThemeSwatchPicker(
     onSelect: (ThemeDefinition) -> Unit,
 ) {
     val spacing = VerseTheme.spacing
-    if (gridLayout) {
-        val lightThemes = themes.filter { !it.isDark }
-        val darkThemes = themes.filter { it.isDark }
-        val trailingSlots = (lightThemes.size - darkThemes.size).coerceAtLeast(0)
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-            ) {
-                lightThemes.forEach { theme ->
-                    ThemeSwatchCard(
-                        theme = theme,
-                        selected = theme.id == activeThemeId,
-                        onClick = { onSelect(theme) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-            ) {
-                darkThemes.forEach { theme ->
-                    ThemeSwatchCard(
-                        theme = theme,
-                        selected = theme.id == activeThemeId,
-                        onClick = { onSelect(theme) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                repeat(trailingSlots) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
+    val defaultThemes = themes.filterNot { it.isClassic }
+    val classicThemes = themes.filter { it.isClassic }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        if (defaultThemes.isNotEmpty()) {
+            ThemeSwatchGrid(
+                themes = defaultThemes,
+                activeThemeId = activeThemeId,
+                columns = if (gridLayout) 2 else 4,
+                onSelect = onSelect,
+            )
         }
-    } else {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        ) {
-            themes.forEach { theme ->
-                ThemeSwatchCard(
-                    theme = theme,
-                    selected = theme.id == activeThemeId,
-                    onClick = { onSelect(theme) },
-                    modifier = Modifier.weight(1f),
+        if (classicThemes.isNotEmpty()) {
+            VerseText(
+                text = "Classic themes",
+                style = VerseTheme.typography.uiSmall,
+                color = VerseTheme.colors.textMuted,
+            )
+            if (gridLayout) {
+                val lightClassic = classicThemes.filter { !it.isDark }
+                val darkClassic = classicThemes.filter { it.isDark }
+                ThemeSwatchGrid(
+                    themes = lightClassic,
+                    activeThemeId = activeThemeId,
+                    columns = maxOf(lightClassic.size, darkClassic.size),
+                    onSelect = onSelect,
+                )
+                ThemeSwatchGrid(
+                    themes = darkClassic,
+                    activeThemeId = activeThemeId,
+                    columns = maxOf(lightClassic.size, darkClassic.size),
+                    onSelect = onSelect,
+                )
+            } else {
+                ThemeSwatchGrid(
+                    themes = classicThemes,
+                    activeThemeId = activeThemeId,
+                    columns = classicThemes.size,
+                    onSelect = onSelect,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ThemeSwatchGrid(
+    themes: List<ThemeDefinition>,
+    activeThemeId: String,
+    columns: Int,
+    onSelect: (ThemeDefinition) -> Unit,
+) {
+    val spacing = VerseTheme.spacing
+    val trailingSlots = (columns - themes.size).coerceAtLeast(0)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        themes.forEach { theme ->
+            ThemeSwatchCard(
+                theme = theme,
+                selected = theme.id == activeThemeId,
+                onClick = { onSelect(theme) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        repeat(trailingSlots) {
+            Spacer(modifier = Modifier.weight(1f))
         }
     }
 }

@@ -18,6 +18,7 @@ import com.github.adibfara.verse.uitest.ShellProfile
 import com.github.adibfara.verse.uitest.verseUiScenario
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -242,6 +243,119 @@ class DesktopEditorScenarioTest {
         assertTrue(
             caret in targetStart..(targetEnd + 2),
             "Caret in Raw mode should land on '$targetPhrase' ($targetStart..$targetEnd), but landed at $caret",
+        )
+    }
+
+    @Test
+    fun typingAfterEnterAtEndOfSentenceStaysOnNextLine() = verseUiScenario(
+        name = "desktop-enter-after-sentence",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Dark
+            editorMode = EditorMode.Preview
+            sidebarVisible = false
+            file("Sentence.md", "")
+            openTabs = listOf("Sentence.md")
+            activeFile = "Sentence.md"
+        },
+    ) {
+        tapEditor()
+        typeText("Hello world.")
+        pressEnter()
+        typeText("Next line")
+        settle(250L)
+
+        assertEditorText("Hello world.\nNext line")
+
+        val bodyNode = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode()
+        val layoutAction = bodyNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)
+            ?: error("Missing GetTextLayoutResult on EditorBody")
+        val layouts = mutableListOf<TextLayoutResult>()
+        layoutAction.action?.invoke(layouts)
+        val layout = layouts.first()
+        assertEquals(2, layout.lineCount, "Expected newline to remain on line 2 after reparse")
+        val caretLine = layout.getLineForOffset(originalToTransformed(editorText.length))
+        assertEquals(1, caretLine, "Caret should remain on the second line after typing")
+
+        typeText("!")
+        settle(250L)
+        assertEditorText("Hello world.\nNext line!")
+        val updatedLayouts = mutableListOf<TextLayoutResult>()
+        uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode()
+            .config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(updatedLayouts)
+        val updatedLayout = updatedLayouts.first()
+        assertEquals(2, updatedLayout.lineCount)
+        assertEquals(1, updatedLayout.getLineForOffset(originalToTransformed(editorText.length)))
+    }
+
+    @Test
+    fun pressingEnterInScrolledNoteKeepsCursorAtSameScreenPosition() = verseUiScenario(
+        name = "desktop-enter-keeps-screen-y",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Dark
+            editorMode = EditorMode.Preview
+            sidebarVisible = false
+            file(
+                "Lines.md",
+                (1..60).joinToString("\n") { "Line $it content" },
+            )
+            openTabs = listOf("Lines.md")
+            activeFile = "Lines.md"
+        },
+    ) {
+        uiTest.onRoot().performMouseInput {
+            moveTo(Offset(640f, 400f))
+            scroll(delta = 12f)
+        }
+        settle()
+
+        val bodyNodeBefore = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode()
+        val bodyOriginBefore = bodyNodeBefore.positionInRoot
+        val layoutsBefore = mutableListOf<TextLayoutResult>()
+        bodyNodeBefore.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layoutsBefore)
+        val layoutBefore = layoutsBefore.first()
+
+        val targetLine = "Line 25 content"
+        val targetEnd = editorText.indexOf(targetLine) + targetLine.length
+        val transformedEnd = originalToTransformed(targetEnd)
+        val boxBefore = layoutBefore.getBoundingBox((transformedEnd - 1).coerceAtLeast(0))
+        val clickPos = Offset(
+            x = bodyOriginBefore.x + boxBefore.right,
+            y = bodyOriginBefore.y + (boxBefore.top + boxBefore.bottom) / 2f,
+        )
+        uiTest.onRoot().performMouseInput {
+            moveTo(clickPos)
+            press()
+            advanceEventTime(60L)
+            release()
+        }
+        settle(150L)
+
+        val originBeforeEnter = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode().positionInRoot
+        val lineBefore = layoutBefore.getLineForOffset(transformedEnd)
+        val cursorScreenYBefore = originBeforeEnter.y + layoutBefore.getLineTop(lineBefore)
+
+        pressEnter()
+        typeText("Inserted")
+        settle(250L)
+
+        val bodyNodeAfter = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode()
+        val originAfterEnter = bodyNodeAfter.positionInRoot
+        val layoutsAfter = mutableListOf<TextLayoutResult>()
+        bodyNodeAfter.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layoutsAfter)
+        val layoutAfter = layoutsAfter.first()
+        val caretAfter = originalToTransformed(editorState.value.selection.end)
+        val lineAfter = layoutAfter.getLineForOffset(caretAfter)
+        val cursorScreenYAfter = originAfterEnter.y + layoutAfter.getLineTop(lineAfter)
+
+        assertTrue(
+            originAfterEnter.y < originBeforeEnter.y - 10f,
+            "Expected content to scroll up on Enter so cursor stays steady: before=${originBeforeEnter.y} after=${originAfterEnter.y}",
+        )
+        assertTrue(
+            abs(cursorScreenYAfter - cursorScreenYBefore) <= 2f,
+            "Expected cursor screen Y to remain steady across Enter: before=$cursorScreenYBefore after=$cursorScreenYAfter",
         )
     }
 }

@@ -1,6 +1,7 @@
 package com.github.adibfara.verse.feature.tabs.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -29,8 +31,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.launch
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseContextMenu
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
@@ -137,16 +142,31 @@ fun TabStrip(
     }
 
     val edgeFadeWidthPx = with(density) { spacing.xl.toPx() }
+    val wheelScope = rememberCoroutineScope()
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(VerseTheme.sizes.tabHeight + spacing.sm)
-            .then(if (VerseTheme.isLiquidGlass) Modifier else Modifier.background(colors.window)),
+            .height(VerseTheme.sizes.tabBarHeight)
+            .pointerInput(scrollState) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.type == PointerEventType.Scroll) {
+                            val delta = event.changes.firstOrNull()?.scrollDelta ?: Offset.Zero
+                            val amount = if (delta.x != 0f) delta.x else delta.y
+                            if (amount != 0f && scrollState.maxValue > 0) {
+                                wheelScope.launch { scrollState.scrollBy(amount * 48f) }
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
+            },
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(VerseTheme.sizes.tabHeight + spacing.sm)
+                .height(VerseTheme.sizes.tabBarHeight)
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                 .drawWithContent {
                     drawContent()
@@ -177,9 +197,9 @@ fun TabStrip(
                     }
                 }
                 .horizontalScroll(scrollState)
-                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                .padding(horizontal = spacing.md, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
         state.tabs.forEach { tab ->
             key(tab.id) {

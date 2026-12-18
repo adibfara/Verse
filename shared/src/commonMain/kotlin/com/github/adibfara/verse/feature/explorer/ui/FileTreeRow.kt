@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.hoverable
@@ -114,6 +115,10 @@ fun FileTreeRow(
         targetValue = targetBackground,
         animationSpec = tween(motion.fastMillis),
     )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) colors.glassBorder else colors.glassBorder.copy(alpha = 0f),
+        animationSpec = tween(motion.fastMillis),
+    )
     val chevronRotation by animateFloatAsState(
         targetValue = if (row.isExpanded) ExpandedChevronDegrees else CollapsedChevronDegrees,
         animationSpec = tween(motion.fastMillis),
@@ -155,7 +160,8 @@ fun FileTreeRow(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(background, VerseTheme.shapes.medium)
+                .background(background, VerseTheme.shapes.tab)
+                .border(sizes.borderWidth, borderColor, VerseTheme.shapes.tab)
                 .hoverable(interactionSource)
                 .onGloballyPositioned { rowOrigin = it.positionInRoot() }
                 .explorerFileDrag(
@@ -176,15 +182,6 @@ fun FileTreeRow(
                     onAlternateActivate = onOpenInNewTab,
                 ),
         ) {
-            if (isSelected) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(sizes.explorerActiveIndicatorWidth)
-                        .height(sizes.iconSmall)
-                        .background(colors.accent, VerseTheme.shapes.round),
-                )
-            }
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -205,7 +202,7 @@ fun FileTreeRow(
                         isDirectory = true,
                         isExpanded = row.isExpanded,
                         size = sizes.iconSmall,
-                        tint = if (isSelected) colors.accent else colors.textMuted,
+                        tint = if (isSelected) colors.textPrimary else colors.textMuted,
                     )
                     Spacer(modifier = Modifier.width(spacing.sm))
                     VerseText(
@@ -221,7 +218,7 @@ fun FileTreeRow(
                         isDirectory = false,
                         kind = row.node.kind,
                         size = sizes.iconSmall,
-                        tint = if (isSelected) colors.accent else colors.textMuted,
+                        tint = if (isSelected) colors.textPrimary else colors.textMuted,
                     )
                     Spacer(modifier = Modifier.width(spacing.sm))
                     VerseText(

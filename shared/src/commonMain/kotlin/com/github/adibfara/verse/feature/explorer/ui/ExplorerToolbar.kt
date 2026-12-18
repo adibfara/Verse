@@ -22,6 +22,7 @@ import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseContextMenu
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
+import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.SortOrder
 
@@ -39,89 +40,141 @@ fun ExplorerToolbar(
     onOpenQuickOpen: (() -> Unit)? = null,
     showSortOrder: Boolean = true,
     showFavoritesFilter: Boolean = true,
+    showCollapseAll: Boolean = true,
+    onToggleSidebar: (() -> Unit)? = null,
+    isDualPane: Boolean = false,
+    toggleSidebarShortcut: String? = null,
+    onOpenMoreActions: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var sortMenuVisible by remember { mutableStateOf(false) }
     var sortButtonHeight by remember { mutableIntStateOf(0) }
     val menuGapPx = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val shapes = VerseTheme.shapes
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(VerseTheme.sizes.toolbarHeight)
-            .padding(horizontal = VerseTheme.spacing.sm),
+            .padding(start = spacing.sm, end = spacing.sm, top = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
     ) {
-        VerseIconButton(
-            icon = VerseIcons.FilePlus,
-            contentDescription = "New note",
-            tooltip = "New note",
-            onClick = onNewNote,
-        )
-        VerseIconButton(
-            icon = VerseIcons.FolderPlus,
-            contentDescription = "New folder",
-            tooltip = "New folder",
-            onClick = onNewFolder,
-        )
-        Spacer(modifier = Modifier.weight(1f))
-        if (onOpenQuickOpen != null) {
-            VerseIconButton(
-                icon = VerseIcons.Search,
-                contentDescription = "Quick open",
-                tooltip = "Quick open",
-                onClick = onOpenQuickOpen,
-            )
-        }
-        VerseIconButton(
-            icon = VerseIcons.Target,
-            contentDescription = "Follow active file",
-            tooltip = "Follow active file",
-            onClick = onToggleFollow,
-            selected = followEnabled,
-        )
-        if (showFavoritesFilter) {
-            VerseIconButton(
-                icon = VerseIcons.Heart,
-                selectedIcon = VerseIcons.HeartFilled,
-                contentDescription = "Show only favorites",
-                tooltip = "Favorites",
-                onClick = onToggleFavoritesFilter,
-                selected = favoritesFilterEnabled,
-            )
-        }
-        VerseIconButton(
-            icon = VerseIcons.CollapseAll,
-            contentDescription = "Collapse or expand folders",
-            tooltip = "Collapse / expand",
-            onClick = onCollapseAll,
-        )
-        if (showSortOrder) {
-            Box {
+        Row(
+            modifier = Modifier
+                .height(sizes.pillToolbarHeight)
+                .verseGlassSurface(shape = shapes.pill)
+                .padding(horizontal = spacing.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+        ) {
+            if (onToggleSidebar != null) {
                 VerseIconButton(
-                    icon = VerseIcons.SortLines,
-                    contentDescription = "Change sort order",
-                    tooltip = "Sort",
-                    onClick = { sortMenuVisible = true },
-                    selected = sortMenuVisible,
-                    modifier = Modifier.onGloballyPositioned { coordinates ->
-                        sortButtonHeight = coordinates.size.height
-                    },
+                    icon = if (isDualPane) VerseIcons.Columns else VerseIcons.PanelLeft,
+                    contentDescription = "Toggle sidebar",
+                    tooltip = if (isDualPane) "Hide sidebar" else "Switch to 2 panes",
+                    shortcut = toggleSidebarShortcut,
+                    selected = true,
+                    iconSize = sizes.iconSmall,
+                    onClick = onToggleSidebar,
                 )
-                if (sortMenuVisible) {
-                    VerseContextMenu(
-                        entries = SortOrder.entries.map { order ->
-                            MenuEntry.Action(
-                                label = order.label,
-                                icon = if (order == sortOrder) VerseIcons.Check else null,
-                                onClick = { onSortOrderChange(order) },
-                            )
+            }
+            VerseIconButton(
+                icon = VerseIcons.Plus,
+                contentDescription = "New note",
+                tooltip = "New note",
+                iconSize = sizes.iconSmall,
+                onClick = onNewNote,
+            )
+            VerseIconButton(
+                icon = VerseIcons.FolderPlus,
+                contentDescription = "New folder",
+                tooltip = "New folder",
+                iconSize = sizes.iconSmall,
+                onClick = onNewFolder,
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        Row(
+            modifier = Modifier
+                .height(sizes.pillToolbarHeight)
+                .verseGlassSurface(shape = shapes.pill)
+                .padding(horizontal = spacing.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+        ) {
+            if (onOpenQuickOpen != null) {
+                VerseIconButton(
+                    icon = VerseIcons.Search,
+                    contentDescription = "Quick open",
+                    tooltip = "Quick open",
+                    iconSize = sizes.iconSmall,
+                    onClick = onOpenQuickOpen,
+                )
+            }
+            VerseIconButton(
+                icon = VerseIcons.Target,
+                contentDescription = "Follow active file",
+                tooltip = "Follow active file",
+                iconSize = sizes.iconSmall,
+                onClick = onToggleFollow,
+                selected = followEnabled,
+            )
+            if (showFavoritesFilter) {
+                VerseIconButton(
+                    icon = VerseIcons.Heart,
+                    selectedIcon = VerseIcons.HeartFilled,
+                    contentDescription = "Show only favorites",
+                    tooltip = "Favorites",
+                    iconSize = sizes.iconSmall,
+                    onClick = onToggleFavoritesFilter,
+                    selected = favoritesFilterEnabled,
+                )
+            }
+            if (showCollapseAll) {
+                VerseIconButton(
+                    icon = VerseIcons.CollapseAll,
+                    contentDescription = "Collapse or expand folders",
+                    tooltip = "Collapse / expand",
+                    iconSize = sizes.iconSmall,
+                    onClick = onCollapseAll,
+                )
+            }
+            if (showSortOrder) {
+                Box {
+                    VerseIconButton(
+                        icon = VerseIcons.SortLines,
+                        contentDescription = "Change sort order",
+                        tooltip = "Sort",
+                        iconSize = sizes.iconSmall,
+                        onClick = { sortMenuVisible = true },
+                        selected = sortMenuVisible,
+                        modifier = Modifier.onGloballyPositioned { coordinates ->
+                            sortButtonHeight = coordinates.size.height
                         },
-                        offset = IntOffset(0, sortButtonHeight + menuGapPx),
-                        onDismiss = { sortMenuVisible = false },
                     )
+                    if (sortMenuVisible) {
+                        VerseContextMenu(
+                            entries = SortOrder.entries.map { order ->
+                                MenuEntry.Action(
+                                    label = order.label,
+                                    icon = if (order == sortOrder) VerseIcons.Check else null,
+                                    onClick = { onSortOrderChange(order) },
+                                )
+                            },
+                            offset = IntOffset(0, sortButtonHeight + menuGapPx),
+                            onDismiss = { sortMenuVisible = false },
+                        )
+                    }
                 }
+            }
+            if (onOpenMoreActions != null) {
+                VerseIconButton(
+                    icon = VerseIcons.MoreHorizontal,
+                    contentDescription = "Explorer actions",
+                    iconSize = sizes.iconSmall,
+                    onClick = onOpenMoreActions,
+                )
             }
         }
     }
