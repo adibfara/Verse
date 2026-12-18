@@ -43,6 +43,16 @@ interface ImagePicker {
     suspend fun captureFromCamera(): PickedImage?
 }
 
+sealed interface ClipboardContent {
+    class Image(val bytes: ByteArray, val fileName: String) : ClipboardContent
+    data class Text(val text: String) : ClipboardContent
+    data object Empty : ClipboardContent
+}
+
+interface PlatformClipboard {
+    suspend fun read(): ClipboardContent
+}
+
 enum class PlatformKind {
     Desktop,
     Mobile;
@@ -75,6 +85,8 @@ expect fun createStoragePermission(): StoragePermission
 expect fun createSpeechRecognition(): SpeechRecognition
 
 expect fun createImagePicker(): ImagePicker
+
+expect fun createPlatformClipboard(): PlatformClipboard
 
 expect fun currentPlatformKind(): PlatformKind
 

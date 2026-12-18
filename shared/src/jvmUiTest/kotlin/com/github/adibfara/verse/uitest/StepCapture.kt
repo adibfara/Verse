@@ -51,7 +51,6 @@ data class AppSnapshotDto(
     val hasSpace: Boolean,
     val spaceName: String?,
     val sidebarVisible: Boolean,
-    val focusMode: Boolean,
     val themeMode: String,
     val themeId: String?,
 )
@@ -256,7 +255,6 @@ class StepCaptureRecorder(
                 hasSpace = appState.hasSpace,
                 spaceName = appState.space?.name,
                 sidebarVisible = appState.sidebarVisible,
-                focusMode = appState.focusMode,
                 themeMode = appState.themeMode.name,
                 themeId = appState.themeId,
             ),

@@ -69,10 +69,14 @@ class SpaceRepository(
         return createSpace(space, initialFile = FilePath(relative))
     }
 
-    fun activate(opened: OpenedSpace, remember: Boolean = true): OpenedSpace {
+    fun activate(opened: OpenedSpace, remember: Boolean = true, updateDefault: Boolean = true): OpenedSpace {
         openedSpace.value = opened
-        if (remember && !opened.space.isEphemeral) {
-            settingsStore.rememberSpace(opened.space, currentTimeMillis())
+        if (remember) {
+            settingsStore.rememberSpace(
+                space = opened.space,
+                openedAt = currentTimeMillis(),
+                updateDefault = updateDefault && !opened.space.isEphemeral,
+            )
         }
         return opened
     }

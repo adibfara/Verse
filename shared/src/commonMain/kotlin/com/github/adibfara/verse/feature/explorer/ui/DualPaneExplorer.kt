@@ -7,7 +7,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,16 +33,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
+import com.github.adibfara.verse.core.designsystem.component.VerseSplitter
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.itemActions
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.model.SortOrder
+import com.github.adibfara.verse.core.model.SpaceId
 import com.github.adibfara.verse.core.model.sortedBy
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
@@ -53,6 +59,15 @@ fun DualPaneExplorer(
     state: ExplorerUiState,
     onEvent: (ExplorerEvent) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenQuickOpen: (() -> Unit)? = null,
+    recentSpaces: List<RecentSpace> = emptyList(),
+    currentSpaceId: SpaceId? = null,
+    onSwitchSpace: (RecentSpace) -> Unit = {},
+    onCloseSpace: (RecentSpace) -> Unit = {},
+    onAddSpace: () -> Unit = {},
+    onOpenDailyNote: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    dragCallbacks: FileDragCallbacks? = null,
 ) {
     val colors = VerseTheme.colors
     val isDesktop = currentPlatformKind() == PlatformKind.Desktop
@@ -64,13 +79,12 @@ fun DualPaneExplorer(
             onNewNote = { onEvent(ExplorerEvent.RequestNewNote(selectedFolder)) },
             onNewFolder = { onEvent(ExplorerEvent.RequestNewFolder(selectedFolder)) },
             onSortOrderChange = { onEvent(ExplorerEvent.ChangeSortOrder(it)) },
-            onCollapseAll = {},
+            onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
             followEnabled = state.followEnabled,
             onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
-            dualPaneEnabled = true,
-            onToggleDualPane = { onEvent(ExplorerEvent.ToggleLayoutMode) },
             favoritesFilterEnabled = state.favoritesFilterEnabled,
             onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
+            onOpenQuickOpen = onOpenQuickOpen,
         )
         VerseDivider()
 
@@ -83,33 +97,41 @@ fun DualPaneExplorer(
         }
 
         if (isDesktop) {
-            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                FolderPane(
-                    folders = state.dualPaneFolders,
-                    selected = selectedFolder,
-                    spaceName = state.spaceName,
-                    favoritedPaths = state.favoritedPaths,
-                    customIcons = state.customIcons,
-                    isDesktop = true,
-                    onSelect = { onEvent(ExplorerEvent.SelectDualPaneFolder(it)) },
-                    onSecondaryClick = { folder, x, y ->
-                        onEvent(ExplorerEvent.OpenContextMenu(folder, x, y))
-                    },
-                    modifier = Modifier.weight(0.42f).fillMaxHeight(),
-                )
-                VerseDivider(vertical = true)
-                FilePane(
-                    files = state.dualPaneFiles,
-                    sortOrder = state.sortOrder,
-                    selectedPath = state.selectedPath,
-                    favoritedPaths = state.favoritedPaths,
-                    lockedPaths = state.lockedPaths,
-                    customIcons = state.customIcons,
-                    favoritesOnly = state.favoritesFilterEnabled,
-                    isDesktop = true,
-                    onEvent = onEvent,
-                    modifier = Modifier.weight(0.58f).fillMaxHeight(),
-                )
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val maxFolderWidth = (maxWidth - 120.dp).coerceAtLeast(110.dp)
+                val folderWidth = state.dualPaneFolderWidth.dp.coerceIn(110.dp, maxFolderWidth)
+                Row(modifier = Modifier.fillMaxSize()) {
+                    FolderPane(
+                        folders = state.dualPaneFolders,
+                        selected = selectedFolder,
+                        spaceName = state.spaceName,
+                        favoritedPaths = state.favoritedPaths,
+                        customIcons = state.customIcons,
+                        isDesktop = true,
+                        onSelect = { onEvent(ExplorerEvent.SelectDualPaneFolder(it)) },
+                        onSecondaryClick = { folder, x, y ->
+                            onEvent(ExplorerEvent.OpenContextMenu(folder, x, y))
+                        },
+                        modifier = Modifier.width(folderWidth).fillMaxHeight(),
+                    )
+                    VerseSplitter(
+                        onDelta = { delta -> onEvent(ExplorerEvent.ResizeDualPaneFolders(delta)) },
+                        onDoubleClick = { onEvent(ExplorerEvent.ResetDualPaneFoldersWidth) },
+                    )
+                    FilePane(
+                        files = state.dualPaneFiles,
+                        sortOrder = state.sortOrder,
+                        selectedPath = state.selectedPath,
+                        favoritedPaths = state.favoritedPaths,
+                        lockedPaths = state.lockedPaths,
+                        customIcons = state.customIcons,
+                        favoritesOnly = state.favoritesFilterEnabled,
+                        isDesktop = true,
+                        onEvent = onEvent,
+                        dragCallbacks = dragCallbacks,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
             }
         } else {
             Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -143,7 +165,16 @@ fun DualPaneExplorer(
         }
 
         VerseDivider()
-        SpaceFooter(spaceName = state.spaceName)
+        SpaceFooter(
+            spaceName = state.spaceName,
+            recentSpaces = recentSpaces,
+            currentSpaceId = currentSpaceId,
+            onSwitchSpace = onSwitchSpace,
+            onCloseSpace = onCloseSpace,
+            onAddSpace = onAddSpace,
+            onOpenDailyNote = onOpenDailyNote,
+            onOpenSettings = onOpenSettings,
+        )
     }
 }
 
@@ -374,6 +405,7 @@ private fun FilePane(
     favoritesOnly: Boolean,
     isDesktop: Boolean,
     onEvent: (ExplorerEvent) -> Unit,
+    dragCallbacks: FileDragCallbacks? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = VerseTheme.colors
@@ -407,7 +439,18 @@ private fun FilePane(
                     isLocked = node.path in lockedPaths,
                     customIcon = customIcons[node.path],
                     onActivate = { onEvent(ExplorerEvent.Activate(node)) },
+                    onOpenInNewTab = if (isDesktop) {
+                        { onEvent(ExplorerEvent.OpenInNewTab(node)) }
+                    } else {
+                        null
+                    },
+                    onRevealInFileManager = if (isDesktop) {
+                        { onEvent(ExplorerEvent.RevealInFileManager(node)) }
+                    } else {
+                        null
+                    },
                     onSecondaryClick = { x, y -> onEvent(ExplorerEvent.OpenContextMenu(node, x, y)) },
+                    dragCallbacks = if (isDesktop) dragCallbacks else null,
                 )
             }
         }
@@ -429,6 +472,9 @@ private fun DualPaneFileRow(
     customIcon: String?,
     onActivate: () -> Unit,
     onSecondaryClick: (Int, Int) -> Unit,
+    onOpenInNewTab: (() -> Unit)? = null,
+    onRevealInFileManager: (() -> Unit)? = null,
+    dragCallbacks: FileDragCallbacks? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -457,6 +503,11 @@ private fun DualPaneFileRow(
                 .background(background, VerseTheme.shapes.medium)
                 .hoverable(interactionSource)
                 .onGloballyPositioned { rowOrigin = it.positionInRoot() }
+                .explorerFileDrag(
+                    node = node,
+                    originProvider = { rowOrigin },
+                    callbacks = dragCallbacks,
+                )
                 .itemActions(
                     key = node.path,
                     interactionSource = interactionSource,
@@ -467,6 +518,7 @@ private fun DualPaneFileRow(
                             (rowOrigin.y + position.y).toInt(),
                         )
                     },
+                    onAlternateActivate = onOpenInNewTab,
                 ),
         ) {
             if (isSelected) {
@@ -501,23 +553,32 @@ private fun DualPaneFileRow(
                     color = if (isSelected || hovered) colors.textPrimary else colors.textSecondary,
                     maxLines = 1,
                 )
-                if (isLocked) {
+                if (hovered && onRevealInFileManager != null) {
                     Spacer(modifier = Modifier.width(spacing.xs))
-                    VerseIcon(
-                        icon = VerseIcons.Lock,
-                        contentDescription = "Locked",
-                        tint = colors.textMuted,
-                        size = sizes.iconSmall,
+                    RowActionButton(
+                        icon = VerseIcons.ExternalLink,
+                        contentDescription = "Show in system explorer",
+                        onClick = onRevealInFileManager,
                     )
-                }
-                if (isFavorite) {
-                    Spacer(modifier = Modifier.width(spacing.xs))
-                    VerseIcon(
-                        icon = VerseIcons.HeartFilled,
-                        contentDescription = "Favorite",
-                        tint = colors.accent,
-                        size = sizes.iconSmall,
-                    )
+                } else {
+                    if (isLocked) {
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        VerseIcon(
+                            icon = VerseIcons.Lock,
+                            contentDescription = "Locked",
+                            tint = colors.textMuted,
+                            size = sizes.iconSmall,
+                        )
+                    }
+                    if (isFavorite) {
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        VerseIcon(
+                            icon = VerseIcons.HeartFilled,
+                            contentDescription = "Favorite",
+                            tint = colors.accent,
+                            size = sizes.iconSmall,
+                        )
+                    }
                 }
             }
         }

@@ -10,6 +10,8 @@ sealed interface ExplorerEvent {
 
     data class Activate(val node: FileNode) : ExplorerEvent
 
+    data class OpenInNewTab(val node: FileNode) : ExplorerEvent
+
     data class Select(val path: FilePath) : ExplorerEvent
 
     data class OpenContextMenu(val node: FileNode, val x: Int, val y: Int) : ExplorerEvent
@@ -60,6 +62,10 @@ sealed interface ExplorerEvent {
 
     data class SelectDualPaneFolder(val path: FilePath) : ExplorerEvent
 
+    data class ResizeDualPaneFolders(val deltaDp: Float) : ExplorerEvent
+
+    data object ResetDualPaneFoldersWidth : ExplorerEvent
+
     data object ToggleFavoritesFilter : ExplorerEvent
 
     data class ToggleFavorite(val node: FileNode) : ExplorerEvent
@@ -70,7 +76,7 @@ sealed interface ExplorerEvent {
 
     data class RevealFolder(val path: FilePath) : ExplorerEvent
 
-    data class LinkInCurrentNote(val node: FileNode) : ExplorerEvent
+    data class LinkInCurrentNote(val node: FileNode, val atOffset: Int? = null) : ExplorerEvent
 
     data class RequestPickIcon(val node: FileNode) : ExplorerEvent
 
@@ -84,6 +90,6 @@ sealed interface ExplorerAction {
     data class OpenFileInNewTab(val node: FileNode) : ExplorerAction
     data class FileRenamed(val from: FilePath, val to: FilePath) : ExplorerAction
     data class FileDeleted(val path: FilePath) : ExplorerAction
-    data class LinkInCurrentNote(val node: FileNode) : ExplorerAction
+    data class LinkInCurrentNote(val node: FileNode, val atOffset: Int? = null) : ExplorerAction
     data class LinkedNoteCreated(val node: FileNode) : ExplorerAction
 }

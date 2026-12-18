@@ -50,6 +50,7 @@ data class WorkspaceState(
     val followSelectionEnabled: Boolean = false,
     val explorerLayoutMode: ExplorerLayoutMode = ExplorerLayoutMode.Tree,
     val dualPaneSelectedFolder: FilePath? = null,
+    val dualPaneFolderWidth: Float = 160f,
     val favoritesFilterEnabled: Boolean = false,
     val recentFiles: List<RecentFileEntry> = emptyList(),
 ) {

@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 data class TabsUiState(
     val tabs: List<OpenTab> = emptyList(),
     val activeTabId: TabId? = null,
+    val canGoBack: Boolean = false,
 ) {
     val activeTab: OpenTab? get() = tabs.firstOrNull { it.id == activeTabId }
 
@@ -27,6 +28,9 @@ data class TabsUiState(
 sealed interface TabsEvent {
     data class Open(val node: FileNode) : TabsEvent
     data class OpenPath(val path: FilePath) : TabsEvent
+    data class OpenInCurrentTab(val node: FileNode) : TabsEvent
+    data class OpenPathInCurrentTab(val path: FilePath) : TabsEvent
+    data object NavigateBack : TabsEvent
     data class Activate(val id: TabId) : TabsEvent
     data class Close(val id: TabId) : TabsEvent
     data object CloseActive : TabsEvent
@@ -51,6 +55,8 @@ class TabsViewModel(
     private val mutableState = MutableStateFlow(TabsUiState())
     val state: StateFlow<TabsUiState> = mutableState.asStateFlow()
 
+    private val navigationHistory = ArrayDeque<FilePath>()
+
     init {
         startupPreloader?.peekCompleted()?.let { preloaded ->
             val restored = preloaded.workspaceState
@@ -62,6 +68,7 @@ class TabsViewModel(
     }
 
     fun restore(tabs: List<WorkspaceTab>, activeIndex: Int) {
+        navigationHistory.clear()
         val restored = tabs.map { tab ->
             OpenTab(
                 id = tabIdOf(tab.path),
@@ -73,10 +80,12 @@ class TabsViewModel(
         mutableState.value = TabsUiState(
             tabs = restored,
             activeTabId = restored.getOrNull(activeIndex)?.id ?: restored.firstOrNull()?.id,
+            canGoBack = false,
         )
     }
 
     fun clear() {
+        navigationHistory.clear()
         mutableState.value = TabsUiState()
     }
 
@@ -84,11 +93,21 @@ class TabsViewModel(
         when (event) {
             is TabsEvent.Open -> open(event.node.path, event.node.kind)
             is TabsEvent.OpenPath -> open(event.path, FileKind.fromExtension(event.path.extension))
+            is TabsEvent.OpenInCurrentTab -> openInCurrentTab(event.node.path, event.node.kind, recordHistory = true)
+            is TabsEvent.OpenPathInCurrentTab -> openInCurrentTab(
+                path = event.path,
+                kind = FileKind.fromExtension(event.path.extension),
+                recordHistory = true,
+            )
+            TabsEvent.NavigateBack -> navigateBack()
             is TabsEvent.Activate -> activate(event.id)
             is TabsEvent.Close -> close(event.id)
             TabsEvent.CloseActive -> mutableState.value.activeTabId?.let(::close)
             is TabsEvent.CloseOthers -> closeOthers(event.id)
-            TabsEvent.CloseAll -> update { TabsUiState() }
+            TabsEvent.CloseAll -> {
+                navigationHistory.clear()
+                update { TabsUiState() }
+            }
             is TabsEvent.Move -> move(event.from, event.to)
             TabsEvent.Next -> cycle(1)
             TabsEvent.Previous -> cycle(-1)
@@ -114,6 +133,46 @@ class TabsViewModel(
                 current.copy(tabs = current.tabs + tab, activeTabId = id)
             }
         }
+    }
+
+    private fun openInCurrentTab(path: FilePath, kind: FileKind, recordHistory: Boolean) {
+        val id = tabIdOf(path)
+        update { current ->
+            val active = current.activeTab
+            if (active?.id == id) return@update current
+            if (recordHistory && active != null && navigationHistory.lastOrNull() != active.path) {
+                if (navigationHistory.size >= MaxHistorySize) {
+                    navigationHistory.removeFirst()
+                }
+                navigationHistory.addLast(active.path)
+            }
+            val existingIndex = current.tabs.indexOfFirst { it.id == id }
+            if (existingIndex >= 0) {
+                current.copy(activeTabId = id, canGoBack = navigationHistory.isNotEmpty())
+            } else if (active != null) {
+                val replacement = OpenTab(
+                    id = id,
+                    path = path,
+                    title = path.nameWithoutExtension,
+                    kind = kind,
+                )
+                val updatedTabs = current.tabs.map { if (it.id == active.id) replacement else it }
+                current.copy(tabs = updatedTabs, activeTabId = id, canGoBack = navigationHistory.isNotEmpty())
+            } else {
+                val tab = OpenTab(
+                    id = id,
+                    path = path,
+                    title = path.nameWithoutExtension,
+                    kind = kind,
+                )
+                current.copy(tabs = current.tabs + tab, activeTabId = id, canGoBack = navigationHistory.isNotEmpty())
+            }
+        }
+    }
+
+    private fun navigateBack() {
+        val previous = navigationHistory.removeLastOrNull() ?: return
+        openInCurrentTab(previous, FileKind.fromExtension(previous.extension), recordHistory = false)
     }
 
     private fun activate(id: TabId) = update { it.copy(activeTabId = id) }
@@ -196,5 +255,9 @@ class TabsViewModel(
                 )
             }
         }
+    }
+
+    private companion object {
+        const val MaxHistorySize = 50
     }
 }

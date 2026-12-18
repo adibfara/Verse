@@ -64,8 +64,7 @@ class SettingsStore(
         scheduleSave(updated)
     }
 
-    fun rememberSpace(space: Space, openedAt: Long) {
-        if (space.isEphemeral) return
+    fun rememberSpace(space: Space, openedAt: Long, updateDefault: Boolean = true) {
         update { current ->
             val entry = RecentSpace(
                 id = space.id,
@@ -76,7 +75,7 @@ class SettingsStore(
             val remaining = current.recentSpaces.filterNot { it.id == space.id }
             current.copy(
                 recentSpaces = (listOf(entry) + remaining).take(MaxRecentSpaces),
-                lastSpaceId = space.id,
+                lastSpaceId = if (updateDefault && !space.isEphemeral) space.id else current.lastSpaceId,
             )
         }
     }

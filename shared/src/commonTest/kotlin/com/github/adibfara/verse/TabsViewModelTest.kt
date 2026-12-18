@@ -154,4 +154,41 @@ class TabsViewModelTest {
         assertEquals(listOf("a.md", "docs/b.md"), state.tabs.map { it.path.value })
         assertEquals(tabIdOf(FilePath("docs/b.md")), state.activeTabId)
     }
+
+    @Test
+    fun openInCurrentTabReplacesActiveTabAndNavigateBackRestoresHistory() {
+        viewModel.onEvent(TabsEvent.OpenInCurrentTab(node("a.md")))
+        viewModel.onEvent(TabsEvent.OpenInCurrentTab(node("b.md")))
+        viewModel.onEvent(TabsEvent.OpenInCurrentTab(node("c.md")))
+
+        val afterOpen = viewModel.state.value
+        assertEquals(listOf("c.md"), afterOpen.tabs.map { it.path.value })
+        assertEquals(tabIdOf(FilePath("c.md")), afterOpen.activeTabId)
+        assertEquals(true, afterOpen.canGoBack)
+
+        viewModel.onEvent(TabsEvent.NavigateBack)
+        val afterFirstBack = viewModel.state.value
+        assertEquals(listOf("b.md"), afterFirstBack.tabs.map { it.path.value })
+        assertEquals(true, afterFirstBack.canGoBack)
+
+        viewModel.onEvent(TabsEvent.NavigateBack)
+        val afterSecondBack = viewModel.state.value
+        assertEquals(listOf("a.md"), afterSecondBack.tabs.map { it.path.value })
+        assertEquals(false, afterSecondBack.canGoBack)
+    }
+
+    @Test
+    fun openInCurrentTabActivatesExistingTabAndRecordsHistory() {
+        viewModel.onEvent(TabsEvent.Open(node("a.md")))
+        viewModel.onEvent(TabsEvent.Open(node("b.md")))
+        viewModel.onEvent(TabsEvent.OpenInCurrentTab(node("a.md")))
+
+        assertEquals(listOf("a.md", "b.md"), viewModel.state.value.tabs.map { it.path.value })
+        assertEquals(tabIdOf(FilePath("a.md")), viewModel.state.value.activeTabId)
+        assertEquals(true, viewModel.state.value.canGoBack)
+
+        viewModel.onEvent(TabsEvent.NavigateBack)
+        assertEquals(tabIdOf(FilePath("b.md")), viewModel.state.value.activeTabId)
+        assertEquals(false, viewModel.state.value.canGoBack)
+    }
 }

@@ -12,11 +12,13 @@ import com.github.adibfara.verse.core.markdown.caretAfterTaskMarker
 import com.github.adibfara.verse.core.markdown.caretTargetForTaskRange
 import com.github.adibfara.verse.core.markdown.compositionThroughEdit
 import com.github.adibfara.verse.core.markdown.continueListAfterNewline
+import com.github.adibfara.verse.core.markdown.extractHtmlTitle
 import com.github.adibfara.verse.core.markdown.headingLevelAt
 import com.github.adibfara.verse.core.markdown.inlineFormatsCovering
 import com.github.adibfara.verse.core.markdown.inlineLinkAt
 import com.github.adibfara.verse.core.markdown.insertedNewlineOffset
 import com.github.adibfara.verse.core.markdown.lineMarkerKindAt
+import com.github.adibfara.verse.core.markdown.parseLinkParts
 import com.github.adibfara.verse.core.markdown.shouldCapitalizeAt
 import com.github.adibfara.verse.core.markdown.specialSpanAt
 import com.github.adibfara.verse.core.markdown.taskMarkerBackspaceEdit
@@ -959,5 +961,38 @@ class MarkdownFormattingTest {
         assertEquals(LineMarkerKind.None, lineMarkerKindAt("***", 0))
         assertEquals(LineMarkerKind.None, lineMarkerKindAt("-no-space", 0))
         assertEquals(LineMarkerKind.Bullet, lineMarkerKindAt("- bullet", 0))
+    }
+
+    @Test
+    fun updateLinkEditsMarkdownAndWikiLinksCleanly() {
+        val text = "See [old](https://old.example) and [[OldNote|Alias]]."
+        val mdRange = MdRange(4, 30)
+        assertEquals("old" to "https://old.example", parseLinkParts(text, mdRange))
+
+        val mdEdited = applyFormatAction(
+            text = text,
+            selection = mdRange,
+            action = FormatAction.UpdateLink(mdRange, "New Title", "https://new.example"),
+        )
+        assertEquals("See [New Title](https://new.example) and [[OldNote|Alias]].", mdEdited.text)
+
+        val wikiStart = text.indexOf("[[")
+        val wikiRange = MdRange(wikiStart, text.indexOf("]]") + 2)
+        assertEquals("Alias" to "OldNote", parseLinkParts(text, wikiRange))
+
+        val wikiEdited = applyFormatAction(
+            text = text,
+            selection = wikiRange,
+            action = FormatAction.UpdateLink(wikiRange, "New Alias", "NewNote"),
+        )
+        assertEquals("See [old](https://old.example) and [[NewNote|New Alias]].", wikiEdited.text)
+    }
+
+    @Test
+    fun extractHtmlTitleDecodesEntitiesAndCollapsesWhitespace() {
+        val html = "<html><head><TITLE>\n  Kotlin &amp; Compose &mdash; Docs\n</title></head></html>"
+        assertEquals("Kotlin & Compose \u2014 Docs", extractHtmlTitle(html))
+        assertNull(extractHtmlTitle("<html><head><title>   </title></head></html>"))
+        assertNull(extractHtmlTitle("<html><body>No title</body></html>"))
     }
 }

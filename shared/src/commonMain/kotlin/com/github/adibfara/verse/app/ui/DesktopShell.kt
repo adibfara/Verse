@@ -7,18 +7,37 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.app.AppUiState
 import com.github.adibfara.verse.app.LeadingWindowControls
@@ -28,13 +47,17 @@ import com.github.adibfara.verse.core.command.CommandId
 import com.github.adibfara.verse.core.command.Commands
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
+import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseSplitter
+import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.FileKind
+import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.persistence.ExplorerLayoutMode
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
@@ -42,12 +65,14 @@ import com.github.adibfara.verse.feature.editor.ui.AttachActions
 import com.github.adibfara.verse.feature.editor.ui.EditorOverflowAction
 import com.github.adibfara.verse.feature.editor.ui.EditorOverflowButton
 import com.github.adibfara.verse.feature.editor.ui.EditorPane
+import com.github.adibfara.verse.feature.editor.ui.TableCellPasteSupport
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerUiState
 import com.github.adibfara.verse.feature.explorer.ui.DualPaneExplorer
 import com.github.adibfara.verse.feature.explorer.ui.EmptyAreaContextMenu
 import com.github.adibfara.verse.feature.explorer.ui.ExplorerDialogHost
 import com.github.adibfara.verse.feature.explorer.ui.FileContextMenu
+import com.github.adibfara.verse.feature.explorer.ui.FileDragCallbacks
 import com.github.adibfara.verse.feature.explorer.ui.FileTree
 import com.github.adibfara.verse.feature.tabs.TabsEvent
 import com.github.adibfara.verse.feature.tabs.TabsUiState
@@ -75,6 +100,7 @@ fun DesktopShell(
     onOpenInDefaultApplication: () -> Unit,
     onRevealInFileManager: () -> Unit,
     onOpenLink: (String) -> Unit,
+    onOpenImageInNewTab: (String) -> Unit = onOpenLink,
     onCopyPath: (String) -> Unit,
     absolutePathOf: (FilePath) -> String,
     onEditorCopyPath: () -> Unit,
@@ -86,22 +112,77 @@ fun DesktopShell(
     fontSize: Float? = null,
     onAdjustFontSize: ((Float) -> Unit)? = null,
     onResetSidebarWidth: (() -> Unit)? = null,
-    onToggleFocusMode: (() -> Unit)? = null,
     onOpenDailyNote: (() -> Unit)? = null,
     onNewNote: (() -> Unit)? = null,
     onRevealTabInFileManager: ((FilePath) -> Unit)? = null,
     shortcutFor: (CommandId) -> String? = { null },
     attachActions: AttachActions? = null,
     onPickEditorIcon: (() -> Unit)? = null,
+    onOpenSpace: (RecentSpace) -> Unit = {},
+    onCloseSpace: (RecentSpace) -> Unit = {},
+    onAddSpace: () -> Unit = {},
+    onEditorPaste: (() -> Unit)? = null,
+    tableCellPasteSupport: TableCellPasteSupport? = null,
 ) {
     val colors = VerseTheme.colors
     val motion = VerseTheme.motion
     val isLiquidGlass = VerseTheme.isLiquidGlass
     val isDualPane = explorerState.layoutMode == ExplorerLayoutMode.DualPane
+    var shellOrigin by remember { mutableStateOf(Offset.Zero) }
+    var editorBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var draggedFile by remember { mutableStateOf<FileNode?>(null) }
+    var dragPointerInRoot by remember { mutableStateOf(Offset.Zero) }
+    var dropOffset by remember { mutableStateOf<Int?>(null) }
+    val latestEditorState by rememberUpdatedState(editorState)
+    val latestOnExplorerEvent by rememberUpdatedState(onExplorerEvent)
+    val canDropIntoEditor: (FileNode) -> Boolean = { node ->
+        val currentEditor = latestEditorState
+        currentEditor.hasFile &&
+            currentEditor.kind.isEditable &&
+            !currentEditor.isLocked &&
+            node.path != currentEditor.path
+    }
+    val dragCallbacks = remember {
+        FileDragCallbacks(
+            onStart = { node, pointer ->
+                draggedFile = node
+                dragPointerInRoot = pointer
+                dropOffset = null
+            },
+            onMove = { pointer ->
+                dragPointerInRoot = pointer
+            },
+            onEnd = {
+                val node = draggedFile
+                val targetOffset = dropOffset
+                val insideEditor = node != null &&
+                    canDropIntoEditor(node) &&
+                    editorBoundsInRoot.contains(dragPointerInRoot)
+                draggedFile = null
+                dropOffset = null
+                if (insideEditor && node != null) {
+                    latestOnExplorerEvent(
+                        ExplorerEvent.LinkInCurrentNote(
+                            node = node,
+                            atOffset = targetOffset ?: latestEditorState.value.text.length,
+                        ),
+                    )
+                }
+            },
+            onCancel = {
+                draggedFile = null
+                dropOffset = null
+            },
+        )
+    }
+    val dropHighlighted = draggedFile?.let { node ->
+        canDropIntoEditor(node) && editorBoundsInRoot.contains(dragPointerInRoot)
+    } == true
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { shellOrigin = it.positionInRoot() }
             .then(if (isLiquidGlass) Modifier else Modifier.background(colors.window)),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -110,16 +191,14 @@ fun DesktopShell(
                 editorState = editorState,
                 customIcons = explorerState.customIcons,
                 isDark = isDarkTheme,
-                focusMode = appState.focusMode,
+                sidebarVisible = appState.sidebarVisible,
+                sidebarWidth = appState.sidebarWidth,
+                isDualPane = isDualPane,
                 windowChrome = windowChrome,
                 onTabsEvent = onTabsEvent,
                 onEditorEvent = onEditorEvent,
                 onToggleSidebar = onToggleSidebar,
                 onToggleTheme = onToggleTheme,
-                onToggleFocusMode = onToggleFocusMode,
-                onOpenDailyNote = onOpenDailyNote,
-                onOpenSettings = onOpenSettings,
-                onOpenQuickOpen = onOpenQuickOpen,
                 onRevealInFileManager = onRevealInFileManager,
                 onRevealTabInFileManager = onRevealTabInFileManager,
                 onEditorCopyPath = onEditorCopyPath,
@@ -134,7 +213,7 @@ fun DesktopShell(
 
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 AnimatedVisibility(
-                    visible = appState.sidebarVisible && !appState.focusMode,
+                    visible = appState.sidebarVisible,
                     enter = expandHorizontally(tween(motion.emphasizedMillis)) +
                             fadeIn(tween(motion.fastMillis)),
                     exit = shrinkHorizontally(tween(motion.emphasizedMillis)) +
@@ -145,6 +224,15 @@ fun DesktopShell(
                             DualPaneExplorer(
                                 state = explorerState,
                                 onEvent = onExplorerEvent,
+                                onOpenQuickOpen = onOpenQuickOpen,
+                                recentSpaces = appState.recentSpaces,
+                                currentSpaceId = appState.space?.id,
+                                onSwitchSpace = onOpenSpace,
+                                onCloseSpace = onCloseSpace,
+                                onAddSpace = onAddSpace,
+                                onOpenDailyNote = onOpenDailyNote,
+                                onOpenSettings = onOpenSettings,
+                                dragCallbacks = dragCallbacks,
                                 modifier = Modifier
                                     .width(appState.sidebarWidth.dp * DualPaneSidebarMultiplier)
                                     .fillMaxHeight(),
@@ -153,6 +241,15 @@ fun DesktopShell(
                             FileTree(
                                 state = explorerState,
                                 onEvent = onExplorerEvent,
+                                onOpenQuickOpen = onOpenQuickOpen,
+                                recentSpaces = appState.recentSpaces,
+                                currentSpaceId = appState.space?.id,
+                                onSwitchSpace = onOpenSpace,
+                                onCloseSpace = onCloseSpace,
+                                onAddSpace = onAddSpace,
+                                onOpenDailyNote = onOpenDailyNote,
+                                onOpenSettings = onOpenSettings,
+                                dragCallbacks = dragCallbacks,
                                 modifier = Modifier.width(appState.sidebarWidth.dp).fillMaxHeight(),
                             )
                         }
@@ -165,33 +262,51 @@ fun DesktopShell(
                     }
                 }
 
-                EditorPane(
-                    state = editorState,
-                    onEvent = onEditorEvent,
-                    onOpenInDefaultApplication = onOpenInDefaultApplication,
-                    onRevealInFileManager = onRevealInFileManager,
-                    onOpenLink = onOpenLink,
-                    showStatusBar = appState.settings.showStatusBar,
-                    showFormattingToolbar = appState.settings.showFormattingToolbar,
-                    centerBreadcrumb = true,
-                    onCopyPath = onEditorCopyPath,
-                    onShare = onEditorShare,
-                    showShare = false,
-                    showHeader = false,
-                    onPickIcon = onPickEditorIcon,
-                    onRequestRename = onEditorRequestRename,
-                    onRequestMove = onEditorRequestMove,
-                    onRequestDelete = onEditorRequestDelete,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    fontSize = fontSize,
-                    onAdjustFontSize = onAdjustFontSize,
-                    focusMode = appState.focusMode,
-                    onNewNote = onNewNote,
-                    onQuickOpen = onOpenQuickOpen,
-                    newNoteShortcut = shortcutFor(Commands.NewNote.id),
-                    quickOpenShortcut = shortcutFor(Commands.QuickOpen.id),
-                    attachActions = attachActions,
-                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .onGloballyPositioned { editorBoundsInRoot = it.boundsInRoot() },
+                ) {
+                    EditorPane(
+                        state = editorState,
+                        onEvent = onEditorEvent,
+                        onOpenInDefaultApplication = onOpenInDefaultApplication,
+                        onRevealInFileManager = onRevealInFileManager,
+                        onOpenLink = onOpenLink,
+                        onOpenImageInNewTab = onOpenImageInNewTab,
+                        showStatusBar = appState.settings.showStatusBar,
+                        showFormattingToolbar = appState.settings.showFormattingToolbar,
+                        centerBreadcrumb = true,
+                        onCopyPath = onEditorCopyPath,
+                        onShare = onEditorShare,
+                        showShare = false,
+                        showHeader = false,
+                        onPickIcon = onPickEditorIcon,
+                        onRequestRename = onEditorRequestRename,
+                        onRequestMove = onEditorRequestMove,
+                        onRequestDelete = onEditorRequestDelete,
+                        modifier = Modifier.fillMaxSize(),
+                        fontSize = fontSize,
+                        onAdjustFontSize = onAdjustFontSize,
+                        onNewNote = onNewNote,
+                        onQuickOpen = onOpenQuickOpen,
+                        newNoteShortcut = shortcutFor(Commands.NewNote.id),
+                        quickOpenShortcut = shortcutFor(Commands.QuickOpen.id),
+                        attachActions = attachActions,
+                        onPaste = onEditorPaste,
+                        tableCellPasteSupport = tableCellPasteSupport,
+                        dragPointerInRoot = if (dropHighlighted) dragPointerInRoot else null,
+                        onUpdateDropOffset = { dropOffset = it },
+                    )
+                    if (dropHighlighted) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .border(VerseTheme.sizes.splitterActiveWidth, colors.accent),
+                        )
+                    }
+                }
             }
         }
 
@@ -223,6 +338,48 @@ fun DesktopShell(
                 onEvent = onExplorerEvent,
             )
         }
+
+        draggedFile?.let { node ->
+            val localOffset = dragPointerInRoot - shellOrigin
+            val pillOffset = with(LocalDensity.current) {
+                IntOffset(
+                    x = localOffset.x.toInt() + VerseTheme.spacing.md.roundToPx(),
+                    y = localOffset.y.toInt() + VerseTheme.spacing.md.roundToPx(),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .offset { pillOffset }
+                    .shadow(
+                        elevation = VerseTheme.elevation.popup,
+                        shape = VerseTheme.shapes.medium,
+                        ambientColor = colors.shadow,
+                        spotColor = colors.shadow,
+                    )
+                    .background(colors.surfaceRaised, VerseTheme.shapes.medium)
+                    .border(
+                        VerseTheme.sizes.borderWidth,
+                        if (dropHighlighted) colors.accent else colors.border,
+                        VerseTheme.shapes.medium,
+                    )
+                    .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
+            ) {
+                VerseIcon(
+                    icon = if (node.kind == FileKind.Image) VerseIcons.Image else VerseIcons.FileText,
+                    contentDescription = null,
+                    tint = if (dropHighlighted) colors.accent else colors.textMuted,
+                    size = VerseTheme.sizes.iconSmall,
+                )
+                VerseText(
+                    text = node.path.nameWithoutExtension,
+                    style = VerseTheme.typography.uiSmall,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -232,16 +389,14 @@ private fun TopBar(
     editorState: EditorUiState,
     customIcons: Map<FilePath, String>,
     isDark: Boolean,
-    focusMode: Boolean,
+    sidebarVisible: Boolean,
+    sidebarWidth: Float,
+    isDualPane: Boolean,
     windowChrome: WindowChrome?,
     onTabsEvent: (TabsEvent) -> Unit,
     onEditorEvent: (EditorEvent) -> Unit,
     onToggleSidebar: () -> Unit,
     onToggleTheme: () -> Unit,
-    onToggleFocusMode: (() -> Unit)?,
-    onOpenDailyNote: (() -> Unit)?,
-    onOpenSettings: () -> Unit,
-    onOpenQuickOpen: () -> Unit,
     onRevealInFileManager: () -> Unit,
     onRevealTabInFileManager: ((FilePath) -> Unit)?,
     onEditorCopyPath: () -> Unit,
@@ -253,6 +408,13 @@ private fun TopBar(
     shortcutFor: (CommandId) -> String?,
 ) {
     val isLiquidGlass = VerseTheme.isLiquidGlass
+    val density = LocalDensity.current
+    var leadingControlsWidthPx by remember { mutableIntStateOf(0) }
+    val leadingControlsWidthDp = with(density) { leadingControlsWidthPx.toDp() }
+    val sidebarTotalWidth = (if (isDualPane) sidebarWidth.dp * DualPaneSidebarMultiplier else sidebarWidth.dp) +
+        VerseTheme.sizes.splitterWidth
+    val leadingSpacerWidth = (sidebarTotalWidth - leadingControlsWidthDp - VerseTheme.spacing.xs).coerceAtLeast(0.dp)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -261,29 +423,38 @@ private fun TopBar(
             .padding(horizontal = VerseTheme.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        windowChrome?.let { LeadingWindowControls(chrome = it) }
-        VerseIconButton(
-            icon = VerseIcons.PanelLeft,
-            contentDescription = "Toggle sidebar",
-            onClick = onToggleSidebar,
-            tooltip = "Toggle sidebar",
-            shortcut = shortcutFor(Commands.ToggleSidebar.id),
-        )
-        VerseIconButton(
-            icon = VerseIcons.Search,
-            contentDescription = "Quick open",
-            onClick = onOpenQuickOpen,
-            tooltip = "Quick open",
-            shortcut = shortcutFor(Commands.QuickOpen.id),
-        )
-        if (onOpenDailyNote != null) {
+        Row(
+            modifier = Modifier.onSizeChanged { leadingControlsWidthPx = it.width },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            windowChrome?.let { LeadingWindowControls(chrome = it) }
+            val toggleIcon = if (sidebarVisible && isDualPane) VerseIcons.Columns else VerseIcons.PanelLeft
+            val toggleTooltip = when {
+                !sidebarVisible -> "Show sidebar (1 pane)"
+                !isDualPane -> "Switch to 2 panes"
+                else -> "Hide sidebar"
+            }
             VerseIconButton(
-                icon = VerseIcons.Calendar,
-                contentDescription = "Daily note",
-                onClick = onOpenDailyNote,
-                tooltip = "Today's daily note",
-                shortcut = shortcutFor(Commands.OpenDailyNote.id),
+                icon = toggleIcon,
+                contentDescription = "Toggle sidebar",
+                onClick = onToggleSidebar,
+                selected = sidebarVisible,
+                tooltip = toggleTooltip,
+                shortcut = shortcutFor(Commands.ToggleSidebar.id),
             )
+        }
+        AnimatedVisibility(
+            visible = sidebarVisible,
+            enter = expandHorizontally(tween(VerseTheme.motion.emphasizedMillis)),
+            exit = shrinkHorizontally(tween(VerseTheme.motion.emphasizedMillis)),
+        ) {
+            if (windowChrome == null) {
+                Spacer(modifier = Modifier.width(leadingSpacerWidth).fillMaxHeight())
+            } else {
+                windowChrome.draggableArea {
+                    Box(modifier = Modifier.width(leadingSpacerWidth).fillMaxHeight())
+                }
+            }
         }
         Box(modifier = Modifier.weight(1f)) {
             if (windowChrome == null) {
@@ -337,29 +508,12 @@ private fun TopBar(
                 )
             }
         }
-        if (onToggleFocusMode != null) {
-            VerseIconButton(
-                icon = VerseIcons.Focus,
-                contentDescription = "Focus mode",
-                onClick = onToggleFocusMode,
-                selected = focusMode,
-                tooltip = "Focus mode",
-                shortcut = shortcutFor(Commands.ToggleFocusMode.id),
-            )
-        }
         val overflowLeadingEntries = buildList {
             add(
                 MenuEntry.Action(
                     label = if (isDark) "Switch to light theme" else "Switch to dark theme",
                     icon = if (isDark) VerseIcons.Sun else VerseIcons.Moon,
                     onClick = onToggleTheme,
-                ),
-            )
-            add(
-                MenuEntry.Action(
-                    label = "Settings...",
-                    icon = VerseIcons.Sliders,
-                    onClick = onOpenSettings,
                 ),
             )
             if (editorState.hasFile) {

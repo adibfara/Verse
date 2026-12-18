@@ -43,6 +43,32 @@ enum class LockBehavior {
 }
 
 @Serializable
+enum class LinkPasteStyle {
+    PlainUrl,
+    LinkedUrl,
+    TitleUrl;
+
+    val label: String
+        get() = when (this) {
+            PlainUrl -> "Plain URL"
+            LinkedUrl -> "Linked URL"
+            TitleUrl -> "Title URL"
+        }
+}
+
+@Serializable
+enum class FileOpenBehavior {
+    CurrentTab,
+    NewTab;
+
+    val label: String
+        get() = when (this) {
+            CurrentTab -> "Current tab"
+            NewTab -> "New tab"
+        }
+}
+
+@Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val recentSpaces: List<RecentSpace> = emptyList(),
@@ -60,6 +86,8 @@ data class AppSettings(
     val keyBindingOverrides: Map<String, KeyBinding?> = emptyMap(),
     val themeId: String? = null,
     val liquidGlassEnabled: Boolean? = null,
+    val linkPasteStyle: LinkPasteStyle = LinkPasteStyle.TitleUrl,
+    val fileOpenBehavior: FileOpenBehavior = FileOpenBehavior.CurrentTab,
 ) {
     val commandBindingOverrides: Map<CommandId, KeyBinding?>
         get() = keyBindingOverrides.mapKeys { (id, _) -> CommandId(id) }

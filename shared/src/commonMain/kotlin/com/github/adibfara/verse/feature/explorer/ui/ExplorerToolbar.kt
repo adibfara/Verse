@@ -3,6 +3,7 @@ package com.github.adibfara.verse.feature.explorer.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,13 +34,11 @@ fun ExplorerToolbar(
     onCollapseAll: () -> Unit,
     followEnabled: Boolean = false,
     onToggleFollow: () -> Unit = {},
-    dualPaneEnabled: Boolean = false,
-    onToggleDualPane: () -> Unit = {},
     favoritesFilterEnabled: Boolean = false,
     onToggleFavoritesFilter: () -> Unit = {},
+    onOpenQuickOpen: (() -> Unit)? = null,
     showSortOrder: Boolean = true,
     showFavoritesFilter: Boolean = true,
-    showDualPane: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var sortMenuVisible by remember { mutableStateOf(false) }
@@ -65,6 +64,38 @@ fun ExplorerToolbar(
             contentDescription = "New folder",
             tooltip = "New folder",
             onClick = onNewFolder,
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        if (onOpenQuickOpen != null) {
+            VerseIconButton(
+                icon = VerseIcons.Search,
+                contentDescription = "Quick open",
+                tooltip = "Quick open",
+                onClick = onOpenQuickOpen,
+            )
+        }
+        VerseIconButton(
+            icon = VerseIcons.Target,
+            contentDescription = "Follow active file",
+            tooltip = "Follow active file",
+            onClick = onToggleFollow,
+            selected = followEnabled,
+        )
+        if (showFavoritesFilter) {
+            VerseIconButton(
+                icon = VerseIcons.Heart,
+                selectedIcon = VerseIcons.HeartFilled,
+                contentDescription = "Show only favorites",
+                tooltip = "Favorites",
+                onClick = onToggleFavoritesFilter,
+                selected = favoritesFilterEnabled,
+            )
+        }
+        VerseIconButton(
+            icon = VerseIcons.CollapseAll,
+            contentDescription = "Collapse or expand folders",
+            tooltip = "Collapse / expand",
+            onClick = onCollapseAll,
         )
         if (showSortOrder) {
             Box {
@@ -92,36 +123,6 @@ fun ExplorerToolbar(
                     )
                 }
             }
-        }
-        VerseIconButton(
-            icon = VerseIcons.CollapseAll,
-            contentDescription = "Collapse all",
-            tooltip = "Collapse all",
-            onClick = onCollapseAll,
-        )
-        VerseIconButton(
-            icon = VerseIcons.Target,
-            contentDescription = "Follow active file",
-            tooltip = "Follow active file",
-            onClick = onToggleFollow,
-            selected = followEnabled,
-        )
-        VerseIconButton(
-            icon = VerseIcons.Columns,
-            contentDescription = "Toggle dual-pane layout",
-            tooltip = "Dual pane",
-            onClick = onToggleDualPane,
-            selected = dualPaneEnabled,
-        )
-        if (showFavoritesFilter) {
-            VerseIconButton(
-                icon = VerseIcons.Heart,
-                selectedIcon = VerseIcons.HeartFilled,
-                contentDescription = "Show only favorites",
-                tooltip = "Favorites",
-                onClick = onToggleFavoritesFilter,
-                selected = favoritesFilterEnabled,
-            )
         }
     }
 }

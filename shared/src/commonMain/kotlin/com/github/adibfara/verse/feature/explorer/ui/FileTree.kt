@@ -1,13 +1,22 @@
 package com.github.adibfara.verse.feature.explorer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -17,6 +26,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -24,9 +34,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
@@ -37,6 +54,8 @@ import com.github.adibfara.verse.core.designsystem.component.onBackgroundSeconda
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.model.RecentSpace
+import com.github.adibfara.verse.core.model.SpaceId
 import com.github.adibfara.verse.core.persistence.ExplorerLayoutMode
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
@@ -55,6 +74,15 @@ fun FileTree(
     showToolbar: Boolean = true,
     showFooter: Boolean = true,
     showListModes: Boolean = false,
+    onOpenQuickOpen: (() -> Unit)? = null,
+    recentSpaces: List<RecentSpace> = emptyList(),
+    currentSpaceId: SpaceId? = null,
+    onSwitchSpace: (RecentSpace) -> Unit = {},
+    onCloseSpace: (RecentSpace) -> Unit = {},
+    onAddSpace: () -> Unit = {},
+    onOpenDailyNote: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    dragCallbacks: FileDragCallbacks? = null,
 ) {
     val colors = VerseTheme.colors
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
@@ -91,13 +119,11 @@ fun FileTree(
                 onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
                 followEnabled = state.followEnabled,
                 onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
-                dualPaneEnabled = state.layoutMode == ExplorerLayoutMode.DualPane,
-                onToggleDualPane = { onEvent(ExplorerEvent.ToggleLayoutMode) },
                 favoritesFilterEnabled = state.favoritesFilterEnabled,
                 onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
+                onOpenQuickOpen = onOpenQuickOpen,
                 showSortOrder = !showListModes,
                 showFavoritesFilter = !showListModes,
-                showDualPane = !isMobile,
             )
             VerseDivider()
         }
@@ -174,6 +200,7 @@ fun FileTree(
                             isMobile = isMobile,
                             favoritesFilterActive = false,
                             onEvent = onEvent,
+                            dragCallbacks = dragCallbacks,
                         )
                     }
                 }
@@ -191,13 +218,23 @@ fun FileTree(
                     isMobile = isMobile,
                     favoritesFilterActive = favoritesFilterActive,
                     onEvent = onEvent,
+                    dragCallbacks = dragCallbacks,
                 )
             }
         }
 
         if (showFooter) {
             VerseDivider()
-            SpaceFooter(spaceName = state.spaceName)
+            SpaceFooter(
+                spaceName = state.spaceName,
+                recentSpaces = recentSpaces,
+                currentSpaceId = currentSpaceId,
+                onSwitchSpace = onSwitchSpace,
+                onCloseSpace = onCloseSpace,
+                onAddSpace = onAddSpace,
+                onOpenDailyNote = onOpenDailyNote,
+                onOpenSettings = onOpenSettings,
+            )
         }
     }
 }
@@ -243,6 +280,7 @@ private fun TreeContent(
     isMobile: Boolean,
     favoritesFilterActive: Boolean,
     onEvent: (ExplorerEvent) -> Unit,
+    dragCallbacks: FileDragCallbacks? = null,
 ) {
     when {
         isLoading -> TreeMessage("Loading...")
@@ -274,11 +312,22 @@ private fun TreeContent(
                         } else {
                             null
                         },
+                        onRevealInFileManager = if (!isMobile && !row.node.isDirectory) {
+                            { onEvent(ExplorerEvent.RevealInFileManager(row.node)) }
+                        } else {
+                            null
+                        },
                         onOpenMenu = if (!isMobile) {
                             { x, y -> onEvent(ExplorerEvent.OpenContextMenu(row.node, x, y)) }
                         } else {
                             null
                         },
+                        onOpenInNewTab = if (!isMobile && !row.node.isDirectory) {
+                            { onEvent(ExplorerEvent.OpenInNewTab(row.node)) }
+                        } else {
+                            null
+                        },
+                        dragCallbacks = if (!isMobile) dragCallbacks else null,
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -334,25 +383,233 @@ private fun TreeMessage(message: String) {
 }
 
 @Composable
-internal fun SpaceFooter(spaceName: String) {
+internal fun SpaceFooter(
+    spaceName: String,
+    recentSpaces: List<RecentSpace> = emptyList(),
+    currentSpaceId: SpaceId? = null,
+    onSwitchSpace: (RecentSpace) -> Unit = {},
+    onCloseSpace: (RecentSpace) -> Unit = {},
+    onAddSpace: () -> Unit = {},
+    onOpenDailyNote: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    dragCallbacks: FileDragCallbacks? = null,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    var menuOpen by remember { mutableStateOf(false) }
+    var triggerHeightPx by remember { mutableIntStateOf(0) }
+    val gapPx = with(LocalDensity.current) { spacing.xs.roundToPx() }
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = VerseTheme.spacing.lg, vertical = VerseTheme.spacing.sm),
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
-        VerseIcon(
-            icon = VerseIcons.Folder,
-            contentDescription = null,
-            tint = VerseTheme.colors.textMuted,
-            size = VerseTheme.sizes.iconSmall,
-        )
-        VerseText(
-            text = spaceName,
-            style = VerseTheme.typography.uiLabel,
-            color = VerseTheme.colors.textPrimary,
-            maxLines = 1,
-        )
+        Box(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { triggerHeightPx = it.size.height }
+                    .background(
+                        if (hovered || menuOpen) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
+                        VerseTheme.shapes.small,
+                    )
+                    .hoverable(interactionSource)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { menuOpen = !menuOpen },
+                    )
+                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                VerseIcon(
+                    icon = VerseIcons.Folder,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    size = sizes.iconSmall,
+                )
+                VerseText(
+                    text = spaceName,
+                    modifier = Modifier.weight(1f),
+                    style = VerseTheme.typography.uiLabel,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                )
+                VerseIcon(
+                    icon = VerseIcons.ChevronDown,
+                    contentDescription = "Switch space",
+                    tint = colors.textMuted,
+                    size = sizes.iconSmall,
+                    modifier = Modifier.graphicsLayer { rotationZ = if (menuOpen) 0f else 180f },
+                )
+            }
+
+            if (menuOpen) {
+                SpaceSwitcherPopup(
+                    recentSpaces = recentSpaces,
+                    currentSpaceId = currentSpaceId,
+                    offset = IntOffset(0, -(triggerHeightPx + gapPx)),
+                    onSwitchSpace = { space ->
+                        menuOpen = false
+                        if (space.id != currentSpaceId) {
+                            onSwitchSpace(space)
+                        }
+                    },
+                    onCloseSpace = { space ->
+                        menuOpen = false
+                        onCloseSpace(space)
+                    },
+                    onAddSpace = {
+                        menuOpen = false
+                        onAddSpace()
+                    },
+                    onDismiss = { menuOpen = false },
+                )
+            }
+        }
+
+        if (onOpenDailyNote != null) {
+            VerseIconButton(
+                icon = VerseIcons.Calendar,
+                contentDescription = "Daily note",
+                tooltip = "Today's daily note",
+                onClick = onOpenDailyNote,
+            )
+        }
+        if (onOpenSettings != null) {
+            VerseIconButton(
+                icon = VerseIcons.Sliders,
+                contentDescription = "Settings",
+                tooltip = "Settings",
+                onClick = onOpenSettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpaceSwitcherPopup(
+    recentSpaces: List<RecentSpace>,
+    currentSpaceId: SpaceId?,
+    offset: IntOffset,
+    onSwitchSpace: (RecentSpace) -> Unit,
+    onCloseSpace: (RecentSpace) -> Unit,
+    onAddSpace: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val shape = VerseTheme.shapes.medium
+    Popup(
+        alignment = Alignment.BottomStart,
+        offset = offset,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
+                .shadow(
+                    elevation = VerseTheme.elevation.popup,
+                    shape = shape,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
+                )
+                .background(colors.surfaceRaised, shape)
+                .border(VerseTheme.sizes.borderWidth, colors.border, shape)
+                .padding(vertical = spacing.xs),
+        ) {
+            recentSpaces.forEach { space ->
+                val isCurrent = space.id == currentSpaceId
+                val rowInteraction = remember { MutableInteractionSource() }
+                val rowHovered by rowInteraction.collectIsHoveredAsState()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.xs)
+                        .background(
+                            if (rowHovered) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
+                            VerseTheme.shapes.small,
+                        )
+                        .hoverable(rowInteraction)
+                        .clickable(
+                            interactionSource = rowInteraction,
+                            indication = null,
+                            onClick = { onSwitchSpace(space) },
+                        )
+                        .padding(start = spacing.sm, end = spacing.xxs, top = spacing.xs, bottom = spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    VerseIcon(
+                        icon = if (isCurrent) VerseIcons.Check else VerseIcons.Folder,
+                        contentDescription = null,
+                        tint = if (isCurrent) colors.accent else colors.textMuted,
+                        size = VerseTheme.sizes.iconSmall,
+                    )
+                    VerseText(
+                        text = space.name,
+                        modifier = Modifier.weight(1f),
+                        style = VerseTheme.typography.uiBody.copy(
+                            fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                        ),
+                        color = if (isCurrent) colors.textPrimary else colors.textSecondary,
+                        maxLines = 1,
+                    )
+                    VerseIconButton(
+                        icon = VerseIcons.Close,
+                        contentDescription = "Close ${space.name}",
+                        tooltip = "Close space",
+                        onClick = { onCloseSpace(space) },
+                        iconSize = VerseTheme.sizes.iconSmall,
+                    )
+                }
+            }
+            if (recentSpaces.isNotEmpty()) {
+                VerseDivider(
+                    modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xs),
+                )
+            }
+            val addInteraction = remember { MutableInteractionSource() }
+            val addHovered by addInteraction.collectIsHoveredAsState()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.xs)
+                    .background(
+                        if (addHovered) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
+                        VerseTheme.shapes.small,
+                    )
+                    .hoverable(addInteraction)
+                    .clickable(
+                        interactionSource = addInteraction,
+                        indication = null,
+                        onClick = onAddSpace,
+                    )
+                    .padding(horizontal = spacing.sm, vertical = spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                VerseIcon(
+                    icon = VerseIcons.FolderPlus,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    size = VerseTheme.sizes.iconSmall,
+                )
+                VerseText(
+                    text = "Add a space...",
+                    style = VerseTheme.typography.uiBody,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }

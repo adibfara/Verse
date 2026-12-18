@@ -136,10 +136,6 @@ class VerseUiDriver(
 
     internal fun settleInitialMount() {
         settle(150L)
-        if (!env.config.startWithoutSpace && env.config.focusMode) {
-            env.workspaceViewModel.toggleFocusMode()
-            settle(50L)
-        }
     }
 
     fun step(label: String): StepSnapshotDto {

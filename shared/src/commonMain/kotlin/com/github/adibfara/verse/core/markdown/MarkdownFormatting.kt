@@ -26,6 +26,8 @@ sealed interface FormatAction {
 
     data class ToggleLink(val range: MdRange) : FormatAction
 
+    data class UpdateLink(val range: MdRange, val label: String, val target: String) : FormatAction
+
     data class ContinueList(val caretOffset: Int) : FormatAction
 
     data class DeleteTaskMarker(val caretOffset: Int) : FormatAction
@@ -42,6 +44,8 @@ sealed interface FormatAction {
 
     data class InsertText(val text: String) : FormatAction
 
+    data class InsertTextAt(val offset: Int, val text: String) : FormatAction
+
     data class InsertTable(val columns: Int = 2, val rows: Int = 2) : FormatAction
 }
 
@@ -53,6 +57,12 @@ fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): T
         val caret = start + action.text.length
         return TextEdit(updated, MdRange(caret, caret))
     }
+    if (action is FormatAction.InsertTextAt) {
+        val pos = action.offset.coerceIn(0, text.length)
+        val updated = text.replaceRange(pos, pos, action.text)
+        val caret = pos + action.text.length
+        return TextEdit(updated, MdRange(caret, caret))
+    }
     if (action is FormatAction.InsertTable) {
         return insertTableEdit(text, selection, action.columns, action.rows)
     }
@@ -61,6 +71,9 @@ fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): T
     }
     if (action is FormatAction.ToggleLink) {
         return linkEdit(text, action.range)
+    }
+    if (action is FormatAction.UpdateLink) {
+        return updateLinkEdit(text, action.range, action.label, action.target)
     }
     if (action is FormatAction.ContinueList) {
         if (selection.start != selection.end) return TextEdit(text, selection)
@@ -83,11 +96,13 @@ fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): T
         is FormatAction.ToggleTaskAtCaret -> toggleTaskSplices(text, selection)
         is FormatAction.WrapSelection -> wrapSelectionSplices(text, selection, action.open, action.close)
         is FormatAction.ToggleLink,
+        is FormatAction.UpdateLink,
         is FormatAction.ContinueList,
         is FormatAction.DeleteTaskMarker,
         is FormatAction.MoveLines,
         is FormatAction.DuplicateLines,
         is FormatAction.InsertText,
+        is FormatAction.InsertTextAt,
         is FormatAction.InsertTable,
         -> emptyList()
     }
@@ -254,6 +269,75 @@ fun inlineLinkAt(text: String, offset: Int): MdRange? {
     return null
 }
 
+fun parseLinkParts(text: String, range: MdRange): Pair<String, String>? {
+    val start = range.start.coerceIn(0, text.length)
+    val end = range.end.coerceIn(start, text.length)
+    if (end <= start) return null
+    val sub = text.substring(start, end)
+    if (sub.startsWith("[[") && sub.endsWith("]]") && sub.length >= 4) {
+        val inner = sub.substring(2, sub.length - 2)
+        val pipe = inner.indexOf('|')
+        return if (pipe >= 0) {
+            val target = inner.substring(0, pipe)
+            val label = inner.substring(pipe + 1)
+            label to target
+        } else {
+            inner to inner
+        }
+    }
+    if (sub.startsWith("[") && sub.endsWith(")")) {
+        var scan = 1
+        while (scan < sub.length - 1) {
+            if (sub[scan] == '\\' && scan + 1 < sub.length) {
+                scan += 2
+                continue
+            }
+            if (sub[scan] == ']' && sub[scan + 1] == '(') {
+                val label = sub.substring(1, scan)
+                val rawTarget = sub.substring(scan + 2, sub.length - 1).trim()
+                val target = if (rawTarget.startsWith("<") && rawTarget.endsWith(">") && rawTarget.length >= 2) {
+                    rawTarget.substring(1, rawTarget.length - 1)
+                } else {
+                    rawTarget
+                }
+                return label to target
+            }
+            scan++
+        }
+    }
+    return null
+}
+
+private fun updateLinkEdit(text: String, range: MdRange, label: String, target: String): TextEdit {
+    val start = range.start.coerceIn(0, text.length)
+    val end = range.end.coerceIn(start, text.length)
+    val sub = text.substring(start, end)
+    val cleanTarget = target.trim()
+    val cleanLabel = label.trim()
+    val isWiki = sub.startsWith("[[") && sub.endsWith("]]")
+    val replacement = if (isWiki && !looksLikeWebUrl(cleanTarget)) {
+        when {
+            cleanTarget.isEmpty() -> cleanLabel
+            cleanLabel.isEmpty() || cleanLabel == cleanTarget -> "[[$cleanTarget]]"
+            else -> "[[$cleanTarget|$cleanLabel]]"
+        }
+    } else if (cleanTarget.isEmpty() && cleanLabel.isNotEmpty()) {
+        cleanLabel
+    } else {
+        val safeLabel = cleanLabel.ifEmpty { cleanTarget }
+            .replace("[", "\\[")
+            .replace("]", "\\]")
+        val formattedTarget = if (cleanTarget.any { it.isWhitespace() || it == '(' || it == ')' }) {
+            "<$cleanTarget>"
+        } else {
+            cleanTarget
+        }
+        "[$safeLabel]($formattedTarget)"
+    }
+    val caret = start + replacement.length
+    return TextEdit(text.replaceRange(start, end, replacement), MdRange(caret, caret))
+}
+
 private fun linkEdit(text: String, range: MdRange): TextEdit {
     val start = range.start.coerceIn(0, text.length)
     val end = range.end.coerceIn(start, text.length)
@@ -266,6 +350,17 @@ private fun linkEdit(text: String, range: MdRange): TextEdit {
             text.replaceRange(existing.start, existing.end, label),
             MdRange(existing.start + label.length, existing.start + label.length),
         )
+    }
+    val sub = text.substring(start, end)
+    if (sub.startsWith("[[") && sub.endsWith("]]") && sub.length >= 4) {
+        val parsed = parseLinkParts(text, MdRange(start, end))
+        if (parsed != null) {
+            val label = parsed.first
+            return TextEdit(
+                text.replaceRange(start, end, label),
+                MdRange(start + label.length, start + label.length),
+            )
+        }
     }
 
     val label = text.substring(start, end)

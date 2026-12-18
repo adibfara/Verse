@@ -119,9 +119,9 @@ fun EditorHeader(
     ) {
         leading?.invoke()
 
-        if (compactActions && (isLocked || mode != EditorMode.Preview)) {
+        if (compactActions && mode != EditorMode.Preview) {
             CompactStatusChip(
-                isLocked = isLocked,
+                isLocked = false,
                 mode = mode,
                 onToggleLock = onToggleLock,
                 onCycleMode = {
@@ -455,16 +455,6 @@ private fun CompactHeaderActions(
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
     val isRaw = mode == EditorMode.Raw
     val extraEntries = buildList {
-        add(
-            MenuEntry.Action(
-                label = if (isLocked) "Unlock document" else "Lock document",
-                icon = if (isLocked) VerseIcons.LockOpen else VerseIcons.Lock,
-                onClick = onToggleLock,
-            ),
-        )
-        onOpenSettings?.let {
-            add(MenuEntry.Action(label = "Options...", icon = VerseIcons.Sliders, onClick = it))
-        }
         if (!isMobile) {
             add(
                 MenuEntry.Action(
@@ -515,6 +505,13 @@ private fun CompactHeaderActions(
                     onClick = onOpenOutline,
                 )
             }
+            VerseIconButton(
+                icon = VerseIcons.LockOpen,
+                contentDescription = if (isLocked) "Unlock document" else "Lock document (read only)",
+                onClick = onToggleLock,
+                selected = isLocked,
+                selectedIcon = VerseIcons.Lock,
+            )
             VerseIconButton(
                 icon = VerseIcons.Heart,
                 contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",

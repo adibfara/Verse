@@ -1,17 +1,23 @@
 package com.github.adibfara.verse.core.platform
 
 import androidx.compose.runtime.Composable
+import com.github.adibfara.verse.core.model.FileKind
 import java.awt.Desktop
+import java.awt.Image
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.imageio.ImageIO
+import javax.swing.ImageIcon
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
 import javax.swing.UIManager
@@ -266,6 +272,71 @@ private class JvmImagePicker : ImagePicker {
     override suspend fun captureFromCamera(): PickedImage? = null
 }
 
+private class JvmPlatformClipboard : PlatformClipboard {
+    override suspend fun read(): ClipboardContent = withContext(Dispatchers.IO) {
+        runCatching {
+            val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+            val transferable = clipboard.getContents(null) ?: return@withContext ClipboardContent.Empty
+            if (transferable.isDataFlavorSupported(DataFlavor.imageFlavor)) {
+                val image = transferable.getTransferData(DataFlavor.imageFlavor) as? Image
+                val bytes = image?.let(::encodeAwtImageToPng)
+                if (bytes != null && bytes.isNotEmpty()) {
+                    return@withContext ClipboardContent.Image(
+                        bytes = bytes,
+                        fileName = "pasted-image-${System.currentTimeMillis()}.png",
+                    )
+                }
+            }
+            if (transferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                val files = transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<*>
+                val firstImage = files
+                    ?.filterIsInstance<File>()
+                    ?.firstOrNull { file ->
+                        file.isFile && FileKind.fromExtension(file.extension) == FileKind.Image
+                    }
+                if (firstImage != null) {
+                    val bytes = runCatching { firstImage.readBytes() }.getOrNull()
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        return@withContext ClipboardContent.Image(
+                            bytes = bytes,
+                            fileName = firstImage.name,
+                        )
+                    }
+                }
+            }
+            if (transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) {
+                val text = transferable.getTransferData(DataFlavor.stringFlavor) as? String
+                if (!text.isNullOrEmpty()) {
+                    return@withContext ClipboardContent.Text(text)
+                }
+            }
+            ClipboardContent.Empty
+        }.getOrDefault(ClipboardContent.Empty)
+    }
+}
+
+private fun encodeAwtImageToPng(image: Image): ByteArray? {
+    val buffered = if (image is BufferedImage) {
+        image
+    } else {
+        val loaded = ImageIcon(image).image
+        val width = loaded.getWidth(null)
+        val height = loaded.getHeight(null)
+        if (width <= 0 || height <= 0) return null
+        val target = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+        val graphics = target.createGraphics()
+        try {
+            graphics.drawImage(loaded, 0, 0, null)
+        } finally {
+            graphics.dispose()
+        }
+        target
+    }
+    val output = ByteArrayOutputStream()
+    if (!ImageIO.write(buffered, "png", output)) return null
+    return output.toByteArray()
+}
+
 actual fun createSystemOpener(): SystemOpener = JvmSystemOpener()
 
 actual fun createAppPaths(): AppPaths = JvmAppPaths()
@@ -277,6 +348,8 @@ actual fun createStoragePermission(): StoragePermission = JvmStoragePermission()
 actual fun createSpeechRecognition(): SpeechRecognition = JvmSpeechRecognition()
 
 actual fun createImagePicker(): ImagePicker = JvmImagePicker()
+
+actual fun createPlatformClipboard(): PlatformClipboard = JvmPlatformClipboard()
 
 internal object JvmPlatformOverride {
     @Volatile

@@ -19,11 +19,14 @@ import com.github.adibfara.verse.core.markdown.applyFormatAction
 import com.github.adibfara.verse.core.markdown.computeStats
 import com.github.adibfara.verse.core.markdown.compositionThroughEdit
 import com.github.adibfara.verse.core.markdown.documentWithTaskToggled
+import com.github.adibfara.verse.core.markdown.markdownWebLinkFor
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.persistence.LinkPasteStyle
 import com.github.adibfara.verse.core.persistence.LockBehavior
 import com.github.adibfara.verse.core.persistence.SettingsStore
+import com.github.adibfara.verse.core.platform.fetchPageTitle
 import com.github.adibfara.verse.feature.explorer.usecase.NameValidation
 import com.github.adibfara.verse.feature.explorer.usecase.validateName
 import com.github.adibfara.verse.feature.space.SpaceRepository
@@ -177,6 +180,7 @@ private fun isPlainTextFormatAction(action: FormatAction): Boolean = when (actio
     FormatAction.DuplicateLines,
     is FormatAction.WrapSelection,
     is FormatAction.InsertText,
+    is FormatAction.InsertTextAt,
         -> true
 
     else -> false
@@ -213,6 +217,8 @@ class EditorViewModel(
     private var revealCounter = 0
     private var lineJumpCounter = 0L
     private var tabPreviews: Map<FilePath, String> = emptyMap()
+    private var pastedLinkPrompt: PastedLinkPrompt? = null
+    private var titleFetchJob: Job? = null
     private val clockOrigin = TimeSource.Monotonic.markNow()
     private val clock: () -> Long = { clockOrigin.elapsedNow().inWholeMilliseconds }
 
@@ -290,6 +296,9 @@ class EditorViewModel(
             EditorEvent.Undo -> undo()
             EditorEvent.Redo -> redo()
             is EditorEvent.EnsureTabPreviews -> ensureTabPreviews(event.paths)
+            is EditorEvent.PasteLink -> pasteLink(event.rawUrl, event.defaultStyle)
+            is EditorEvent.ChangePastedLinkStyle -> changePastedLinkStyle(event.style)
+            EditorEvent.DismissPastedLinkPrompt -> dismissPastedLinkPrompt()
         }
     }
 
@@ -511,6 +520,7 @@ class EditorViewModel(
     }
 
     private fun resetSpaceState() {
+        clearPastedLinkPrompt()
         parseDebouncer.cancel()
         saveJob?.cancel()
         saveJob = null
@@ -529,6 +539,7 @@ class EditorViewModel(
 
     private fun clearActive() {
         flushSession(activeSession())
+        clearPastedLinkPrompt()
         activePath = null
         pendingLineJump = null
         findOpen = false
@@ -590,6 +601,7 @@ class EditorViewModel(
         val switchingPath = activePath != path
         if (switchingPath) {
             flushSession(activeSession())
+            clearPastedLinkPrompt()
             findOpen = false
             findShowReplace = false
             if (pendingLineJump?.path != path) pendingLineJump = null
@@ -746,6 +758,15 @@ class EditorViewModel(
 
     private fun fieldChanged(value: TextFieldValue, parseNow: Boolean) {
         val session = activeSession() ?: return
+        val prompt = pastedLinkPrompt
+        if (prompt != null) {
+            val textChanged = value.text != session.value.text
+            val caretOutside = value.selection.min !in prompt.range.start..prompt.range.end ||
+                value.selection.max !in prompt.range.start..prompt.range.end
+            if (textChanged || caretOutside) {
+                clearPastedLinkPrompt()
+            }
+        }
         if (!parseNow || session.kind != FileKind.Markdown) return textChanged(value)
         if (session.isLocked && value.text != session.value.text) return
         if (value.text != session.value.text) {
@@ -754,7 +775,131 @@ class EditorViewModel(
         textChanged(value, reparse = false)
     }
 
+    private fun pasteLink(rawUrl: String, defaultStyle: LinkPasteStyle) {
+        val session = activeSession() ?: return
+        if (session.isLocked || session.kind != FileKind.Markdown) return
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return
+        val normalized = if (trimmed.startsWith("www.", ignoreCase = true)) {
+            "https://$trimmed"
+        } else {
+            trimmed
+        }
+        val initialText = formattedLinkForPaste(trimmed, fetchedTitle = null, style = defaultStyle)
+        val selection = session.value.selection
+        val insertStart = selection.min.coerceIn(0, session.value.text.length)
+        val selectionRange = MdRange(selection.min, selection.max)
+        val edit = applyFormatAction(
+            text = session.value.text,
+            selection = selectionRange,
+            action = FormatAction.InsertText(initialText),
+        )
+        val insertedRange = MdRange(insertStart, insertStart + initialText.length)
+        titleFetchJob?.cancel()
+        pastedLinkPrompt = PastedLinkPrompt(
+            path = session.path,
+            range = insertedRange,
+            rawUrl = trimmed,
+            normalizedUrl = normalized,
+            fetchedTitle = null,
+            isFetchingTitle = true,
+            style = defaultStyle,
+        )
+        publishEdit(
+            session = session,
+            text = session.value.text,
+            selection = selectionRange,
+            edit = edit,
+            reversed = false,
+            boundary = true,
+        )
+        titleFetchJob = viewModelScope.launch {
+            val title = fetchPageTitle(normalized)
+            val currentPrompt = pastedLinkPrompt ?: return@launch
+            if (currentPrompt.path != session.path || currentPrompt.rawUrl != trimmed) return@launch
+            val cleanTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanTitle != null && currentPrompt.style == LinkPasteStyle.TitleUrl && !session.isLocked) {
+                val titledText = formattedLinkForPaste(trimmed, cleanTitle, LinkPasteStyle.TitleUrl)
+                val updatedRange = replaceRangeInSession(session, currentPrompt.range, titledText)
+                pastedLinkPrompt = if (updatedRange != null) {
+                    currentPrompt.copy(
+                        range = updatedRange,
+                        fetchedTitle = cleanTitle,
+                        isFetchingTitle = false,
+                    )
+                } else {
+                    currentPrompt.copy(fetchedTitle = cleanTitle, isFetchingTitle = false)
+                }
+            } else {
+                pastedLinkPrompt = currentPrompt.copy(
+                    fetchedTitle = cleanTitle,
+                    isFetchingTitle = false,
+                )
+            }
+            if (activePath == session.path) {
+                publish(session)
+            }
+        }
+    }
+
+    private fun changePastedLinkStyle(style: LinkPasteStyle) {
+        val prompt = pastedLinkPrompt ?: return
+        val session = activeSession() ?: return
+        if (session.path != prompt.path || session.isLocked) return
+        val replacement = formattedLinkForPaste(prompt.rawUrl, prompt.fetchedTitle, style)
+        val updatedRange = replaceRangeInSession(session, prompt.range, replacement) ?: prompt.range
+        pastedLinkPrompt = prompt.copy(range = updatedRange, style = style)
+        publish(session)
+    }
+
+    private fun dismissPastedLinkPrompt() {
+        if (pastedLinkPrompt == null) return
+        clearPastedLinkPrompt()
+        activeSession()?.let(::publish)
+    }
+
+    private fun clearPastedLinkPrompt() {
+        titleFetchJob?.cancel()
+        titleFetchJob = null
+        pastedLinkPrompt = null
+    }
+
+    private fun formattedLinkForPaste(
+        rawUrl: String,
+        fetchedTitle: String?,
+        style: LinkPasteStyle,
+    ): String = when (style) {
+        LinkPasteStyle.PlainUrl -> rawUrl
+        LinkPasteStyle.LinkedUrl -> markdownWebLinkFor(rawUrl, selectedLabel = null)
+        LinkPasteStyle.TitleUrl -> markdownWebLinkFor(rawUrl, selectedLabel = fetchedTitle)
+    }
+
+    private fun replaceRangeInSession(
+        session: EditorSession,
+        range: MdRange,
+        replacement: String,
+    ): MdRange? {
+        val text = session.value.text
+        val start = range.start.coerceIn(0, text.length)
+        val end = range.end.coerceIn(start, text.length)
+        val updatedText = text.replaceRange(start, end, replacement)
+        val updatedRange = MdRange(start, start + replacement.length)
+        if (updatedText == text) return updatedRange
+        val updated = TextFieldValue(
+            text = updatedText,
+            selection = TextRange(updatedRange.end),
+        )
+        session.document = if (session.kind == FileKind.Markdown) {
+            parser.parse(updatedText, includeBlocks = false)
+        } else {
+            MdDocument.Empty.copy(text = updatedText, stats = computeStats(updatedText))
+        }
+        textChanged(updated, reparse = false, boundary = true)
+        return updatedRange
+    }
+
     private fun replaceText(text: String, selection: TextRange) {
+        clearPastedLinkPrompt()
         val session = activeSession() ?: return
         if (session.isLocked || !session.kind.isEditable) return
         val start = selection.start.coerceIn(0, text.length)
@@ -769,6 +914,7 @@ class EditorViewModel(
     }
 
     private fun replaceRange(range: MdRange, replacement: String) {
+        clearPastedLinkPrompt()
         val session = activeSession() ?: return
         if (session.isLocked || !session.kind.isEditable) return
         val text = session.value.text
@@ -896,6 +1042,7 @@ class EditorViewModel(
     }
 
     private fun toggleTask(range: MdRange, checked: Boolean) {
+        clearPastedLinkPrompt()
         val session = activeSession() ?: return
         val text = session.value.text
         if (range.start < 0 || range.end > text.length) return
@@ -932,6 +1079,7 @@ class EditorViewModel(
     }
 
     private fun applyFormat(action: FormatAction) {
+        clearPastedLinkPrompt()
         val session = activeSession() ?: return
         if (session.isLocked || !session.kind.isEditable) return
         if (session.kind != FileKind.Markdown && !isPlainTextFormatAction(action)) return
@@ -947,6 +1095,7 @@ class EditorViewModel(
     }
 
     private fun undo() {
+        clearPastedLinkPrompt()
         val session = activeSession() ?: return
         if (session.isLocked || !session.kind.isEditable) return
         val target = session.history.undo(session.value) ?: return
@@ -954,6 +1103,7 @@ class EditorViewModel(
     }
 
     private fun redo() {
+        clearPastedLinkPrompt()
         val session = activeSession() ?: return
         if (session.isLocked || !session.kind.isEditable) return
         val target = session.history.redo(session.value) ?: return
@@ -1111,6 +1261,7 @@ class EditorViewModel(
             findShowReplace = findShowReplace,
             findFocusNonce = findFocusNonce,
             tabPreviews = tabPreviews,
+            pastedLinkPrompt = pastedLinkPrompt?.takeIf { it.path == session.path },
         )
     }
 
@@ -1135,6 +1286,7 @@ class EditorViewModel(
     }
 
     override fun onCleared() {
+        clearPastedLinkPrompt()
         parseDebouncer.cancel()
         saveJob?.cancel()
         saveJob = null

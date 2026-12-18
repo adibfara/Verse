@@ -15,6 +15,7 @@ import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.markdownAttachmentFor
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.persistence.FileOpenBehavior
 import com.github.adibfara.verse.core.platform.decodeImageBitmap
 import com.github.adibfara.verse.core.platform.fetchRemoteBytes
 import com.github.adibfara.verse.feature.editor.EditorAction
@@ -59,7 +60,12 @@ fun WorkspaceEffects(
         explorerViewModel.actions.collect { action ->
             when (action) {
                 is ExplorerAction.OpenFile -> {
-                    tabsViewModel.onEvent(TabsEvent.Open(action.node))
+                    val behavior = workspaceViewModel.state.value.settings.fileOpenBehavior
+                    val tabEvent = when (behavior) {
+                        FileOpenBehavior.CurrentTab -> TabsEvent.OpenInCurrentTab(action.node)
+                        FileOpenBehavior.NewTab -> TabsEvent.Open(action.node)
+                    }
+                    tabsViewModel.onEvent(tabEvent)
                     if (action.focusContent) {
                         editorViewModel.onEvent(EditorEvent.RequestFocusContent(action.node.path))
                     }
@@ -78,7 +84,7 @@ fun WorkspaceEffects(
                 }
 
                 is ExplorerAction.LinkInCurrentNote -> {
-                    insertNodeAttachment(editorViewModel, action.node)
+                    insertNodeAttachment(editorViewModel, action.node, action.atOffset)
                 }
 
                 is ExplorerAction.LinkedNoteCreated -> {
@@ -414,11 +420,12 @@ fun fileKindOf(path: FilePath): FileKind = FileKind.fromExtension(path.extension
 private fun insertNodeAttachment(
     editorViewModel: EditorViewModel,
     node: com.github.adibfara.verse.core.model.FileNode,
+    atOffset: Int? = null,
 ) {
     val editor = editorViewModel.state.value
     if (!editor.hasFile || !editor.kind.isEditable || editor.isLocked) return
     val value = editor.value
-    val selectedLabel = if (!value.selection.collapsed) {
+    val selectedLabel = if (atOffset == null && !value.selection.collapsed) {
         val start = value.selection.min.coerceIn(0, value.text.length)
         val end = value.selection.max.coerceIn(start, value.text.length)
         value.text.substring(start, end)
@@ -431,5 +438,29 @@ private fun insertNodeAttachment(
         activeFile = editor.path,
         selectedLabel = selectedLabel,
     )
-    editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertText(snippet)))
+    if (atOffset != null) {
+        val pos = atOffset.coerceIn(0, value.text.length)
+        val textToInsert = if (node.kind == FileKind.Image) {
+            val needsNewline = pos == value.text.length || value.text[pos] != '\n'
+            if (needsNewline) "$snippet\n" else snippet
+        } else {
+            snippet
+        }
+        editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertTextAt(pos, textToInsert)))
+        editor.path?.let { activePath ->
+            editorViewModel.onEvent(EditorEvent.RequestFocusContent(activePath))
+        }
+    } else {
+        val textToInsert = if (node.kind == FileKind.Image) {
+            val endPos = value.selection.max.coerceIn(0, value.text.length)
+            val needsNewline = endPos == value.text.length || value.text[endPos] != '\n'
+            if (needsNewline) "$snippet\n" else snippet
+        } else {
+            snippet
+        }
+        editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertText(textToInsert)))
+        editor.path?.let { activePath ->
+            editorViewModel.onEvent(EditorEvent.RequestFocusContent(activePath))
+        }
+    }
 }

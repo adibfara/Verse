@@ -1,29 +1,18 @@
 package com.github.adibfara.verse.feature.editor.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.markdown.DocumentStats
-import com.github.adibfara.verse.core.model.EditorMode
 
 private const val WordsPerMinute = 200
 
@@ -31,8 +20,6 @@ private const val WordsPerMinute = 200
 fun EditorStatusBar(
     stats: DocumentStats,
     modifier: Modifier = Modifier,
-    mode: EditorMode? = null,
-    onCycleMode: (() -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     Column(modifier = modifier.fillMaxWidth()) {
@@ -63,54 +50,7 @@ fun EditorStatusBar(
                 style = VerseTheme.typography.uiSmall,
                 color = colors.textMuted,
             )
-            if (mode != null) {
-                StatusModeBadge(mode = mode, onClick = onCycleMode)
-            }
         }
-    }
-}
-
-@Composable
-private fun StatusModeBadge(
-    mode: EditorMode,
-    onClick: (() -> Unit)?,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val colors = VerseTheme.colors
-    val motion = VerseTheme.motion
-    val background by animateColorAsState(
-        targetValue = if (hovered && onClick != null) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
-        animationSpec = tween(motion.fastMillis),
-    )
-    val textColor by animateColorAsState(
-        targetValue = if (hovered && onClick != null) colors.textPrimary else colors.textMuted,
-        animationSpec = tween(motion.fastMillis),
-    )
-    Box(
-        modifier = Modifier
-            .background(background, VerseTheme.shapes.small)
-            .hoverable(interactionSource, enabled = onClick != null)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = VerseTheme.spacing.xs, vertical = VerseTheme.spacing.xxs),
-        contentAlignment = Alignment.Center,
-    ) {
-        VerseText(
-            text = mode.name,
-            style = VerseTheme.typography.uiSmall,
-            color = textColor,
-            maxLines = 1,
-        )
     }
 }
 

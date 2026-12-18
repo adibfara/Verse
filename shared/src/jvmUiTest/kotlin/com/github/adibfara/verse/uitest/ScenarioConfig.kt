@@ -16,7 +16,6 @@ data class ScenarioConfig(
     val showFormattingToolbar: Boolean = true,
     val showStatusBar: Boolean = true,
     val sidebarVisible: Boolean = true,
-    val focusMode: Boolean = false,
     val spaceName: String = "Workspace",
     val files: Map<String, String> = emptyMap(),
     val binaryFiles: Map<String, ByteArray> = emptyMap(),
@@ -44,7 +43,6 @@ class ScenarioConfigBuilder(initialProfile: ShellProfile) {
     var showFormattingToolbar: Boolean = true
     var showStatusBar: Boolean = true
     var sidebarVisible: Boolean = true
-    var focusMode: Boolean = false
     var spaceName: String = "Workspace"
     private val mutableFiles = linkedMapOf<String, String>()
     private val mutableBinaryFiles = linkedMapOf<String, ByteArray>()
@@ -91,7 +89,6 @@ class ScenarioConfigBuilder(initialProfile: ShellProfile) {
             showFormattingToolbar = showFormattingToolbar,
             showStatusBar = showStatusBar,
             sidebarVisible = sidebarVisible,
-            focusMode = focusMode,
             spaceName = spaceName,
             files = mutableFiles.toMap(),
             binaryFiles = mutableBinaryFiles.toMap(),

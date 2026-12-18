@@ -103,3 +103,15 @@ private fun formatMarkdownDestination(destination: String): String =
     } else {
         destination
     }
+
+private val TitleTagRegex = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val WhitespaceRunRegex = Regex("\\s+")
+
+fun extractHtmlTitle(html: String): String? {
+    val match = TitleTagRegex.find(html) ?: return null
+    val raw = match.groupValues.getOrNull(1) ?: return null
+    val decoded = decodeHtmlEntitiesText(raw)
+        .replace(WhitespaceRunRegex, " ")
+        .trim()
+    return decoded.takeIf { it.isNotEmpty() }
+}

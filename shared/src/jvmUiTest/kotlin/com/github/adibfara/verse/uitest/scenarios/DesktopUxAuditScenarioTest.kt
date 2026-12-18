@@ -64,11 +64,6 @@ class DesktopUxAuditScenarioTest {
 
         env.editorViewModel.onEvent(EditorEvent.CloseFind)
         setEditorMode(EditorMode.Preview)
-        env.workspaceViewModel.toggleFocusMode()
-        settle(250L)
-        step("06-focus-mode")
-
-        env.workspaceViewModel.toggleFocusMode()
         settle(200L)
         env.searchViewModel.open(SearchMode.QuickOpen)
         env.searchViewModel.queryChanged("Road")
@@ -82,9 +77,7 @@ class DesktopUxAuditScenarioTest {
 
         env.searchViewModel.close()
         settle(150L)
-        tapContentDescription("More actions")
-        settle(150L)
-        tapText("Settings...")
+        tapContentDescription("Settings")
         settle(250L)
         step("09-settings-panel")
 

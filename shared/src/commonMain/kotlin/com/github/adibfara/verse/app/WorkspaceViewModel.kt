@@ -9,6 +9,7 @@ import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.model.Space
 import com.github.adibfara.verse.core.persistence.AppSettings
+import com.github.adibfara.verse.core.persistence.ExplorerLayoutMode
 import com.github.adibfara.verse.core.persistence.SettingsStore
 import com.github.adibfara.verse.core.persistence.StartupBehavior
 import com.github.adibfara.verse.core.persistence.WorkspaceSessionRepository
@@ -38,7 +39,6 @@ data class AppUiState(
     val sidebarVisible: Boolean = true,
     val sidebarWidth: Float = DefaultSidebarWidth,
     val isStorageAccessGranted: Boolean = true,
-    val focusMode: Boolean = false,
 ) {
     val hasSpace: Boolean get() = space != null
 
@@ -141,7 +141,6 @@ class WorkspaceViewModel(
             space = preloaded.openedSpace?.space,
             sidebarVisible = restored?.sidebarVisible ?: mutableState.value.sidebarVisible,
             sidebarWidth = restored?.sidebarWidth ?: mutableState.value.sidebarWidth,
-            focusMode = false,
         )
         if (preloaded.openedSpace != null && restored != null) {
             mutableRestores.tryEmit(
@@ -176,12 +175,34 @@ class WorkspaceViewModel(
 
     private suspend fun openFolderNow(location: String) {
         val prepared = withContext(dispatchers.io) { spaceRepository.createFolderSpace(location) }
-        attach(prepared, initialFile = null, remember = true)
+        attach(prepared, initialFile = null, remember = true, updateDefault = true)
     }
 
     fun openRecent(recent: RecentSpace) = openFolder(recent.location)
 
     fun forgetRecent(recent: RecentSpace) = settingsStore.forgetSpace(recent)
+
+    fun closeOrForgetSpace(recent: RecentSpace) {
+        viewModelScope.launch {
+            val current = spaceRepository.current.value?.space
+            settingsStore.forgetSpace(recent)
+            if (current?.id == recent.id) {
+                val next = settingsStore.settings.value.recentSpaces.firstOrNull { candidate ->
+                    candidate.id != recent.id &&
+                        withContext(dispatchers.io) { spaceRepository.isDirectory(candidate.location) }
+                }
+                if (next != null) {
+                    openFolderNow(next.location)
+                } else {
+                    startupPreloader?.clear()
+                    sessionRepository.flush()
+                    sessionRepository.detach()
+                    spaceRepository.close()
+                    mutableState.value = mutableState.value.copy(space = null)
+                }
+            }
+        }
+    }
 
     fun openInternalFolder() {
         viewModelScope.launch {
@@ -211,7 +232,7 @@ class WorkspaceViewModel(
         val prepared = withContext(dispatchers.io) {
             spaceRepository.createSingleFileSpace(filePath)
         } ?: return
-        attach(prepared, initialFile = prepared.initialFile, remember = false)
+        attach(prepared, initialFile = prepared.initialFile, remember = true, updateDefault = false)
     }
 
     fun chooseFolder() {
@@ -221,15 +242,19 @@ class WorkspaceViewModel(
         }
     }
 
-    private suspend fun attach(opened: OpenedSpace, initialFile: FilePath?, remember: Boolean) {
+    private suspend fun attach(
+        opened: OpenedSpace,
+        initialFile: FilePath?,
+        remember: Boolean,
+        updateDefault: Boolean = true,
+    ) {
         startupPreloader?.clear()
         val restored = sessionRepository.attach(opened.space)
-        spaceRepository.activate(opened, remember = remember)
+        spaceRepository.activate(opened, remember = remember, updateDefault = updateDefault)
         mutableState.value = mutableState.value.copy(
             space = opened.space,
             sidebarVisible = restored.sidebarVisible,
             sidebarWidth = restored.sidebarWidth,
-            focusMode = false,
         )
         mutableRestores.emit(SessionRestore(state = restored, initialFile = initialFile))
     }
@@ -240,18 +265,21 @@ class WorkspaceViewModel(
             sessionRepository.flush()
             sessionRepository.detach()
             spaceRepository.close()
-            mutableState.value = mutableState.value.copy(space = null, focusMode = false)
+            mutableState.value = mutableState.value.copy(space = null)
         }
     }
 
     fun toggleSidebar() {
-        val visible = !mutableState.value.sidebarVisible
-        mutableState.value = mutableState.value.copy(sidebarVisible = visible)
-        sessionRepository.update { it.copy(sidebarVisible = visible) }
-    }
-
-    fun toggleFocusMode() {
-        mutableState.value = mutableState.value.copy(focusMode = !mutableState.value.focusMode)
+        val session = sessionRepository.session.value
+        val (nextVisible, nextLayout) = when {
+            !mutableState.value.sidebarVisible -> true to ExplorerLayoutMode.Tree
+            session.explorerLayoutMode == ExplorerLayoutMode.Tree -> true to ExplorerLayoutMode.DualPane
+            else -> false to ExplorerLayoutMode.Tree
+        }
+        mutableState.value = mutableState.value.copy(sidebarVisible = nextVisible)
+        sessionRepository.update {
+            it.copy(sidebarVisible = nextVisible, explorerLayoutMode = nextLayout)
+        }
     }
 
     fun resizeSidebar(delta: Float) {

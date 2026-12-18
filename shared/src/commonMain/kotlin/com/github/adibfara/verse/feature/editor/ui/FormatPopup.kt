@@ -10,11 +10,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,10 +46,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.github.adibfara.verse.core.designsystem.component.VerseButton
+import com.github.adibfara.verse.core.designsystem.component.VerseDialog
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.component.VerseText
+import com.github.adibfara.verse.core.designsystem.component.VerseTextField
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.InlineFormat
@@ -72,12 +78,16 @@ internal data class FormatPopupState(
     val lineMarker: LineMarkerKind,
     val sourceText: String = "",
     val isLink: Boolean = false,
+    val linkRange: MdRange? = null,
+    val linkLabel: String = "",
+    val linkTarget: String? = null,
 )
 
 @Composable
 internal fun FormatPopup(
     state: FormatPopupState,
     onAction: (FormatAction) -> Unit,
+    onOpenLink: ((String) -> Unit)? = null,
 ) {
     val gap = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
     val provider = remember(state.anchor, gap) { AnchorPositionProvider(state.anchor, gap) }
@@ -111,7 +121,11 @@ internal fun FormatPopup(
             horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
         ) {
             when (state.kind) {
-                FormatPopupKind.Inline -> InlineFormatButtons(state = state, onAction = onAction)
+                FormatPopupKind.Inline -> InlineFormatButtons(
+                    state = state,
+                    onAction = onAction,
+                    onOpenLink = onOpenLink,
+                )
                 FormatPopupKind.LineMarker -> LineMarkerButtons(state = state, onAction = onAction)
             }
         }
@@ -119,11 +133,16 @@ internal fun FormatPopup(
 }
 
 @Composable
-internal fun InlineFormatButtons(state: FormatPopupState, onAction: (FormatAction) -> Unit) {
+internal fun InlineFormatButtons(
+    state: FormatPopupState,
+    onAction: (FormatAction) -> Unit,
+    onOpenLink: ((String) -> Unit)? = null,
+) {
     val typography = VerseTheme.typography
     val colors = VerseTheme.colors
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
+    var editingLink by remember(state.linkRange) { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
             delay(PopupCopiedFeedbackMillis)
@@ -187,13 +206,49 @@ internal fun InlineFormatButtons(state: FormatPopupState, onAction: (FormatActio
     }
     FormatButton(
         selected = state.isLink,
-        onClick = { onAction(FormatAction.ToggleLink(state.range)) },
+        onClick = {
+            if (state.isLink && state.linkRange != null) {
+                editingLink = true
+            } else {
+                onAction(FormatAction.ToggleLink(state.range))
+            }
+        },
     ) { color ->
         VerseIcon(
             icon = VerseIcons.Link,
-            contentDescription = "Link",
+            contentDescription = if (state.isLink) "Edit link" else "Link",
             tint = color,
             size = VerseTheme.sizes.iconSmall,
+        )
+    }
+    if (state.isLink && !state.linkTarget.isNullOrBlank() && onOpenLink != null) {
+        FormatButton(
+            selected = false,
+            onClick = { onOpenLink(state.linkTarget) },
+        ) { color ->
+            VerseIcon(
+                icon = VerseIcons.ExternalLink,
+                contentDescription = "Open URL",
+                tint = color,
+                size = VerseTheme.sizes.iconSmall,
+            )
+        }
+    }
+
+    if (editingLink && state.linkRange != null) {
+        EditLinkPopup(
+            initialLabel = state.linkLabel,
+            initialTarget = state.linkTarget.orEmpty(),
+            anchor = state.anchor,
+            onSave = { label, target ->
+                editingLink = false
+                onAction(FormatAction.UpdateLink(state.linkRange, label, target))
+            },
+            onRemove = {
+                editingLink = false
+                onAction(FormatAction.ToggleLink(state.linkRange))
+            },
+            onDismiss = { editingLink = false },
         )
     }
 
@@ -347,5 +402,121 @@ internal class AnchorPositionProvider(
             below.coerceAtMost(maxOf(0, windowSize.height - popupContentSize.height))
         }
         return IntOffset(x, y)
+    }
+}
+
+@Composable
+private fun EditLinkPopup(
+    initialLabel: String,
+    initialTarget: String,
+    anchor: Rect,
+    onSave: (String, String) -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var label by remember(initialLabel, initialTarget) { mutableStateOf(initialLabel) }
+    var target by remember(initialLabel, initialTarget) { mutableStateOf(initialTarget) }
+
+    if (anchor == Rect.Zero) {
+        VerseDialog(
+            title = "Edit link",
+            onDismiss = onDismiss,
+            actions = {
+                VerseButton(label = "Remove", onClick = onRemove, danger = true)
+                VerseButton(label = "Cancel", onClick = onDismiss)
+                VerseButton(label = "Save", onClick = { onSave(label, target) }, primary = true)
+            },
+        ) {
+            EditLinkFields(
+                label = label,
+                target = target,
+                onLabelChange = { label = it },
+                onTargetChange = { target = it },
+                onSubmit = { onSave(label, target) },
+            )
+        }
+        return
+    }
+
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val shape = VerseTheme.shapes.medium
+    val gap = with(LocalDensity.current) { spacing.xs.roundToPx() }
+    val provider = remember(anchor, gap) { AnchorPositionProvider(anchor, gap) }
+
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
+                .shadow(
+                    elevation = VerseTheme.elevation.popup,
+                    shape = shape,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
+                )
+                .background(colors.surfaceRaised, shape)
+                .border(VerseTheme.sizes.borderWidth, colors.border, shape)
+                .padding(spacing.md),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            EditLinkFields(
+                label = label,
+                target = target,
+                onLabelChange = { label = it },
+                onTargetChange = { target = it },
+                onSubmit = { onSave(label, target) },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VerseButton(label = "Remove", onClick = onRemove, danger = true)
+                VerseButton(label = "Cancel", onClick = onDismiss)
+                VerseButton(label = "Save", onClick = { onSave(label, target) }, primary = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditLinkFields(
+    label: String,
+    target: String,
+    onLabelChange: (String) -> Unit,
+    onTargetChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val spacing = VerseTheme.spacing
+    val colors = VerseTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        VerseText(
+            text = "Title",
+            style = VerseTheme.typography.uiSmall,
+            color = colors.textMuted,
+        )
+        VerseTextField(
+            value = label,
+            onValueChange = onLabelChange,
+            placeholder = "Link text",
+            onSubmit = onSubmit,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        VerseText(
+            text = "URL",
+            style = VerseTheme.typography.uiSmall,
+            color = colors.textMuted,
+        )
+        VerseTextField(
+            value = target,
+            onValueChange = onTargetChange,
+            placeholder = "https://... or note name",
+            onSubmit = onSubmit,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }

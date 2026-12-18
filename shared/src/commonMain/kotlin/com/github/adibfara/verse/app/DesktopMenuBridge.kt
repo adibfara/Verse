@@ -21,7 +21,6 @@ data class DesktopMenuState(
     val hasMultipleTabs: Boolean = false,
     val editorMode: EditorMode = EditorMode.Preview,
     val sidebarVisible: Boolean = true,
-    val focusMode: Boolean = false,
     val showFormattingToolbar: Boolean = true,
     val isDarkTheme: Boolean = false,
     val settingsOpen: Boolean = false,

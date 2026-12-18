@@ -82,6 +82,7 @@ data class ExplorerUiState(
     val layoutMode: ExplorerLayoutMode = ExplorerLayoutMode.Tree,
     val dualPaneFolders: List<FileNode> = emptyList(),
     val dualPaneSelectedFolder: FilePath? = null,
+    val dualPaneFolderWidth: Float = 160f,
     val dualPaneFiles: List<FileNode> = emptyList(),
     val favoritesFilterEnabled: Boolean = false,
     val favoritedPaths: Set<FilePath> = emptySet(),

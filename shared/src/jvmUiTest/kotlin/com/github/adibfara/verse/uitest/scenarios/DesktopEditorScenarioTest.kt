@@ -2,16 +2,21 @@ package com.github.adibfara.verse.uitest.scenarios
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.text.TextLayoutResult
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.uitest.ShellProfile
 import com.github.adibfara.verse.uitest.verseUiScenario
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -100,5 +105,143 @@ class DesktopEditorScenarioTest {
         settle()
         val titleTopAfterRight = uiTest.onNodeWithTag(VerseTestTags.EditorTitle).fetchSemanticsNode().boundsInRoot.top
         assertTrue(titleTopAfterRight > titleTopAfterLeft)
+    }
+
+    @Test
+    fun clickingVisibleLineAfterScrollDoesNotJumpOrMisplaceCaret() = verseUiScenario(
+        name = "desktop-click-after-scroll",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Light
+            editorMode = EditorMode.Preview
+            sidebarVisible = true
+            file(
+                "Long.md",
+                (1..60).joinToString("\n\n") { "Paragraph $it with enough text to overflow the viewport." },
+            )
+            openTabs = listOf("Long.md")
+            activeFile = "Long.md"
+        },
+    ) {
+        uiTest.onRoot().performMouseInput {
+            moveTo(Offset(640f, 400f))
+            scroll(delta = 25f)
+        }
+        settle()
+
+        val bodyNode = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode()
+        val bodyOriginBefore = bodyNode.positionInRoot
+        assertTrue(bodyOriginBefore.y < -300f, "Expected editor to be scrolled down, bodyY=${bodyOriginBefore.y}")
+
+        val layoutAction = bodyNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)
+            ?: error("Missing GetTextLayoutResult on EditorBody")
+        val layouts = mutableListOf<TextLayoutResult>()
+        layoutAction.action?.invoke(layouts)
+        val layout = layouts.first()
+
+        val targetPhrase = "Paragraph 28"
+        val targetStart = editorText.indexOf(targetPhrase)
+        assertTrue(targetStart >= 0)
+        val targetEnd = targetStart + targetPhrase.length
+        val transformedEnd = originalToTransformed(targetEnd)
+        val box = layout.getBoundingBox((transformedEnd - 1).coerceAtLeast(0))
+        val screenPos = Offset(
+            x = bodyOriginBefore.x + box.right,
+            y = bodyOriginBefore.y + (box.top + box.bottom) / 2f,
+        )
+        assertTrue(screenPos.y in 100f..700f, "Target phrase should be visible in viewport, got y=${screenPos.y} (bodyY=${bodyOriginBefore.y}, boxTop=${box.top})")
+
+        step("01-before-click")
+
+        uiTest.onRoot().performMouseInput {
+            moveTo(screenPos)
+            press()
+            advanceEventTime(60L)
+            release()
+        }
+        settle(300L)
+
+        step("02-after-click")
+
+        val bodyOriginAfter = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode().positionInRoot
+        val caret = editorState.value.selection.start
+        assertTrue(
+            abs(bodyOriginAfter.y - bodyOriginBefore.y) < 2f,
+            "Clicking visible text should not scroll the editor: before=${bodyOriginBefore.y} after=${bodyOriginAfter.y} caret=$caret (expected near $targetEnd)",
+        )
+        assertTrue(
+            caret in targetStart..(targetEnd + 2),
+            "Caret should land on clicked phrase '$targetPhrase' ($targetStart..$targetEnd), but landed at $caret",
+        )
+        assertEditorFocused(true)
+
+        typeText("!")
+        assertTrue(
+            editorText.contains("Paragraph 28!"),
+            "Typing after click should insert at the clicked phrase",
+        )
+    }
+
+    @Test
+    fun clickingVisibleLineAfterScrollInRawModeDoesNotJumpOrMisplaceCaret() = verseUiScenario(
+        name = "desktop-click-after-scroll-raw",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Light
+            editorMode = EditorMode.Raw
+            sidebarVisible = true
+            file(
+                "Long.md",
+                (1..60).joinToString("\n\n") { "Paragraph $it with enough text to overflow the viewport." },
+            )
+            openTabs = listOf("Long.md")
+            activeFile = "Long.md"
+        },
+    ) {
+        uiTest.onRoot().performMouseInput {
+            moveTo(Offset(640f, 400f))
+            scroll(delta = 25f)
+        }
+        settle()
+
+        val bodyNode = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode()
+        val bodyOriginBefore = bodyNode.positionInRoot
+        assertTrue(bodyOriginBefore.y < -300f, "Expected editor to be scrolled down, bodyY=${bodyOriginBefore.y}")
+
+        val layoutAction = bodyNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)
+            ?: error("Missing GetTextLayoutResult on EditorBody")
+        val layouts = mutableListOf<TextLayoutResult>()
+        layoutAction.action?.invoke(layouts)
+        val layout = layouts.first()
+
+        val targetPhrase = "Paragraph 22"
+        val targetStart = editorText.indexOf(targetPhrase)
+        assertTrue(targetStart >= 0)
+        val targetEnd = targetStart + targetPhrase.length
+        val box = layout.getBoundingBox((targetEnd - 1).coerceAtLeast(0))
+        val screenPos = Offset(
+            x = bodyOriginBefore.x + box.right,
+            y = bodyOriginBefore.y + (box.top + box.bottom) / 2f,
+        )
+        assertTrue(screenPos.y in 100f..700f, "Target phrase should be visible in viewport, got y=${screenPos.y}")
+
+        uiTest.onRoot().performMouseInput {
+            moveTo(screenPos)
+            press()
+            advanceEventTime(60L)
+            release()
+        }
+        settle(300L)
+
+        val bodyOriginAfter = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode().positionInRoot
+        val caret = editorState.value.selection.start
+        assertTrue(
+            abs(bodyOriginAfter.y - bodyOriginBefore.y) < 2f,
+            "Clicking visible text in Raw mode should not scroll: before=${bodyOriginBefore.y} after=${bodyOriginAfter.y} caret=$caret",
+        )
+        assertTrue(
+            caret in targetStart..(targetEnd + 2),
+            "Caret in Raw mode should land on '$targetPhrase' ($targetStart..$targetEnd), but landed at $caret",
+        )
     }
 }

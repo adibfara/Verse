@@ -138,9 +138,9 @@ class StartupPreloader(
                 initialFile = null,
             )
         }
-        val (opened, rememberSpace) = resolved
+        val (opened, rememberSpace, updateDefault) = resolved
         val restored = sessionRepository.attach(opened.space)
-        spaceRepository.activate(opened, remember = rememberSpace)
+        spaceRepository.activate(opened, remember = rememberSpace, updateDefault = updateDefault)
 
         val activePath = opened.initialFile
             ?: restored.tabs.getOrNull(restored.activeTabIndex)?.path
@@ -172,27 +172,27 @@ class StartupPreloader(
     private fun resolveInitialSpace(
         launchArguments: LaunchArguments,
         settings: AppSettings,
-    ): Pair<OpenedSpace, Boolean>? {
+    ): Triple<OpenedSpace, Boolean, Boolean>? {
         val initialFile = launchArguments.initialFilePath
         if (initialFile != null) {
             if (spaceRepository.isFile(initialFile)) {
-                return spaceRepository.createSingleFileSpace(initialFile)?.let { it to false }
+                return spaceRepository.createSingleFileSpace(initialFile)?.let { Triple(it, true, false) }
             }
             if (spaceRepository.isDirectory(initialFile)) {
-                return spaceRepository.createFolderSpace(initialFile) to true
+                return Triple(spaceRepository.createFolderSpace(initialFile), true, true)
             }
         }
         if (settings.startupBehavior == StartupBehavior.EmptyWorkspace) return null
         if (settings.startupBehavior == StartupBehavior.OpenSpecificFile) {
             val specific = settings.startupFilePath
             if (specific != null && spaceRepository.isFile(specific)) {
-                return spaceRepository.createSingleFileSpace(specific)?.let { it to false }
+                return spaceRepository.createSingleFileSpace(specific)?.let { Triple(it, true, false) }
             }
         }
         val lastId = settings.lastSpaceId ?: return null
         val recent = settings.recentSpaces.firstOrNull { it.id == lastId } ?: return null
         if (!spaceRepository.isDirectory(recent.location)) return null
-        return spaceRepository.createFolderSpace(recent.location) to true
+        return Triple(spaceRepository.createFolderSpace(recent.location), true, true)
     }
 
     private suspend fun preloadNote(

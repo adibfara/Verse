@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -23,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +32,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
@@ -39,8 +42,39 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.itemActions
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.feature.explorer.TreeRow
 import com.github.adibfara.verse.feature.icons.ui.NodeIcon
+
+class FileDragCallbacks(
+    val onStart: (FileNode, Offset) -> Unit,
+    val onMove: (Offset) -> Unit,
+    val onEnd: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
+@Composable
+internal fun Modifier.explorerFileDrag(
+    node: FileNode,
+    originProvider: () -> Offset,
+    callbacks: FileDragCallbacks?,
+): Modifier {
+    if (callbacks == null || node.isDirectory) return this
+    val latestCallbacks by rememberUpdatedState(callbacks)
+    val latestNode by rememberUpdatedState(node)
+    return pointerInput(node.path) {
+        detectDragGestures(
+            onDragStart = { startOffset ->
+                latestCallbacks.onStart(latestNode, originProvider() + startOffset)
+            },
+            onDragEnd = { latestCallbacks.onEnd() },
+            onDragCancel = { latestCallbacks.onCancel() },
+        ) { change, _ ->
+            change.consume()
+            latestCallbacks.onMove(originProvider() + change.position)
+        }
+    }
+}
 
 private const val ExpandedChevronDegrees = 90f
 private const val CollapsedChevronDegrees = 0f
@@ -58,7 +92,10 @@ fun FileTreeRow(
     isLocked: Boolean = false,
     customIcon: String? = null,
     onNewNoteInFolder: (() -> Unit)? = null,
+    onRevealInFileManager: (() -> Unit)? = null,
     onOpenMenu: ((Int, Int) -> Unit)? = null,
+    onOpenInNewTab: (() -> Unit)? = null,
+    dragCallbacks: FileDragCallbacks? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -121,6 +158,11 @@ fun FileTreeRow(
                 .background(background, VerseTheme.shapes.medium)
                 .hoverable(interactionSource)
                 .onGloballyPositioned { rowOrigin = it.positionInRoot() }
+                .explorerFileDrag(
+                    node = row.node,
+                    originProvider = { rowOrigin },
+                    callbacks = dragCallbacks,
+                )
                 .itemActions(
                     key = row.node.path,
                     interactionSource = interactionSource,
@@ -131,6 +173,7 @@ fun FileTreeRow(
                             (rowOrigin.y + position.y).toInt(),
                         )
                     },
+                    onAlternateActivate = onOpenInNewTab,
                 ),
         ) {
             if (isSelected) {
@@ -192,7 +235,7 @@ fun FileTreeRow(
                     )
                 }
 
-                if (hovered && (onNewNoteInFolder != null || onOpenMenu != null)) {
+                if (hovered && (onNewNoteInFolder != null || onRevealInFileManager != null || onOpenMenu != null)) {
                     Spacer(modifier = Modifier.width(spacing.xs))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -203,6 +246,13 @@ fun FileTreeRow(
                                 icon = VerseIcons.Plus,
                                 contentDescription = "New note in folder",
                                 onClick = createNote,
+                            )
+                        }
+                        onRevealInFileManager?.let { reveal ->
+                            RowActionButton(
+                                icon = VerseIcons.ExternalLink,
+                                contentDescription = "Show in system explorer",
+                                onClick = reveal,
                             )
                         }
                         onOpenMenu?.let { openMenu ->
@@ -250,7 +300,7 @@ fun FileTreeRow(
 }
 
 @Composable
-private fun RowActionButton(
+internal fun RowActionButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,

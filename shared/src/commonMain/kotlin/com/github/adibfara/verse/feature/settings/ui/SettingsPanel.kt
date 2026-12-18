@@ -71,6 +71,8 @@ import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.SortOrder
 import com.github.adibfara.verse.core.persistence.AppSettings
 import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
+import com.github.adibfara.verse.core.persistence.FileOpenBehavior
+import com.github.adibfara.verse.core.persistence.LinkPasteStyle
 import com.github.adibfara.verse.core.persistence.LockBehavior
 import com.github.adibfara.verse.core.persistence.MaxEditorFontSize
 import com.github.adibfara.verse.core.persistence.MinEditorFontSize
@@ -120,6 +122,17 @@ private val LockBehaviorsOrder = listOf(
     LockBehavior.AlwaysUnlocked to "Unlocked",
     LockBehavior.Remember to "Remember last",
     LockBehavior.RememberPerFile to "Per file",
+)
+
+private val LinkPasteStylesOrder = listOf(
+    LinkPasteStyle.PlainUrl to "Plain URL",
+    LinkPasteStyle.LinkedUrl to "Linked URL",
+    LinkPasteStyle.TitleUrl to "Title URL",
+)
+
+private val FileOpenBehaviorsOrder = listOf(
+    FileOpenBehavior.CurrentTab to "Current tab",
+    FileOpenBehavior.NewTab to "New tab",
 )
 
 private val SortOrdersDisplay = listOf(
@@ -671,8 +684,10 @@ private fun SettingsCategoryContent(
         )
 
         SettingsCategory.Files -> FilesSettings(
+            settings = settings,
             sortOrder = sortOrder,
             followEnabled = followEnabled,
+            onSettingsChange = onSettingsChange,
             onSortOrderChange = onSortOrderChange,
             onToggleFollow = onToggleFollow,
         )
@@ -1020,17 +1035,33 @@ private fun EditingSettings(
             stacked = true,
             onSelect = { behavior -> onSettingsChange { it.copy(lockBehavior = behavior) } },
         )
+        SegmentedSettingRow(
+            label = "Link paste style",
+            options = LinkPasteStylesOrder,
+            selected = settings.linkPasteStyle,
+            stacked = true,
+            onSelect = { style -> onSettingsChange { it.copy(linkPasteStyle = style) } },
+        )
     }
 }
 
 @Composable
 private fun FilesSettings(
+    settings: AppSettings,
     sortOrder: SortOrder,
     followEnabled: Boolean,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
     onToggleFollow: (() -> Unit)?,
 ) {
     SettingsGroup(title = "Explorer") {
+        SegmentedSettingRow(
+            label = "Open files in",
+            options = FileOpenBehaviorsOrder,
+            selected = settings.fileOpenBehavior,
+            stacked = true,
+            onSelect = { behavior -> onSettingsChange { it.copy(fileOpenBehavior = behavior) } },
+        )
         SegmentedSettingRow(
             label = "Sort by",
             options = SortOrdersDisplay,

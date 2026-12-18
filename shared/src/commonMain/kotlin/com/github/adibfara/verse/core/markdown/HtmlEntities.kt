@@ -90,6 +90,28 @@ private fun decodeHtmlEntity(text: String, start: Int, end: Int): String? {
     return NamedHtmlEntities[name]
 }
 
+fun decodeHtmlEntitiesText(input: String): String {
+    if ('&' !in input) return input
+    val builder = StringBuilder(input.length)
+    var index = 0
+    while (index < input.length) {
+        if (input[index] == '&') {
+            val semi = scanEntitySemicolon(input, index + 1, input.length)
+            if (semi > 0) {
+                val decoded = decodeHtmlEntity(input, index + 1, semi)
+                if (decoded != null) {
+                    builder.append(decoded)
+                    index = semi + 1
+                    continue
+                }
+            }
+        }
+        builder.append(input[index])
+        index++
+    }
+    return builder.toString()
+}
+
 private fun parseDecimalCodePoint(text: String, start: Int, end: Int): Int? {
     var value = 0
     for (i in start until end) {

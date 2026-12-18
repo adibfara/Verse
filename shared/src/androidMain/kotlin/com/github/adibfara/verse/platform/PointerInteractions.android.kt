@@ -6,7 +6,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerInput
+
+actual val HorizontalResizePointerIcon: PointerIcon = PointerIcon.Default
 
 actual fun Modifier.onSecondaryClick(key: Any?, onClick: (Offset) -> Unit): Modifier =
     pointerInput(key) {
@@ -24,6 +27,7 @@ actual fun Modifier.itemActions(
     interactionSource: MutableInteractionSource,
     onActivate: () -> Unit,
     onContextMenu: (Offset) -> Unit,
+    onAlternateActivate: (() -> Unit)?,
 ): Modifier = combinedClickable(
     interactionSource = interactionSource,
     indication = null,

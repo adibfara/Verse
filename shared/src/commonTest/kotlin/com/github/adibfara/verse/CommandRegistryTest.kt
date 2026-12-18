@@ -155,13 +155,11 @@ class CommandRegistryTest {
         assertEquals(Commands.ToggleBold.id, registry.resolve(KeyBinding(ShortcutKey.B, control = true)))
         assertEquals(Commands.ToggleInlineCode.id, registry.resolve(KeyBinding(ShortcutKey.Backtick, control = true)))
         assertEquals(Commands.ResetFontSize.id, registry.resolve(KeyBinding(ShortcutKey.Digit0, control = true)))
-        assertEquals(Commands.ToggleFocusMode.id, registry.resolve(KeyBinding(ShortcutKey.F11)))
         assertEquals(Commands.MoveLineUp.id, registry.resolve(KeyBinding(ShortcutKey.ArrowUp, alt = true)))
         assertEquals(Commands.MoveLineDown.id, registry.resolve(KeyBinding(ShortcutKey.ArrowDown, alt = true)))
         assertEquals(Commands.OpenDailyNote.id, registry.resolve(KeyBinding(ShortcutKey.D, control = true, alt = true)))
         assertEquals("Ctrl+`", Commands.ToggleInlineCode.binding?.label)
         assertEquals("Ctrl+0", Commands.ResetFontSize.binding?.label)
-        assertEquals("F11", Commands.ToggleFocusMode.binding?.label)
         (1..6).forEach { level ->
             assertEquals(level, Commands.headingLevelOf(Commands.headingId(level)))
         }

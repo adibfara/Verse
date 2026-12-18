@@ -71,6 +71,7 @@ import com.github.adibfara.verse.core.markdown.isAnchorTarget
 import com.github.adibfara.verse.core.markdown.isSingleTextSegment
 import com.github.adibfara.verse.core.markdown.lineMarkerKindAt
 import com.github.adibfara.verse.core.markdown.outlineOf
+import com.github.adibfara.verse.core.markdown.parseLinkParts
 import com.github.adibfara.verse.core.markdown.projectSegments
 import com.github.adibfara.verse.core.markdown.segmentDocument
 import com.github.adibfara.verse.core.markdown.tableDeletionRange
@@ -81,6 +82,7 @@ import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
+import com.github.adibfara.verse.feature.editor.PastedLinkPrompt
 import com.github.adibfara.verse.feature.editor.TitleRevealOffset
 import com.github.adibfara.verse.feature.viewer.ui.EmptyEditorPlaceholder
 import com.github.adibfara.verse.feature.viewer.ui.ImageViewer
@@ -95,6 +97,7 @@ fun EditorPane(
     onRevealInFileManager: () -> Unit,
     onOpenLink: (String) -> Unit,
     showStatusBar: Boolean,
+    onOpenImageInNewTab: (String) -> Unit = onOpenLink,
     showFormattingToolbar: Boolean = false,
     showKeyboardToolbar: Boolean = false,
     onCopyPath: () -> Unit,
@@ -117,7 +120,6 @@ fun EditorPane(
     onOpenSettings: (() -> Unit)? = null,
     fontSize: Float? = null,
     onAdjustFontSize: ((Float) -> Unit)? = null,
-    focusMode: Boolean = false,
     onNewNote: (() -> Unit)? = null,
     onQuickOpen: (() -> Unit)? = null,
     newNoteShortcut: String? = null,
@@ -130,6 +132,10 @@ fun EditorPane(
     onDismissKeyboard: (() -> Unit)? = null,
     onVerticalScrollDelta: ((Int) -> Unit)? = null,
     isEditing: Boolean = showKeyboardToolbar,
+    onPaste: (() -> Unit)? = null,
+    tableCellPasteSupport: TableCellPasteSupport? = null,
+    dragPointerInRoot: Offset? = null,
+    onUpdateDropOffset: ((Int?) -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     var findState by remember(state.path) { mutableStateOf<FindReplaceUiState?>(null) }
@@ -418,6 +424,7 @@ fun EditorPane(
                         state = state,
                         onEvent = onEvent,
                         onOpenLink = onOpenLink,
+                        onOpenImageInNewTab = onOpenImageInNewTab,
                         focusRequester = focusRequester,
                         scrollPositions = scrollPositions,
                         findMatches = activeFindMatches,
@@ -427,6 +434,10 @@ fun EditorPane(
                         readOnly = state.isLocked,
                         onPickIcon = if (state.isLocked) null else onPickIcon,
                         onVerticalScrollDelta = onVerticalScrollDelta,
+                        onPaste = onPaste,
+                        tableCellPasteSupport = tableCellPasteSupport,
+                        dragPointerInRoot = dragPointerInRoot,
+                        onUpdateDropOffset = onUpdateDropOffset,
                     )
                 }
 
@@ -442,7 +453,6 @@ fun EditorPane(
                 }
 
                 if (showFormattingToolbar &&
-                    !focusMode &&
                     state.hasFile &&
                     state.kind == FileKind.Markdown &&
                     !state.isLocked
@@ -450,6 +460,13 @@ fun EditorPane(
                     PersistentFormatToolbar(
                         state = state,
                         onFormat = { onEvent(EditorEvent.ApplyFormat(it)) },
+                        onOpenLink = { target ->
+                            if (isAnchorTarget(target)) {
+                                onEvent(EditorEvent.JumpToAnchor(target))
+                            } else {
+                                onOpenLink(target)
+                            }
+                        },
                         attachActions = attachActions,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -459,24 +476,8 @@ fun EditorPane(
             }
         }
 
-        if (showStatusBar && !focusMode && state.hasFile) {
-            val onCycleMode: (() -> Unit)? = if (state.kind == FileKind.Markdown) {
-                {
-                    val next = when (state.mode) {
-                        EditorMode.Preview -> EditorMode.Live
-                        EditorMode.Live -> EditorMode.Raw
-                        EditorMode.Raw -> EditorMode.Preview
-                    }
-                    onEvent(EditorEvent.SetMode(next))
-                }
-            } else {
-                null
-            }
-            EditorStatusBar(
-                stats = state.document.stats,
-                mode = if (state.kind == FileKind.Markdown) state.mode else null,
-                onCycleMode = onCycleMode,
-            )
+        if (showStatusBar && state.hasFile) {
+            EditorStatusBar(stats = state.document.stats)
         }
 
         if (showKeyboardToolbar && state.hasFile && state.kind == FileKind.Markdown && !state.isLocked) {
@@ -484,6 +485,13 @@ fun EditorPane(
             MobileFormatToolbar(
                 state = state,
                 onFormat = { onEvent(EditorEvent.ApplyFormat(it)) },
+                onOpenLink = { target ->
+                    if (isAnchorTarget(target)) {
+                        onEvent(EditorEvent.JumpToAnchor(target))
+                    } else {
+                        onOpenLink(target)
+                    }
+                },
                 onAttach = onOpenMobileAttach,
                 onDismissKeyboard = onDismissKeyboard,
             )
@@ -549,6 +557,11 @@ private fun EditorContent(
     readOnly: Boolean = false,
     onPickIcon: (() -> Unit)? = null,
     onVerticalScrollDelta: ((Int) -> Unit)? = null,
+    onPaste: (() -> Unit)? = null,
+    tableCellPasteSupport: TableCellPasteSupport? = null,
+    onOpenImageInNewTab: (String) -> Unit = onOpenLink,
+    dragPointerInRoot: Offset? = null,
+    onUpdateDropOffset: ((Int?) -> Unit)? = null,
 ) {
     val path = state.path
     val scrollState = remember(path) {
@@ -602,10 +615,6 @@ private fun EditorContent(
     val bodyFontSizeSp = VerseTheme.typography.editorBody.fontSize.value
     val bottomFocusRequester = remember(path) { FocusRequester() }
     var pendingBottomFocus by remember(path) { mutableStateOf(false) }
-
-    LaunchedEffect(state.path, state.focusContentRequestId) {
-        if (state.focusContentRequestId != null) runCatching { focusRequester.requestFocus() }
-    }
 
     val isDesktop = currentPlatformKind() != PlatformKind.Mobile
 
@@ -663,6 +672,28 @@ private fun EditorContent(
             }
             val firstTextSegmentIndex = segments.indexOfFirst { it is DocumentSegment.Text }
             val lastTextSegmentIndex = segments.indexOfLast { it is DocumentSegment.Text }
+            val segmentFocusRequesters = remember(path, segments.size) {
+                List(segments.size) { FocusRequester() }
+            }
+            LaunchedEffect(state.path, state.focusContentRequestId) {
+                if (state.focusContentRequestId != null) {
+                    val caret = state.value.selection.end
+                    val targetSegIndex = if (!isSingleTextSegment(baseSegments)) {
+                        segments.indexOfFirst { seg ->
+                            seg is DocumentSegment.Text && caret in seg.range.start..seg.range.end
+                        }
+                    } else {
+                        -1
+                    }
+                    val targetRequester = when {
+                        targetSegIndex >= 0 && targetSegIndex == firstTextSegmentIndex -> focusRequester
+                        targetSegIndex >= 0 && targetSegIndex == lastTextSegmentIndex -> bottomFocusRequester
+                        targetSegIndex >= 0 -> segmentFocusRequesters.getOrNull(targetSegIndex) ?: focusRequester
+                        else -> focusRequester
+                    }
+                    runCatching { targetRequester.requestFocus() }
+                }
+            }
             val hasTrailingTextSegment = lastTextSegmentIndex == segments.lastIndex && lastTextSegmentIndex >= 0
             val activeBottomFocusRequester = if (
                 firstTextSegmentIndex >= 0 && firstTextSegmentIndex == lastTextSegmentIndex
@@ -709,6 +740,16 @@ private fun EditorContent(
                             findMatches = findMatches,
                             activeFindMatchIndex = activeFindMatchIndex,
                             viewportTopPx = fieldViewportTopPx,
+                            onPaste = if (readOnly) null else onPaste,
+                            pastedLinkPrompt = state.pastedLinkPrompt,
+                            onChangePastedLinkStyle = { style ->
+                                onEvent(EditorEvent.ChangePastedLinkStyle(style))
+                            },
+                            onDismissPastedLinkPrompt = {
+                                onEvent(EditorEvent.DismissPastedLinkPrompt)
+                            },
+                            dragPointerInRoot = dragPointerInRoot,
+                            onUpdateDropOffset = onUpdateDropOffset,
                         )
                     } else {
                         val fullText = state.value.text
@@ -823,6 +864,13 @@ private fun EditorContent(
                                     val segmentViewportTopPx: () -> Float = {
                                         scrollState.value.toFloat() - segmentTopPx.floatValue
                                     }
+                                    val localPrompt = state.pastedLinkPrompt?.takeIf {
+                                        it.range.start in segStart..segEnd && it.range.end <= segEnd
+                                    }?.let { prompt ->
+                                        prompt.copy(
+                                            range = MdRange(prompt.range.start - segStart, prompt.range.end - segStart),
+                                        )
+                                    }
                                     MarkdownModeField(
                                         isLive = isLive,
                                         value = localValue,
@@ -841,7 +889,7 @@ private fun EditorContent(
                                         focusRequester = when {
                                             index == firstTextSegmentIndex -> focusRequester
                                             index == lastTextSegmentIndex -> bottomFocusRequester
-                                            else -> null
+                                            else -> segmentFocusRequesters.getOrNull(index)
                                         },
                                         showFormatPopup = showFormatPopup && !readOnly,
                                         readOnly = readOnly,
@@ -856,6 +904,20 @@ private fun EditorContent(
                                         findMatches = localMatchRanges,
                                         activeFindMatchIndex = localActiveMatch,
                                         viewportTopPx = segmentViewportTopPx,
+                                        onPaste = if (readOnly) null else onPaste,
+                                        pastedLinkPrompt = localPrompt,
+                                        onChangePastedLinkStyle = { style ->
+                                            onEvent(EditorEvent.ChangePastedLinkStyle(style))
+                                        },
+                                        onDismissPastedLinkPrompt = {
+                                            onEvent(EditorEvent.DismissPastedLinkPrompt)
+                                        },
+                                        dragPointerInRoot = dragPointerInRoot,
+                                        onUpdateDropOffset = { localOffset ->
+                                            if (localOffset != null) {
+                                                onUpdateDropOffset?.invoke(segStart + localOffset)
+                                            }
+                                        },
                                     )
                                 }
 
@@ -865,6 +927,7 @@ private fun EditorContent(
                                         readOnly = readOnly,
                                         isLive = isLive,
                                         onOpenLink = openLink,
+                                        pasteSupport = tableCellPasteSupport,
                                         onDataChange = { updated ->
                                             onEvent(EditorEvent.ReplaceRange(segment.range, updated.toMarkdown()))
                                         },
@@ -885,6 +948,7 @@ private fun EditorContent(
                                         image = segment.image,
                                         readOnly = readOnly,
                                         onOpenLink = openLink,
+                                        onOpenImageInNewTab = onOpenImageInNewTab,
                                         onReplaceMarkdown = { replacement ->
                                             onEvent(EditorEvent.ReplaceRange(segment.range, replacement))
                                         },
@@ -948,6 +1012,9 @@ private fun EditorContent(
                         findMatches = findMatches,
                         activeFindMatchIndex = activeFindMatchIndex,
                         viewportTopPx = rawViewportTopPx,
+                        onPaste = if (readOnly) null else onPaste,
+                        dragPointerInRoot = dragPointerInRoot,
+                        onUpdateDropOffset = onUpdateDropOffset,
                     )
                 }
             }
@@ -1026,6 +1093,12 @@ private fun MarkdownModeField(
     findMatches: List<IntRange>,
     activeFindMatchIndex: Int,
     viewportTopPx: () -> Float,
+    onPaste: (() -> Unit)? = null,
+    pastedLinkPrompt: PastedLinkPrompt? = null,
+    onChangePastedLinkStyle: ((com.github.adibfara.verse.core.persistence.LinkPasteStyle) -> Unit)? = null,
+    onDismissPastedLinkPrompt: (() -> Unit)? = null,
+    dragPointerInRoot: Offset? = null,
+    onUpdateDropOffset: ((Int?) -> Unit)? = null,
 ) {
     if (isLive) {
         LiveMarkdownField(
@@ -1049,6 +1122,12 @@ private fun MarkdownModeField(
             findMatches = findMatches,
             activeFindMatchIndex = activeFindMatchIndex,
             viewportTopPx = viewportTopPx,
+            onPaste = onPaste,
+            pastedLinkPrompt = pastedLinkPrompt,
+            onChangePastedLinkStyle = onChangePastedLinkStyle,
+            onDismissPastedLinkPrompt = onDismissPastedLinkPrompt,
+            dragPointerInRoot = dragPointerInRoot,
+            onUpdateDropOffset = onUpdateDropOffset,
         )
     } else {
         RenderedMarkdownField(
@@ -1072,6 +1151,12 @@ private fun MarkdownModeField(
             findMatches = findMatches,
             activeFindMatchIndex = activeFindMatchIndex,
             viewportTopPx = viewportTopPx,
+            onPaste = onPaste,
+            pastedLinkPrompt = pastedLinkPrompt,
+            onChangePastedLinkStyle = onChangePastedLinkStyle,
+            onDismissPastedLinkPrompt = onDismissPastedLinkPrompt,
+            dragPointerInRoot = dragPointerInRoot,
+            onUpdateDropOffset = onUpdateDropOffset,
         )
     }
 }
@@ -1102,6 +1187,10 @@ private fun offsetFormatAction(action: FormatAction, offset: Int): FormatAction 
         range = MdRange(offset + action.range.start, offset + action.range.end),
     )
 
+    is FormatAction.UpdateLink -> action.copy(
+        range = MdRange(offset + action.range.start, offset + action.range.end),
+    )
+
     is FormatAction.ContinueList -> action.copy(caretOffset = offset + action.caretOffset)
     is FormatAction.DeleteTaskMarker -> action.copy(caretOffset = offset + action.caretOffset)
     else -> action
@@ -1112,11 +1201,15 @@ private fun rememberInlineToolbarState(state: EditorUiState): FormatPopupState {
     val text = state.value.text
     val selection = state.value.selection
     val styles = state.document.styles
-    return remember(text, selection, styles) {
+    val links = state.document.links
+    return remember(text, selection, styles, links) {
         val range = MdRange(
             selection.min.coerceIn(0, text.length),
             selection.max.coerceIn(0, text.length),
         )
+        val linkEntry = links.firstOrNull { range.start in it.range.start..it.range.end && range.end <= it.range.end }
+        val linkRange = inlineLinkAt(text, range.start) ?: linkEntry?.range
+        val parsedParts = linkRange?.let { parseLinkParts(text, it) }
         FormatPopupState(
             kind = FormatPopupKind.Inline,
             range = range,
@@ -1125,7 +1218,10 @@ private fun rememberInlineToolbarState(state: EditorUiState): FormatPopupState {
             headingLevel = headingLevelAt(styles, range.start),
             lineMarker = LineMarkerKind.None,
             sourceText = text.substring(range.start, range.end),
-            isLink = inlineLinkAt(text, range.start) != null,
+            isLink = linkRange != null,
+            linkRange = linkRange,
+            linkLabel = parsedParts?.first ?: "",
+            linkTarget = parsedParts?.second ?: linkEntry?.target,
         )
     }
 }
@@ -1134,6 +1230,7 @@ private fun rememberInlineToolbarState(state: EditorUiState): FormatPopupState {
 private fun PersistentFormatToolbar(
     state: EditorUiState,
     onFormat: (FormatAction) -> Unit,
+    onOpenLink: ((String) -> Unit)? = null,
     attachActions: AttachActions? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -1148,7 +1245,7 @@ private fun PersistentFormatToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
     ) {
-        FormatToolbarButtons(state = state, onFormat = onFormat)
+        FormatToolbarButtons(state = state, onFormat = onFormat, onOpenLink = onOpenLink)
         attachActions?.let { actions ->
             EditorAttachButton(actions = actions)
         }
@@ -1159,6 +1256,7 @@ private fun PersistentFormatToolbar(
 private fun MobileFormatToolbar(
     state: EditorUiState,
     onFormat: (FormatAction) -> Unit,
+    onOpenLink: ((String) -> Unit)? = null,
     onAttach: (() -> Unit)? = null,
     onDismissKeyboard: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -1258,7 +1356,7 @@ private fun MobileFormatToolbar(
                         .height(sizes.iconSmall)
                         .background(colors.border),
                 )
-                InlineFormatButtons(state = popupState, onAction = onFormat)
+                InlineFormatButtons(state = popupState, onAction = onFormat, onOpenLink = onOpenLink)
             }
             if (scrollState.canScrollForward) {
                 Box(
@@ -1316,6 +1414,7 @@ private fun lineHeadingLevel(text: String, offset: Int): Int {
 private fun FormatToolbarButtons(
     state: EditorUiState,
     onFormat: (FormatAction) -> Unit,
+    onOpenLink: ((String) -> Unit)? = null,
 ) {
     val popupState = rememberInlineToolbarState(state)
     val text = state.value.text
@@ -1348,5 +1447,5 @@ private fun FormatToolbarButtons(
         focusable = false,
         onClick = { onFormat(FormatAction.InsertTable()) },
     )
-    InlineFormatButtons(state = popupState, onAction = onFormat)
+    InlineFormatButtons(state = popupState, onAction = onFormat, onOpenLink = onOpenLink)
 }

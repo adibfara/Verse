@@ -14,6 +14,31 @@ if (-not (Test-Path $gradlew)) {
     exit 1
 }
 
+$runningVerse = @(Get-Process -Name "Verse" -ErrorAction SilentlyContinue)
+if ($runningVerse.Count -gt 0) {
+    Write-Host "Closing running Verse instance..."
+    foreach ($proc in $runningVerse) {
+        if (-not $proc.HasExited) {
+            $null = $proc.CloseMainWindow()
+        }
+    }
+
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $deadline) {
+        $stillRunning = @($runningVerse | Where-Object { -not $_.HasExited })
+        if ($stillRunning.Count -eq 0) {
+            break
+        }
+        Start-Sleep -Milliseconds 100
+    }
+
+    $stillRunning = @($runningVerse | Where-Object { -not $_.HasExited })
+    if ($stillRunning.Count -gt 0) {
+        $stillRunning | Stop-Process -Force -ErrorAction SilentlyContinue
+        $stillRunning | Wait-Process -ErrorAction SilentlyContinue
+    }
+}
+
 $previousVersion = $env:VERSE_VERSION
 try {
     if ($PSBoundParameters.ContainsKey("Version") -and -not [string]::IsNullOrWhiteSpace($Version)) {
@@ -46,3 +71,5 @@ if (-not (Test-Path $exePath)) {
 Write-Host ""
 Write-Host "Windows executable built successfully:" -ForegroundColor Green
 Write-Host "  $exePath"
+Write-Host "Launching Verse..."
+Start-Process -FilePath $exePath

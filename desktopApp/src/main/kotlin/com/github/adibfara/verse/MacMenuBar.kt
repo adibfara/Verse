@@ -603,13 +603,6 @@ fun FrameWindowScope.MacMenuBar(
                     onAction(DesktopMenuAction.RunCommand(Commands.ToggleFormattingToolbar.id))
                 },
             )
-            CheckboxItem(
-                text = "Focus Mode",
-                checked = state.focusMode,
-                enabled = !state.settingsOpen && state.hasSpace,
-                shortcut = macMenuShortcutFor(state, Commands.ToggleFocusMode.id),
-                onCheckedChange = { onAction(DesktopMenuAction.RunCommand(Commands.ToggleFocusMode.id)) },
-            )
             CommandItem(
                 text = if (state.isDarkTheme) "Switch to Light Theme" else "Switch to Dark Theme",
                 command = Commands.ToggleTheme,

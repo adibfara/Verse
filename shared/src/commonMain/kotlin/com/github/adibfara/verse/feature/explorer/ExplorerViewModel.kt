@@ -36,12 +36,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val RecentFileLimit = 200
+private const val DefaultDualPaneFolderWidth = 160f
+private const val MinDualPaneFolderWidth = 110f
+private const val MaxDualPaneFolderWidth = 360f
 
 class ExplorerViewModel(
     private val spaceRepository: SpaceRepository,
@@ -95,6 +100,7 @@ class ExplorerViewModel(
                         followEnabled = session.followSelectionEnabled,
                         layoutMode = session.explorerLayoutMode,
                         dualPaneSelectedFolder = session.dualPaneSelectedFolder,
+                        dualPaneFolderWidth = session.dualPaneFolderWidth,
                         favoritesFilterEnabled = session.favoritesFilterEnabled,
                         listMode = mutableState.value.listMode,
                     )
@@ -152,12 +158,29 @@ class ExplorerViewModel(
                     mutableState.value = mutableState.value.copy(customIcons = loadedIcons)
                 }
         }
+        viewModelScope.launch {
+            sessionRepository.session
+                .map { it.explorerLayoutMode }
+                .distinctUntilChanged()
+                .collect { mode ->
+                    if (spaceRepository.current.value == null) return@collect
+                    if (mutableState.value.layoutMode != mode) {
+                        mutableState.value = mutableState.value.copy(layoutMode = mode)
+                        if (mode == ExplorerLayoutMode.DualPane) {
+                            loadDualPaneFolders()
+                            val selected = mutableState.value.dualPaneSelectedFolder ?: FilePath.Root
+                            selectDualPaneFolder(selected)
+                        }
+                    }
+                }
+        }
     }
 
     fun onEvent(event: ExplorerEvent) {
         when (event) {
             is ExplorerEvent.ToggleFolder -> toggleFolder(event.path)
             is ExplorerEvent.Activate -> activate(event.node)
+            is ExplorerEvent.OpenInNewTab -> openInNewTab(event.node)
             is ExplorerEvent.Select -> mutableState.value =
                 mutableState.value.copy(selectedPath = event.path)
 
@@ -227,6 +250,8 @@ class ExplorerViewModel(
             ExplorerEvent.ToggleFollowSelection -> toggleFollowSelection()
             ExplorerEvent.ToggleLayoutMode -> toggleLayoutMode()
             is ExplorerEvent.SelectDualPaneFolder -> selectDualPaneFolder(event.path)
+            is ExplorerEvent.ResizeDualPaneFolders -> resizeDualPaneFolders(event.deltaDp)
+            ExplorerEvent.ResetDualPaneFoldersWidth -> resetDualPaneFoldersWidth()
             ExplorerEvent.ToggleFavoritesFilter -> toggleFavoritesFilter()
             is ExplorerEvent.ToggleFavorite -> toggleFavorite(event.node)
             is ExplorerEvent.SelectListMode -> selectListMode(event.mode)
@@ -238,7 +263,7 @@ class ExplorerViewModel(
             is ExplorerEvent.RevealFolder -> revealFolder(event.path)
             is ExplorerEvent.LinkInCurrentNote -> {
                 mutableState.value = mutableState.value.copy(contextMenu = null, emptyAreaMenu = null)
-                mutableActions.tryEmit(ExplorerAction.LinkInCurrentNote(event.node))
+                mutableActions.tryEmit(ExplorerAction.LinkInCurrentNote(event.node, event.atOffset))
             }
 
             is ExplorerEvent.RequestPickIcon -> openDialog(
@@ -421,6 +446,18 @@ class ExplorerViewModel(
         }
     }
 
+    private fun resizeDualPaneFolders(deltaDp: Float) {
+        val updated = (mutableState.value.dualPaneFolderWidth + deltaDp)
+            .coerceIn(MinDualPaneFolderWidth, MaxDualPaneFolderWidth)
+        mutableState.value = mutableState.value.copy(dualPaneFolderWidth = updated)
+        sessionRepository.update { it.copy(dualPaneFolderWidth = updated) }
+    }
+
+    private fun resetDualPaneFoldersWidth() {
+        mutableState.value = mutableState.value.copy(dualPaneFolderWidth = DefaultDualPaneFolderWidth)
+        sessionRepository.update { it.copy(dualPaneFolderWidth = DefaultDualPaneFolderWidth) }
+    }
+
     private fun loadDualPaneFolders() {
         viewModelScope.launch {
             val target = fileSystem ?: return@launch
@@ -561,12 +598,17 @@ class ExplorerViewModel(
     }
 
     private fun collapseAll() {
-        expanded.clear()
-        watchers.keys.filterNot { it.isRoot }.forEach { watchers.remove(it)?.cancel() }
-        children.keys.filterNot { it.isRoot }.forEach { children.remove(it) }
-        dirtyDirectories.removeAll { !it.isRoot }
-        persistExpanded()
-        rebuildRows()
+        if (expanded.any { !it.isRoot }) {
+            expanded.clear()
+            watchers.keys.filterNot { it.isRoot }.forEach { watchers.remove(it)?.cancel() }
+            children.keys.filterNot { it.isRoot }.forEach { children.remove(it) }
+            dirtyDirectories.removeAll { !it.isRoot }
+            persistExpanded()
+            rebuildRows()
+        } else {
+            val target = mutableState.value.selectedPath ?: return
+            revealPath(target)
+        }
     }
 
     private fun changeSortOrder(order: SortOrder) {
@@ -589,6 +631,19 @@ class ExplorerViewModel(
             openExternally(node)
         } else {
             mutableActions.tryEmit(ExplorerAction.OpenFile(node))
+        }
+    }
+
+    private fun openInNewTab(node: FileNode) {
+        if (node.isDirectory) {
+            toggleFolder(node.path)
+            return
+        }
+        mutableState.value = mutableState.value.copy(selectedPath = node.path)
+        if (node.kind == FileKind.Other) {
+            openExternally(node)
+        } else {
+            mutableActions.tryEmit(ExplorerAction.OpenFileInNewTab(node))
         }
     }
 

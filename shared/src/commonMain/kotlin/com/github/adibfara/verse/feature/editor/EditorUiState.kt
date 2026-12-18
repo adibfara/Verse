@@ -8,6 +8,17 @@ import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.persistence.LinkPasteStyle
+
+data class PastedLinkPrompt(
+    val path: FilePath,
+    val range: MdRange,
+    val rawUrl: String,
+    val normalizedUrl: String,
+    val fetchedTitle: String? = null,
+    val isFetchingTitle: Boolean = false,
+    val style: LinkPasteStyle = LinkPasteStyle.TitleUrl,
+)
 
 data class EditorUiState(
     val path: FilePath? = null,
@@ -33,6 +44,7 @@ data class EditorUiState(
     val findShowReplace: Boolean = false,
     val findFocusNonce: Long = 0L,
     val tabPreviews: Map<FilePath, String> = emptyMap(),
+    val pastedLinkPrompt: PastedLinkPrompt? = null,
 ) {
     val hasFile: Boolean get() = path != null
 }
@@ -75,6 +87,9 @@ sealed interface EditorEvent {
     data object Undo : EditorEvent
     data object Redo : EditorEvent
     data class EnsureTabPreviews(val paths: List<FilePath>) : EditorEvent
+    data class PasteLink(val rawUrl: String, val defaultStyle: LinkPasteStyle) : EditorEvent
+    data class ChangePastedLinkStyle(val style: LinkPasteStyle) : EditorEvent
+    data object DismissPastedLinkPrompt : EditorEvent
 }
 
 sealed interface EditorAction {

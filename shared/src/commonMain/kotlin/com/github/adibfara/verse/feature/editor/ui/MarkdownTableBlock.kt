@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -57,6 +58,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
@@ -109,12 +111,27 @@ import com.github.adibfara.verse.core.markdown.StyleKind
 import com.github.adibfara.verse.core.markdown.TableColumnAlign
 import com.github.adibfara.verse.core.markdown.buildMaskedText
 import com.github.adibfara.verse.core.markdown.isRtlLine
+import com.github.adibfara.verse.core.markdown.looksLikeWebUrl
+import com.github.adibfara.verse.core.markdown.markdownWebLinkFor
 import com.github.adibfara.verse.core.markdown.maskDocument
 import com.github.adibfara.verse.core.markdown.maskEditsFor
+import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.persistence.LinkPasteStyle
+import com.github.adibfara.verse.core.platform.ClipboardContent
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
+import com.github.adibfara.verse.core.platform.fetchPageTitle
+import com.github.adibfara.verse.feature.editor.PastedLinkPrompt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+class TableCellPasteSupport(
+    val readClipboard: suspend () -> ClipboardContent,
+    val saveImageAndFormat: suspend (ClipboardContent.Image) -> String?,
+    val defaultLinkPasteStyle: () -> LinkPasteStyle,
+)
 
 private data class RowLayoutBand(val topPx: Float, val heightPx: Float)
 
@@ -127,6 +144,7 @@ fun MarkdownTableBlock(
     onDeleteTable: (() -> Unit)? = null,
     isLive: Boolean = false,
     onOpenLink: ((String) -> Unit)? = null,
+    pasteSupport: TableCellPasteSupport? = null,
 ) {
     if (data.columnCount <= 0) return
 
@@ -531,6 +549,7 @@ fun MarkdownTableBlock(
                                             value = cellText,
                                             placeholder = if (readOnly) null else "Column ${col + 1}",
                                             readOnly = readOnly,
+                                            pasteSupport = pasteSupport,
                                             isMobile = isMobile,
                                             isLive = isLive,
                                             isCellActive = activeCell == 0 to col,
@@ -832,6 +851,7 @@ fun MarkdownTableBlock(
                                             value = cellText,
                                             placeholder = null,
                                             readOnly = readOnly,
+                                            pasteSupport = pasteSupport,
                                             isMobile = isMobile,
                                             isLive = isLive,
                                             isCellActive = isCellActive,
@@ -1407,6 +1427,7 @@ private fun TableCellInput(
     value: String,
     placeholder: String?,
     readOnly: Boolean,
+    pasteSupport: TableCellPasteSupport? = null,
     isMobile: Boolean,
     isLive: Boolean,
     isCellActive: Boolean,
@@ -1424,6 +1445,7 @@ private fun TableCellInput(
 ) {
     val colors = VerseTheme.colors
     val density = LocalDensity.current
+    val pasteScope = rememberCoroutineScope()
     val codeFontSizePx = with(density) { VerseTheme.typography.editorCode.fontSize.toPx() }
     val inlinePillPadPx = with(density) { 2.dp.toPx() }
     val inlinePillCorner = with(density) { CornerRadius(4.dp.toPx()) }
@@ -1443,15 +1465,100 @@ private fun TableCellInput(
     val overLink = remember { mutableStateOf(false) }
     val currentMasked = rememberUpdatedState(masked)
     val currentOpenLink = rememberUpdatedState(onOpenLink)
+    val currentValue = rememberUpdatedState(value)
+    val currentOnValueChange = rememberUpdatedState(onValueChange)
+    val currentPasteSupport = rememberUpdatedState(pasteSupport)
+    var cellPastePrompt by remember { mutableStateOf<PastedLinkPrompt?>(null) }
+    var cellTitleFetchJob by remember { mutableStateOf<Job?>(null) }
+
+    fun formatCellLink(rawUrl: String, fetchedTitle: String?, linkStyle: LinkPasteStyle): String = when (linkStyle) {
+        LinkPasteStyle.PlainUrl -> rawUrl
+        LinkPasteStyle.LinkedUrl -> markdownWebLinkFor(rawUrl, selectedLabel = null)
+        LinkPasteStyle.TitleUrl -> markdownWebLinkFor(rawUrl, selectedLabel = fetchedTitle)
+    }
+
+    fun handleCellPaste() {
+        val support = currentPasteSupport.value ?: return
+        pasteScope.launch {
+            when (val content = support.readClipboard()) {
+                is ClipboardContent.Image -> {
+                    val snippet = support.saveImageAndFormat(content) ?: return@launch
+                    val existing = currentValue.value
+                    val updated = if (existing.isEmpty()) snippet else "$existing $snippet"
+                    cellPastePrompt = null
+                    currentOnValueChange.value(updated)
+                }
+
+                is ClipboardContent.Text -> {
+                    val trimmed = content.text.trim()
+                    if (looksLikeWebUrl(trimmed)) {
+                        val defaultStyle = support.defaultLinkPasteStyle()
+                        val normalized = if (trimmed.startsWith("www.", ignoreCase = true)) {
+                            "https://$trimmed"
+                        } else {
+                            trimmed
+                        }
+                        val initialText = formatCellLink(trimmed, fetchedTitle = null, linkStyle = defaultStyle)
+                        val existing = currentValue.value
+                        val separator = if (existing.isNotEmpty() && !existing.endsWith(' ')) " " else ""
+                        val insertStart = existing.length + separator.length
+                        val updated = "$existing$separator$initialText"
+                        val insertedRange = MdRange(insertStart, insertStart + initialText.length)
+                        cellTitleFetchJob?.cancel()
+                        cellPastePrompt = PastedLinkPrompt(
+                            path = FilePath.Root,
+                            range = insertedRange,
+                            rawUrl = trimmed,
+                            normalizedUrl = normalized,
+                            fetchedTitle = null,
+                            isFetchingTitle = true,
+                            style = defaultStyle,
+                        )
+                        currentOnValueChange.value(updated)
+                        cellTitleFetchJob = pasteScope.launch {
+                            val title = fetchPageTitle(normalized)?.trim()?.takeIf { it.isNotEmpty() }
+                            val prompt = cellPastePrompt ?: return@launch
+                            if (prompt.rawUrl != trimmed) return@launch
+                            if (title != null && prompt.style == LinkPasteStyle.TitleUrl) {
+                                val titled = formatCellLink(trimmed, title, LinkPasteStyle.TitleUrl)
+                                val latest = currentValue.value
+                                val start = prompt.range.start.coerceIn(0, latest.length)
+                                val end = prompt.range.end.coerceIn(start, latest.length)
+                                val replaced = latest.replaceRange(start, end, titled)
+                                cellPastePrompt = prompt.copy(
+                                    range = MdRange(start, start + titled.length),
+                                    fetchedTitle = title,
+                                    isFetchingTitle = false,
+                                )
+                                currentOnValueChange.value(replaced)
+                            } else {
+                                cellPastePrompt = prompt.copy(fetchedTitle = title, isFetchingTitle = false)
+                            }
+                        }
+                    } else {
+                        val clean = content.text.replace('\n', ' ').replace('\r', ' ')
+                        val existing = currentValue.value
+                        cellPastePrompt = null
+                        currentOnValueChange.value(existing + clean)
+                    }
+                }
+
+                ClipboardContent.Empty -> Unit
+            }
+        }
+    }
+
     val boxAlignment = when (style.textAlign) {
         TextAlign.Center -> Alignment.Center
         TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
         else -> Alignment.CenterStart
     }
+    Box(modifier = modifier) {
     BasicTextField(
         value = value,
         onValueChange = { next ->
             if (!readOnly) {
+                cellPastePrompt = null
                 if (next.length == value.length + 1 && next.contains('\n')) {
                     onImeNext()
                 } else {
@@ -1589,11 +1696,25 @@ private fun TableCellInput(
                 }
             }
         },
-        modifier = modifier
+        modifier = Modifier
+            .fillMaxWidth()
             .focusRequester(focusRequester)
-            .onFocusChanged { onFocusChange(it.isFocused) }
+            .onFocusChanged { focusState ->
+                if (!focusState.isFocused) cellPastePrompt = null
+                onFocusChange(focusState.isFocused)
+            }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (!readOnly &&
+                    currentPasteSupport.value != null &&
+                    (event.isCtrlPressed || event.isMetaPressed) &&
+                    !event.isAltPressed &&
+                    !event.isShiftPressed &&
+                    event.key == Key.V
+                ) {
+                    handleCellPaste()
+                    return@onPreviewKeyEvent true
+                }
                 if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.Tab -> {
@@ -1610,6 +1731,34 @@ private fun TableCellInput(
                 }
             },
     )
+    cellPastePrompt?.let { prompt ->
+        val textLayout = layout.value
+        val anchor = if (textLayout != null) {
+            val endT = masked.mask.originalToTransformed(prompt.range.end.coerceIn(0, masked.mask.originalText.length))
+                .coerceIn(0, textLayout.layoutInput.text.length)
+            textLayout.getCursorRect(endT)
+        } else {
+            Rect.Zero
+        }
+        PasteLinkPopup(
+            prompt = prompt,
+            anchor = anchor,
+            onSelectStyle = { style ->
+                val latest = currentValue.value
+                val start = prompt.range.start.coerceIn(0, latest.length)
+                val end = prompt.range.end.coerceIn(start, latest.length)
+                val replacement = formatCellLink(prompt.rawUrl, prompt.fetchedTitle, style)
+                val replaced = latest.replaceRange(start, end, replacement)
+                cellPastePrompt = prompt.copy(
+                    range = MdRange(start, start + replacement.length),
+                    style = style,
+                )
+                currentOnValueChange.value(replaced)
+            },
+            onDismiss = { cellPastePrompt = null },
+        )
+    }
+    }
 }
 
 private fun tableCellLinkAt(

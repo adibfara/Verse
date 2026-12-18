@@ -59,6 +59,7 @@ import com.github.adibfara.verse.feature.editor.EditorUiState
 import com.github.adibfara.verse.feature.editor.ui.AttachActions
 import com.github.adibfara.verse.feature.editor.ui.EditorPane
 import com.github.adibfara.verse.feature.editor.ui.PopupTextToolbar
+import com.github.adibfara.verse.feature.editor.ui.TableCellPasteSupport
 import com.github.adibfara.verse.feature.editor.ui.ShareBottomSheet
 import com.github.adibfara.verse.feature.editor.ui.TextToolbarPopup
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
@@ -92,6 +93,7 @@ fun MobileShell(
     onToggleTheme: () -> Unit,
     onOpenInDefaultApplication: () -> Unit,
     onOpenLink: (String) -> Unit,
+    onOpenImageInNewTab: (String) -> Unit = onOpenLink,
     onEditorCopyPath: () -> Unit,
     onEditorShare: () -> Unit,
     onEditorRequestRename: () -> Unit,
@@ -106,6 +108,7 @@ fun MobileShell(
     showKeyboardFormattingToolbar: Boolean = true,
     recentSpaces: List<RecentSpace> = emptyList(),
     onOpenSpace: (RecentSpace) -> Unit = {},
+    onCloseSpace: (RecentSpace) -> Unit = {},
     onAddSpace: () -> Unit = {},
     modifier: Modifier = Modifier,
     fontSize: Float? = null,
@@ -118,6 +121,8 @@ fun MobileShell(
     onCopyMarkdown: () -> Unit = {},
     onDismissShareSheet: () -> Unit = {},
     onPickEditorIcon: (() -> Unit)? = null,
+    onEditorPaste: (() -> Unit)? = null,
+    tableCellPasteSupport: TableCellPasteSupport? = null,
 ) {
     var screen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
     var previousScreen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
@@ -151,12 +156,13 @@ fun MobileShell(
         screen = MobileScreen.TabsGrid
     }
 
-    val backHandlerEnabled = attachTrayOpen || drawerOpen || screen == MobileScreen.TabsGrid
+    val backHandlerEnabled = attachTrayOpen || drawerOpen || screen == MobileScreen.TabsGrid || tabsState.canGoBack
     PlatformBackHandler(enabled = backHandlerEnabled) {
         when {
             attachTrayOpen -> attachTrayOpen = false
             drawerOpen -> drawerOpen = false
             screen == MobileScreen.TabsGrid -> screen = previousScreen
+            tabsState.canGoBack -> onTabsEvent(TabsEvent.NavigateBack)
             else -> Unit
         }
     }
@@ -191,6 +197,10 @@ fun MobileShell(
                         drawerOpen = false
                         onOpenSpace(recent)
                     },
+                    onCloseSpace = { recent ->
+                        drawerOpen = false
+                        onCloseSpace(recent)
+                    },
                     onAddSpace = {
                         drawerOpen = false
                         onAddSpace()
@@ -223,6 +233,7 @@ fun MobileShell(
                                     onOpenInDefaultApplication = onOpenInDefaultApplication,
                                     onRevealInFileManager = onOpenInDefaultApplication,
                                     onOpenLink = onOpenLink,
+                                    onOpenImageInNewTab = onOpenImageInNewTab,
                                     showStatusBar = false,
                                     showKeyboardToolbar = imeVisible && showKeyboardFormattingToolbar,
                                     isEditing = imeVisible,
@@ -244,6 +255,8 @@ fun MobileShell(
                                     onShare = onEditorShare,
                                     showShare = true,
                                     onPickIcon = onPickEditorIcon,
+                                    onPaste = onEditorPaste,
+                                    tableCellPasteSupport = tableCellPasteSupport,
                                     onRequestRename = onEditorRequestRename,
                                     onRequestMove = onEditorRequestMove,
                                     onRequestDelete = onEditorRequestDelete,

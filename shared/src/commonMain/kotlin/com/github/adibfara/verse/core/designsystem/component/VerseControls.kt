@@ -481,7 +481,7 @@ fun VerseSplitter(
         modifier = modifier
             .width(sizes.splitterWidth)
             .fillMaxHeight()
-            .pointerHoverIcon(PointerIcon.Hand)
+            .pointerHoverIcon(HorizontalResizePointerIcon)
             .hoverable(interactionSource)
             .pointerInput(density) {
                 detectDragGestures(

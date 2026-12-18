@@ -55,20 +55,25 @@ import com.github.adibfara.verse.core.markdown.InlineFormat
 import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.markdown.markdownAttachmentFor
 import com.github.adibfara.verse.core.markdown.markdownWebLinkFor
+import com.github.adibfara.verse.core.markdown.looksLikeWebUrl
 import com.github.adibfara.verse.core.markdown.sanitizeAttachmentFileName
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.persistence.AppSettings
 import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
+import com.github.adibfara.verse.core.persistence.FileOpenBehavior
 import com.github.adibfara.verse.core.persistence.isLiquidGlassActive
 import com.github.adibfara.verse.core.persistence.withAdjustedEditorFontSize
 import com.github.adibfara.verse.core.platform.ClearFocusOnImeDismissed
+import com.github.adibfara.verse.core.platform.ClipboardContent
 import com.github.adibfara.verse.core.platform.GlassBackdropKind
 import com.github.adibfara.verse.core.platform.ImagePicker
 import com.github.adibfara.verse.core.platform.LiquidGlassSupport
 import com.github.adibfara.verse.core.platform.LocationResolver
 import com.github.adibfara.verse.core.platform.PdfExportInput
+import com.github.adibfara.verse.core.platform.PickedImage
+import com.github.adibfara.verse.core.platform.PlatformClipboard
 import com.github.adibfara.verse.core.platform.PlatformFolderPickerOverlay
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.PlatformStatusBarStyle
@@ -81,6 +86,7 @@ import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
 import com.github.adibfara.verse.feature.editor.EditorViewModel
 import com.github.adibfara.verse.feature.editor.ui.AttachActions
+import com.github.adibfara.verse.feature.editor.ui.TableCellPasteSupport
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerViewModel
 import com.github.adibfara.verse.feature.explorer.usecase.CreateNote
@@ -313,6 +319,7 @@ private fun WorkspaceScreen(
     val systemOpener: SystemOpener = koinInject()
     val speechRecognition: SpeechRecognition = koinInject()
     val imagePicker: ImagePicker = koinInject()
+    val platformClipboard: PlatformClipboard = koinInject()
     val externalOpenRequests: ExternalOpenRequests = koinInject()
     val locationResolver: LocationResolver = koinInject()
     val lifecycleFlusher: AppLifecycleFlusher = koinInject()
@@ -350,10 +357,36 @@ private fun WorkspaceScreen(
     val focusRequester = remember { FocusRequester() }
     val actionScope = rememberCoroutineScope()
     val imageLoader = rememberSpaceImageLoader(spaceRepository, editorState.path)
-    val openLink = rememberLinkOpener(
+    val openPathForMode: (FilePath) -> Unit = { path ->
+        val behavior = workspaceViewModel.state.value.settings.fileOpenBehavior
+        val event = when (behavior) {
+            FileOpenBehavior.CurrentTab -> TabsEvent.OpenPathInCurrentTab(path)
+            FileOpenBehavior.NewTab -> TabsEvent.OpenPath(path)
+        }
+        tabsViewModel.onEvent(event)
+    }
+
+    val openLinkInNewTab = rememberLinkOpener(
         spaceRepository = spaceRepository,
         activeFile = editorState.path,
         onOpenPath = { tabsViewModel.onEvent(TabsEvent.OpenPath(it)) },
+        onOpenExternal = { systemOpener.openUrl(it) },
+        onUnresolved = { target ->
+            editorViewModel.onEvent(EditorEvent.ReportError("Nothing in this space matches \"$target\""))
+        },
+        onJumpToAnchor = { anchor ->
+            editorViewModel.onEvent(EditorEvent.JumpToAnchor(anchor))
+        },
+        onCreatedNote = { created ->
+            searchViewModel.invalidateFileCache()
+            editorViewModel.onEvent(EditorEvent.RequestFocusContent(created))
+        },
+    )
+
+    val openLink = rememberLinkOpener(
+        spaceRepository = spaceRepository,
+        activeFile = editorState.path,
+        onOpenPath = openPathForMode,
         onOpenExternal = { systemOpener.openUrl(it) },
         onUnresolved = { target ->
             editorViewModel.onEvent(EditorEvent.ReportError("Nothing in this space matches \"$target\""))
@@ -489,7 +522,7 @@ private fun WorkspaceScreen(
                     fileSystem.createFile(dailyFolder, "$today.md")
                     searchViewModel.invalidateFileCache()
                 }
-                tabsViewModel.onEvent(TabsEvent.OpenPath(dailyPath))
+                openPathForMode(dailyPath)
                 editorViewModel.onEvent(EditorEvent.RequestFocusContent(dailyPath))
             }
         }
@@ -536,64 +569,136 @@ private fun WorkspaceScreen(
         return value.text.substring(start, end)
     }
 
+    suspend fun savePickedImageToSpace(picked: PickedImage, fallbackBase: String = "image"): FilePath? {
+        if (picked.bytes.isEmpty()) return null
+        val opened = spaceRepository.current.value ?: return null
+        val fileSystem = opened.fileSystem
+        val existingRelative = picked.sourceAbsolutePath?.let { source ->
+            locationResolver.relativize(opened.space.location, source)
+        }
+        if (existingRelative != null) {
+            return FilePath(existingRelative)
+        }
+        val attachmentsDir = FilePath("Attachments")
+        val safeName = sanitizeAttachmentFileName(
+            rawName = picked.fileName,
+            fallbackBase = fallbackBase,
+        )
+        return runCatching {
+            val hadDir = fileSystem.exists(attachmentsDir)
+            if (!hadDir) {
+                fileSystem.createDirectory(FilePath.Root, attachmentsDir.name)
+            }
+            val target = fileSystem.createFile(attachmentsDir, safeName)
+            fileSystem.writeBytes(target, picked.bytes)
+            searchViewModel.invalidateFileCache()
+            if (!hadDir) {
+                explorerViewModel.onEvent(ExplorerEvent.Refresh(FilePath.Root))
+            }
+            explorerViewModel.onEvent(ExplorerEvent.Refresh(attachmentsDir))
+            target
+        }.getOrElse { failure ->
+            editorViewModel.onEvent(
+                EditorEvent.ReportError(failure.message ?: "Could not save image"),
+            )
+            null
+        }
+    }
+
+    suspend fun attachPickedImage(picked: PickedImage, fallbackBase: String = "image") {
+        val savedPath = savePickedImageToSpace(picked, fallbackBase) ?: return
+        val currentEditor = editorViewModel.state.value
+        when {
+            currentEditor.hasFile && currentEditor.kind.isEditable && !currentEditor.isLocked -> {
+                val snippet = markdownAttachmentFor(
+                    targetPath = savedPath,
+                    kind = FileKind.Image,
+                    activeFile = currentEditor.path,
+                    selectedLabel = selectedLabelOf(currentEditor),
+                )
+                val endOffset = currentEditor.value.selection.max.coerceIn(0, currentEditor.value.text.length)
+                val needsTrailingNewline = endOffset == currentEditor.value.text.length ||
+                    currentEditor.value.text[endOffset] != '\n'
+                val textToInsert = if (needsTrailingNewline) "$snippet\n" else snippet
+                editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertText(textToInsert)))
+                currentEditor.path?.let { activePath ->
+                    editorViewModel.onEvent(EditorEvent.RequestFocusContent(activePath))
+                }
+            }
+
+            !currentEditor.hasFile -> tabsViewModel.onEvent(TabsEvent.OpenPath(savedPath))
+
+            currentEditor.isLocked -> editorViewModel.onEvent(
+                EditorEvent.ReportError("Unlock this note to insert images"),
+            )
+
+            else -> tabsViewModel.onEvent(TabsEvent.OpenPath(savedPath))
+        }
+    }
+
+    val tableCellPasteSupport = remember(platformClipboard, spaceRepository, workspaceViewModel, editorViewModel) {
+        TableCellPasteSupport(
+            readClipboard = { platformClipboard.read() },
+            saveImageAndFormat = { image ->
+                val savedPath = savePickedImageToSpace(
+                    picked = PickedImage(fileName = image.fileName, bytes = image.bytes),
+                    fallbackBase = "pasted-image",
+                ) ?: return@TableCellPasteSupport null
+                markdownAttachmentFor(
+                    targetPath = savedPath,
+                    kind = FileKind.Image,
+                    activeFile = editorViewModel.state.value.path,
+                    selectedLabel = null,
+                )
+            },
+            defaultLinkPasteStyle = { workspaceViewModel.state.value.settings.linkPasteStyle },
+        )
+    }
+
     fun importAndAttachImage(fromCamera: Boolean) {
         actionScope.launch {
             val picked = if (fromCamera) imagePicker.captureFromCamera() else imagePicker.pickFromGallery()
-            if (picked == null || picked.bytes.isEmpty()) return@launch
-            val opened = spaceRepository.current.value ?: return@launch
-            val fileSystem = opened.fileSystem
-            val existingRelative = picked.sourceAbsolutePath?.let { source ->
-                locationResolver.relativize(opened.space.location, source)
-            }
-            val savedPath = if (existingRelative != null) {
-                FilePath(existingRelative)
-            } else {
-                val attachmentsDir = FilePath("Attachments")
-                val safeName = sanitizeAttachmentFileName(
-                    rawName = picked.fileName,
+            if (picked != null) {
+                attachPickedImage(
+                    picked = picked,
                     fallbackBase = if (fromCamera) "photo" else "image",
                 )
-                runCatching {
-                    val hadDir = fileSystem.exists(attachmentsDir)
-                    if (!hadDir) {
-                        fileSystem.createDirectory(FilePath.Root, attachmentsDir.name)
-                    }
-                    val target = fileSystem.createFile(attachmentsDir, safeName)
-                    fileSystem.writeBytes(target, picked.bytes)
-                    searchViewModel.invalidateFileCache()
-                    if (!hadDir) {
-                        explorerViewModel.onEvent(ExplorerEvent.Refresh(FilePath.Root))
-                    }
-                    explorerViewModel.onEvent(ExplorerEvent.Refresh(attachmentsDir))
-                    target
-                }.getOrElse { failure ->
-                    editorViewModel.onEvent(
-                        EditorEvent.ReportError(failure.message ?: "Could not save image"),
-                    )
-                    return@launch
-                }
-            }
-            val currentEditor = editorViewModel.state.value
-            when {
-                currentEditor.hasFile && currentEditor.kind.isEditable && !currentEditor.isLocked -> {
-                    val snippet = markdownAttachmentFor(
-                        targetPath = savedPath,
-                        kind = FileKind.Image,
-                        activeFile = currentEditor.path,
-                        selectedLabel = selectedLabelOf(currentEditor),
-                    )
-                    editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.InsertText(snippet)))
-                }
-
-                !currentEditor.hasFile -> tabsViewModel.onEvent(TabsEvent.OpenPath(savedPath))
-
-                currentEditor.isLocked -> editorViewModel.onEvent(
-                    EditorEvent.ReportError("Unlock this note to insert images"),
-                )
-
-                else -> tabsViewModel.onEvent(TabsEvent.OpenPath(savedPath))
             }
         }
+    }
+
+    val handleEditorPaste: () -> Unit = {
+        actionScope.launch {
+            val currentEditor = editorViewModel.state.value
+            if (!currentEditor.hasFile || !currentEditor.kind.isEditable || currentEditor.isLocked) {
+                return@launch
+            }
+            when (val content = platformClipboard.read()) {
+                is ClipboardContent.Image -> attachPickedImage(
+                    picked = PickedImage(fileName = content.fileName, bytes = content.bytes),
+                    fallbackBase = "pasted-image",
+                )
+
+                is ClipboardContent.Text -> {
+                    val trimmed = content.text.trim()
+                    if (currentEditor.kind == FileKind.Markdown && looksLikeWebUrl(trimmed)) {
+                        editorViewModel.onEvent(
+                            EditorEvent.PasteLink(
+                                rawUrl = trimmed,
+                                defaultStyle = workspaceViewModel.state.value.settings.linkPasteStyle,
+                            ),
+                        )
+                    } else {
+                        editorViewModel.onEvent(
+                            EditorEvent.ApplyFormat(FormatAction.InsertText(content.text)),
+                        )
+                    }
+                }
+
+                ClipboardContent.Empty -> Unit
+            }
+        }
+        Unit
     }
 
     val onAttachNewNote: () -> Unit = {
@@ -755,7 +860,6 @@ private fun WorkspaceScreen(
             Commands.ToggleLivePreview.id -> editorViewModel.onEvent(EditorEvent.ToggleLivePreview)
             Commands.ToggleRawMode.id -> editorViewModel.onEvent(EditorEvent.ToggleRawMode)
             Commands.ToggleSidebar.id -> workspaceViewModel.toggleSidebar()
-            Commands.ToggleFocusMode.id -> workspaceViewModel.toggleFocusMode()
             Commands.ToggleTheme.id -> workspaceViewModel.toggleTheme(isDarkTheme)
             Commands.ToggleLiquidGlass.id -> if (liquidGlassSupport.isSupported) {
                 workspaceViewModel.updateSettings { current ->
@@ -805,7 +909,6 @@ private fun WorkspaceScreen(
         editorState.mode,
         tabsState.tabs.size,
         appState.sidebarVisible,
-        appState.focusMode,
         appState.settings.showFormattingToolbar,
         isDarkTheme,
         settingsVisible,
@@ -826,7 +929,6 @@ private fun WorkspaceScreen(
                 hasMultipleTabs = tabsState.tabs.size > 1,
                 editorMode = editorState.mode,
                 sidebarVisible = appState.sidebarVisible,
-                focusMode = appState.focusMode,
                 showFormattingToolbar = appState.settings.showFormattingToolbar,
                 isDarkTheme = isDarkTheme,
                 settingsOpen = settingsVisible,
@@ -860,7 +962,7 @@ private fun WorkspaceScreen(
         searchViewModel.actions.collect { action ->
             when (action) {
                 is SearchAction.OpenFile -> {
-                    tabsViewModel.onEvent(TabsEvent.OpenPath(action.path))
+                    openPathForMode(action.path)
                     action.lineNumber?.let { line ->
                         editorViewModel.onEvent(EditorEvent.JumpToLine(action.path, line))
                     }
@@ -909,7 +1011,6 @@ private fun WorkspaceScreen(
                 onToggleSidebar = workspaceViewModel::toggleSidebar,
                 onResizeSidebar = workspaceViewModel::resizeSidebar,
                 onResetSidebarWidth = workspaceViewModel::resetSidebarWidth,
-                onToggleFocusMode = workspaceViewModel::toggleFocusMode,
                 onToggleTheme = { workspaceViewModel.toggleTheme(isDarkTheme) },
                 onToggleFormattingToolbar = {
                     workspaceViewModel.updateSettings {
@@ -930,6 +1031,7 @@ private fun WorkspaceScreen(
                     systemOpener.revealInFileManager(absolutePathOf(path))
                 },
                 onOpenLink = openLink,
+                onOpenImageInNewTab = openLinkInNewTab,
                 onCopyPath = { clipboard.setText(AnnotatedString(it)) },
                 absolutePathOf = absolutePathOf,
                 onEditorCopyPath = onEditorCopyPath,
@@ -945,6 +1047,11 @@ private fun WorkspaceScreen(
                 },
                 attachActions = attachActions,
                 onPickEditorIcon = { editorIconPickerVisible = true },
+                onOpenSpace = workspaceViewModel::openRecent,
+                onCloseSpace = workspaceViewModel::closeOrForgetSpace,
+                onAddSpace = workspaceViewModel::chooseFolder,
+                onEditorPaste = handleEditorPaste,
+                tableCellPasteSupport = tableCellPasteSupport,
             )
         } else {
             MobileShell(
@@ -961,6 +1068,7 @@ private fun WorkspaceScreen(
                     editorState.path?.let { systemOpener.openInDefaultApplication(absolutePathOf(it)) }
                 },
                 onOpenLink = openLink,
+                onOpenImageInNewTab = openLinkInNewTab,
                 onEditorCopyPath = onEditorCopyPath,
                 onEditorShare = onEditorShare,
                 onEditorRequestRename = onEditorRequestRename,
@@ -975,6 +1083,7 @@ private fun WorkspaceScreen(
                 showKeyboardFormattingToolbar = appState.settings.showFormattingToolbar,
                 recentSpaces = appState.recentSpaces,
                 onOpenSpace = workspaceViewModel::openRecent,
+                onCloseSpace = workspaceViewModel::closeOrForgetSpace,
                 onAddSpace = workspaceViewModel::chooseFolder,
                 modifier = shellModifier,
                 fontSize = appState.settings.editorFontSize,
@@ -989,6 +1098,8 @@ private fun WorkspaceScreen(
                 onCopyMarkdown = onCopyMarkdown,
                 onDismissShareSheet = { shareSheetVisible = false },
                 onPickEditorIcon = { editorIconPickerVisible = true },
+                onEditorPaste = handleEditorPaste,
+                tableCellPasteSupport = tableCellPasteSupport,
             )
         }
 

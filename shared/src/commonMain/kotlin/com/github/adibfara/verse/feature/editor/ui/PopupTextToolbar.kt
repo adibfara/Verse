@@ -41,6 +41,8 @@ class PopupTextToolbar : TextToolbar {
     var menuState by mutableStateOf<TextToolbarMenuState?>(null)
         private set
 
+    var activeEditorPasteHandler: (() -> Unit)? = null
+
     override var status: TextToolbarStatus = TextToolbarStatus.Hidden
         private set
 
@@ -51,7 +53,16 @@ class PopupTextToolbar : TextToolbar {
         onCutRequested: (() -> Unit)?,
         onSelectAllRequested: (() -> Unit)?,
     ) {
-        menuState = TextToolbarMenuState(rect, onCopyRequested, onPasteRequested, onCutRequested, onSelectAllRequested)
+        val customPaste = activeEditorPasteHandler
+        val resolvedPaste = if (onPasteRequested != null && customPaste != null) {
+            {
+                hide()
+                customPaste()
+            }
+        } else {
+            onPasteRequested
+        }
+        menuState = TextToolbarMenuState(rect, onCopyRequested, resolvedPaste, onCutRequested, onSelectAllRequested)
         status = TextToolbarStatus.Shown
     }
 

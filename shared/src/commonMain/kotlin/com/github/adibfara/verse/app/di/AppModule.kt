@@ -18,6 +18,7 @@ import com.github.adibfara.verse.core.platform.AppPaths
 import com.github.adibfara.verse.core.platform.ImagePicker
 import com.github.adibfara.verse.core.platform.LocationPicker
 import com.github.adibfara.verse.core.platform.LocationResolver
+import com.github.adibfara.verse.core.platform.PlatformClipboard
 import com.github.adibfara.verse.core.platform.SpeechRecognition
 import com.github.adibfara.verse.core.platform.StoragePermission
 import com.github.adibfara.verse.core.platform.SystemOpener
@@ -25,6 +26,7 @@ import com.github.adibfara.verse.core.platform.createAppPaths
 import com.github.adibfara.verse.core.platform.createImagePicker
 import com.github.adibfara.verse.core.platform.createLocationPicker
 import com.github.adibfara.verse.core.platform.createLocationResolver
+import com.github.adibfara.verse.core.platform.createPlatformClipboard
 import com.github.adibfara.verse.core.platform.createSpeechRecognition
 import com.github.adibfara.verse.core.platform.createStoragePermission
 import com.github.adibfara.verse.core.platform.createSystemOpener
@@ -50,6 +52,7 @@ val appModule = module {
     single<StoragePermission> { createStoragePermission() }
     single<SpeechRecognition> { createSpeechRecognition() }
     single<ImagePicker> { createImagePicker() }
+    single<PlatformClipboard> { createPlatformClipboard() }
     single<FileStorage> { createFileStorage() }
     single<SpaceFileSystemFactory> { createSpaceFileSystemFactory() }
 

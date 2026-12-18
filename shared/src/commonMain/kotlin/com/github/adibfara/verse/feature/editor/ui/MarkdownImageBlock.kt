@@ -61,6 +61,7 @@ fun MarkdownImageBlock(
     onOpenLink: (String) -> Unit,
     onReplaceMarkdown: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenImageInNewTab: (String) -> Unit = onOpenLink,
 ) {
     val loader = LocalSpaceImageLoader.current
     val colors = VerseTheme.colors
@@ -153,7 +154,7 @@ fun MarkdownImageBlock(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { onOpenLink(openTarget) },
+                        onClick = { onOpenImageInNewTab(openTarget) },
                     ),
             ) {
                 when (val state = loadState) {
@@ -216,7 +217,7 @@ fun MarkdownImageBlock(
                     }
                 }
 
-                if (actionsAlpha > 0f && (!readOnly || image.linkTarget != null)) {
+                if (actionsAlpha > 0f) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -228,15 +229,13 @@ fun MarkdownImageBlock(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                     ) {
-                        if (image.linkTarget != null) {
-                            VerseIconButton(
-                                icon = VerseIcons.ExternalLink,
-                                contentDescription = "Open link",
-                                tooltip = "Open link",
-                                onClick = { onOpenLink(image.linkTarget) },
-                                iconSize = sizes.iconSmall,
-                            )
-                        }
+                        VerseIconButton(
+                            icon = VerseIcons.ExternalLink,
+                            contentDescription = "Open image",
+                            tooltip = "Open in new tab",
+                            onClick = { onOpenImageInNewTab(openTarget) },
+                            iconSize = sizes.iconSmall,
+                        )
                         if (!readOnly) {
                             VerseIconButton(
                                 icon = VerseIcons.Pencil,

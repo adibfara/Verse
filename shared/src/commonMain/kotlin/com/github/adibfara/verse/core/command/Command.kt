@@ -341,13 +341,6 @@ object Commands {
         category = CommandCategory.View,
     )
 
-    val ToggleFocusMode = Command(
-        id = CommandId("view.toggleFocusMode"),
-        title = "Toggle focus mode",
-        category = CommandCategory.View,
-        binding = KeyBinding(ShortcutKey.F11),
-    )
-
     val IncreaseFontSize = Command(
         id = CommandId("view.increaseFontSize"),
         title = "Increase editor font size",
@@ -477,7 +470,6 @@ object Commands {
         ToggleTheme,
         ToggleLiquidGlass,
         ToggleFormattingToolbar,
-        ToggleFocusMode,
         IncreaseFontSize,
         DecreaseFontSize,
         ResetFontSize,

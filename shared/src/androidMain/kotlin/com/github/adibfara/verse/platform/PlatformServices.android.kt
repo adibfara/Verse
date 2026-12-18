@@ -1,6 +1,7 @@
 package com.github.adibfara.verse.core.platform
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -301,11 +302,46 @@ private class AndroidSpeechRecognition : SpeechRecognition {
     override suspend fun recognizeSpeech(): String? = AndroidSpeechBridge.recognize()
 }
 
+private class AndroidPlatformClipboard : PlatformClipboard {
+    override suspend fun read(): ClipboardContent {
+        val context = AndroidPlatform.require()
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            ?: return ClipboardContent.Empty
+        val clip = manager.primaryClip ?: return ClipboardContent.Empty
+        if (clip.itemCount <= 0) return ClipboardContent.Empty
+        val item = clip.getItemAt(0)
+        val uri = item.uri
+        if (uri != null) {
+            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+            if (mime.startsWith("image/")) {
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    }.getOrNull()
+                }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "png"
+                    return ClipboardContent.Image(
+                        bytes = bytes,
+                        fileName = "pasted-image-${System.currentTimeMillis()}.$ext",
+                    )
+                }
+            }
+        }
+        val text = item.coerceToText(context)?.toString()
+        return if (!text.isNullOrEmpty()) ClipboardContent.Text(text) else ClipboardContent.Empty
+    }
+}
+
 actual fun createSystemOpener(): SystemOpener = AndroidSystemOpener()
 
 actual fun createSpeechRecognition(): SpeechRecognition = AndroidSpeechRecognition()
 
 actual fun createImagePicker(): ImagePicker = AndroidImagePicker()
+
+actual fun createPlatformClipboard(): PlatformClipboard = AndroidPlatformClipboard()
 
 actual fun createAppPaths(): AppPaths = AndroidAppPaths()
 

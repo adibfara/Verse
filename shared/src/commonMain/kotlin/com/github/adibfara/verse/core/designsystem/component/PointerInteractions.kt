@@ -4,6 +4,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerIcon
+
+expect val HorizontalResizePointerIcon: PointerIcon
 
 expect fun Modifier.onSecondaryClick(key: Any?, onClick: (Offset) -> Unit): Modifier
 
@@ -17,4 +20,5 @@ expect fun Modifier.itemActions(
     interactionSource: MutableInteractionSource,
     onActivate: () -> Unit,
     onContextMenu: (Offset) -> Unit,
+    onAlternateActivate: (() -> Unit)? = null,
 ): Modifier

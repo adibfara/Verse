@@ -27,10 +27,12 @@ import com.github.adibfara.verse.core.persistence.WorkspaceState
 import com.github.adibfara.verse.core.persistence.WorkspaceStore
 import com.github.adibfara.verse.core.persistence.WorkspaceTab
 import com.github.adibfara.verse.core.platform.AppPaths
+import com.github.adibfara.verse.core.platform.ClipboardContent
 import com.github.adibfara.verse.core.platform.ImagePicker
 import com.github.adibfara.verse.core.platform.LocationPicker
 import com.github.adibfara.verse.core.platform.LocationResolver
 import com.github.adibfara.verse.core.platform.PickedImage
+import com.github.adibfara.verse.core.platform.PlatformClipboard
 import com.github.adibfara.verse.core.platform.SpeechRecognition
 import com.github.adibfara.verse.core.platform.StoragePermission
 import com.github.adibfara.verse.core.platform.SystemOpener
@@ -145,6 +147,12 @@ class StubImagePicker(
     override suspend fun captureFromCamera(): PickedImage? = nextCameraImage
 }
 
+class StubPlatformClipboard(
+    var nextContent: ClipboardContent = ClipboardContent.Empty,
+) : PlatformClipboard {
+    override suspend fun read(): ClipboardContent = nextContent
+}
+
 class UiTestLocationResolver(
     private val knownRoots: Set<String>,
 ) : LocationResolver {
@@ -212,6 +220,7 @@ class UiTestEnvironment(
     val storagePermission = StubStoragePermission(granted = true)
     val speechRecognition = StubSpeechRecognition(isSupported = config.speechSupported)
     val imagePicker = StubImagePicker(supportsCamera = config.cameraSupported)
+    val platformClipboard = StubPlatformClipboard()
 
     val spaceLocation = "memory://${config.spaceName}"
     val primaryFileSystem = InMemorySpaceFileSystem(
@@ -250,6 +259,7 @@ class UiTestEnvironment(
                 single<StoragePermission> { storagePermission }
                 single<SpeechRecognition> { speechRecognition }
                 single<ImagePicker> { imagePicker }
+                single<PlatformClipboard> { platformClipboard }
                 single<FileStorage> { fileStorage }
                 single<SpaceFileSystemFactory> { fileSystemFactory }
                 single(ApplicationScopeQualifier) { appScope }
