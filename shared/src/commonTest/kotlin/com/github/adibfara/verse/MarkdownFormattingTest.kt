@@ -952,4 +952,12 @@ class MarkdownFormattingTest {
         )
         assertEquals("say `loud `now", codeEdit.text)
     }
+
+    @Test
+    fun thematicBreakDoesNotReportBulletMarker() {
+        assertEquals(LineMarkerKind.None, lineMarkerKindAt("---", 0))
+        assertEquals(LineMarkerKind.None, lineMarkerKindAt("***", 0))
+        assertEquals(LineMarkerKind.None, lineMarkerKindAt("-no-space", 0))
+        assertEquals(LineMarkerKind.Bullet, lineMarkerKindAt("- bullet", 0))
+    }
 }

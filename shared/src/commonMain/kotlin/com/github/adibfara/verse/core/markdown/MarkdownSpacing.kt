@@ -15,6 +15,8 @@ enum class SpacingBlockKind {
     HorizontalRule,
     Table,
     BlockImage,
+    Frontmatter,
+    Details,
     Blank,
 }
 
@@ -36,6 +38,8 @@ fun topSpaceEm(kind: SpacingBlockKind): Float = when (kind) {
     SpacingBlockKind.HorizontalRule -> 1.0f
     SpacingBlockKind.Table -> 0f
     SpacingBlockKind.BlockImage -> 0.75f
+    SpacingBlockKind.Frontmatter -> 0f
+    SpacingBlockKind.Details -> 0.5f
     SpacingBlockKind.Blank -> 0f
 }
 
@@ -54,6 +58,8 @@ fun bottomSpaceEm(kind: SpacingBlockKind): Float = when (kind) {
     SpacingBlockKind.HorizontalRule -> 1.0f
     SpacingBlockKind.Table -> 0.75f
     SpacingBlockKind.BlockImage -> 0.75f
+    SpacingBlockKind.Frontmatter -> 0.75f
+    SpacingBlockKind.Details -> 0.75f
     SpacingBlockKind.Blank -> 0f
 }
 
@@ -100,6 +106,8 @@ private fun defaultLineHeightEm(kind: SpacingBlockKind): Float = when (kind) {
     SpacingBlockKind.ListItemLoose,
     SpacingBlockKind.Blockquote,
     SpacingBlockKind.BlockImage,
+    SpacingBlockKind.Frontmatter,
+    SpacingBlockKind.Details,
     -> 1.52f
 
     SpacingBlockKind.Blank -> 0.35f
@@ -177,6 +185,8 @@ fun analyzeLineSpacing(masked: MaskedDocument): List<LineLayoutSpec> {
             SpacingBlockKind.CodeBlock,
             SpacingBlockKind.HorizontalRule,
             SpacingBlockKind.BlockImage,
+            SpacingBlockKind.Frontmatter,
+            SpacingBlockKind.Details,
             -> false
 
             else -> isRtlLine(text, lineStart, contentEnd)

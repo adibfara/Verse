@@ -29,6 +29,8 @@ class MarkdownVisualTransformation(
         val originalText = mask.originalText
         val transformedText = mask.transformedText
         val textLength = transformedText.length
+        val headings = masked.styles.filter { it.kind.isHeading }
+        val calloutsByTitle = masked.callouts.associateBy { it.titleRange }
         val annotated = buildAnnotatedString {
             append(transformedText)
             var lastListLineStart = -1
@@ -36,7 +38,33 @@ class MarkdownVisualTransformation(
                 val start = mask.originalToTransformed(styled.range.start).coerceIn(0, textLength)
                 val end = mask.originalToTransformed(styled.range.end).coerceIn(start, textLength)
                 if (end > start) {
-                    addStyle(styles.spanFor(styled.kind), start, end)
+                    val spanStyle = when (styled.kind) {
+                        StyleKind.InlineCode -> {
+                            val heading = headings.firstOrNull {
+                                it.range.start <= styled.range.start && it.range.end >= styled.range.end
+                            }
+                            if (heading != null) {
+                                styles.inlineCodeInHeadingSpan(heading.kind.headingLevel)
+                            } else {
+                                styles.spanFor(styled.kind)
+                            }
+                        }
+
+                        StyleKind.CalloutTitle -> {
+                            val callout = calloutsByTitle[styled.range]
+                            if (callout != null) {
+                                styles.calloutTitleSpan(callout.kind)
+                            } else {
+                                styles.spanFor(styled.kind)
+                            }
+                        }
+
+                        else -> styles.spanFor(styled.kind)
+                    }
+                    addStyle(spanStyle, start, end)
+                    if (styled.kind.isHeading && end < textLength && transformedText[end] == '\n') {
+                        addStyle(styles.headingStrutSpan(styled.kind.headingLevel), end, end + 1)
+                    }
                     if (isListMarkerKind(styled.kind)) {
                         val origLineStart = lineStartAt(originalText, styled.range.start)
                         if (origLineStart != lastListLineStart) {

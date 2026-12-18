@@ -37,10 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import com.github.adibfara.verse.app.LeadingWindowControls
+import com.github.adibfara.verse.app.TrailingWindowControls
 import com.github.adibfara.verse.app.WindowChrome
 import com.github.adibfara.verse.core.designsystem.component.VerseButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
-import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
 import com.github.adibfara.verse.core.designsystem.component.VerseText
@@ -50,9 +51,6 @@ import com.github.adibfara.verse.core.platform.GlassBackdropKind
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentLiquidGlassSupport
 import com.github.adibfara.verse.core.platform.currentPlatformKind
-
-private const val DangerHoverAlpha = 0.14f
-private const val DangerPressAlpha = 0.24f
 
 @Composable
 fun SpacePickerScreen(
@@ -96,13 +94,15 @@ fun SpacePickerScreen(
         }
 
         Box(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = sizes.pickerMaxWidth)
-                    .verticalScroll(rememberScrollState())
                     .padding(if (isMobile) spacing.xl else spacing.xxl),
                 verticalArrangement = Arrangement.spacedBy(spacing.lg),
             ) {
@@ -215,65 +215,13 @@ private fun SpacePickerWindowBar(chrome: WindowChrome) {
             .padding(horizontal = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        LeadingWindowControls(chrome = chrome)
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             chrome.draggableArea {
                 Box(modifier = Modifier.fillMaxSize())
             }
         }
-        Spacer(modifier = Modifier.width(spacing.sm))
-        VerseIconButton(
-            icon = VerseIcons.WindowMinimize,
-            contentDescription = "Minimise window",
-            onClick = chrome.onMinimize,
-        )
-        VerseIconButton(
-            icon = if (chrome.isMaximized) VerseIcons.WindowRestore else VerseIcons.WindowMaximize,
-            contentDescription = if (chrome.isMaximized) "Restore window" else "Maximise window",
-            onClick = chrome.onToggleMaximize,
-        )
-        WindowCloseButton(onClick = chrome.onClose)
-    }
-}
-
-@Composable
-private fun WindowCloseButton(onClick: () -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val pressed by interactionSource.collectIsPressedAsState()
-    val colors = VerseTheme.colors
-    val motion = VerseTheme.motion
-
-    val background by animateColorAsState(
-        targetValue = when {
-            pressed -> colors.danger.copy(alpha = DangerPressAlpha)
-            hovered -> colors.danger.copy(alpha = DangerHoverAlpha)
-            else -> colors.danger.copy(alpha = 0f)
-        },
-        animationSpec = tween(motion.fastMillis),
-    )
-    val tint by animateColorAsState(
-        targetValue = if (hovered || pressed) colors.danger else colors.textSecondary,
-        animationSpec = tween(motion.fastMillis),
-    )
-
-    Box(
-        modifier = Modifier
-            .size(VerseTheme.sizes.iconButton)
-            .background(background, VerseTheme.shapes.small)
-            .hoverable(interactionSource)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        VerseIcon(
-            icon = VerseIcons.Close,
-            contentDescription = "Close window",
-            tint = tint,
-            size = VerseTheme.sizes.icon,
-        )
+        TrailingWindowControls(chrome = chrome, subtleClose = true)
     }
 }
 

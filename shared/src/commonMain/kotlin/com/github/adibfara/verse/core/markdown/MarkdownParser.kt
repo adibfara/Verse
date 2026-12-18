@@ -15,69 +15,237 @@ class MarkdownParser {
 
     fun parse(text: String, includeBlocks: Boolean = true): MdDocument {
         if (text.isEmpty()) return MdDocument.Empty
+        val frontmatter = findFrontmatter(text)
+        val frontmatterRanges = listOfNotNull(frontmatter?.range)
         val tree = IntellijMarkdownParser(flavour).buildMarkdownTreeFromString(text)
         val blocks = if (includeBlocks) BlockBuilder(text).build(tree.children) else emptyList()
-        val linkDefinitions = collectLinkDefinitions(tree, text)
-        val collector = StyleCollector(text, linkDefinitions)
+        val linkDefinitions = collectLinkDefinitions(tree, text, frontmatter?.range)
+        val collector = StyleCollector(text, linkDefinitions, frontmatter?.range)
         collector.visit(tree)
-        val codeBlockExcluded = normalizeRanges(collector.codeBlockRanges, text.length)
-        val codeExcluded = normalizeRanges(collector.codeBlockRanges + collector.codeSpanRanges, text.length)
-        val tasks = findTaskMarkers(text, codeBlockExcluded)
-        val wikiExcluded = normalizeRanges(collector.wikiExcludedRanges, text.length)
+        val codeBlockExcluded = normalizeRanges(collector.codeBlockRanges + frontmatterRanges, text.length)
+        val htmlComments = findHtmlComments(text, codeBlockExcluded)
+        val blockProtected = normalizeRanges(codeBlockExcluded + htmlComments.excludedRanges, text.length)
+        val detailsScan = findDetailsBlocks(text, blockProtected)
+        val detailsExcluded = detailsScan.blocks.map { it.range }
+        val blockAndDetailsExcluded = normalizeRanges(blockProtected + detailsExcluded, text.length)
+        val htmlWrappers = findHtmlBlockWrappers(text, blockAndDetailsExcluded)
+        val codeExcluded = normalizeRanges(
+            collector.codeBlockRanges +
+                collector.codeSpanRanges +
+                frontmatterRanges +
+                htmlComments.excludedRanges +
+                detailsExcluded,
+            text.length,
+        )
+        val quoteScan = scanQuoteLines(text, collector.quoteRanges, codeBlockExcluded)
+        val unparsedTables = findUnparsedTables(
+            text = text,
+            excluded = normalizeRanges(
+                codeBlockExcluded + detailsExcluded + collector.tables.map { it.range },
+                text.length,
+            ),
+        )
+        val allTableSources = (collector.tables + unparsedTables.tables).sortedBy { it.range.start }
+        val tasks = findTaskMarkers(text, blockAndDetailsExcluded)
+        val baseWikiExcluded = normalizeRanges(
+            collector.wikiExcludedRanges +
+                frontmatterRanges +
+                htmlComments.excludedRanges +
+                detailsExcluded +
+                htmlWrappers.markers,
+            text.length,
+        )
+        val angleBracketLinks = findAngleBracketLinks(text, baseWikiExcluded)
+        val bareEmails = findBareEmails(
+            text = text,
+            excluded = normalizeRanges(
+                baseWikiExcluded + angleBracketLinks.links.map { it.range },
+                text.length,
+            ),
+        )
+        val wikiExcluded = normalizeRanges(
+            baseWikiExcluded +
+                angleBracketLinks.links.map { it.range } +
+                bareEmails.links.map { it.range },
+            text.length,
+        )
         val obsidianImages = findObsidianImages(text, wikiExcluded)
         val wikiLinks = findWikiLinks(text, wikiExcluded)
         val extendedExcluded = normalizeRanges(
-            collector.wikiExcludedRanges +
-                    obsidianImages.images.map { it.range } +
-                    wikiLinks.links.map { it.range },
+            wikiExcluded +
+                obsidianImages.images.map { it.range } +
+                wikiLinks.links.map { it.range },
             text.length,
         )
-        val footnotes = findFootnotes(text, codeBlockExcluded, extendedExcluded)
-        val callouts = findCallouts(text, codeBlockExcluded)
-        val inlineExcluded = normalizeRanges(extendedExcluded + footnotes.excludedRanges, text.length)
+        val footnotes = findFootnotes(text, blockAndDetailsExcluded, extendedExcluded)
+        val inlineFootnotes = findInlineFootnotes(
+            text = text,
+            excluded = normalizeRanges(extendedExcluded + footnotes.excludedRanges, text.length),
+        )
+        val abbreviations = findAbbreviations(
+            text = text,
+            codeBlockExcluded = blockAndDetailsExcluded,
+            inlineExcluded = normalizeRanges(
+                extendedExcluded + footnotes.excludedRanges + inlineFootnotes.excludedRanges,
+                text.length,
+            ),
+        )
+        val callouts = findCallouts(text, blockAndDetailsExcluded)
+        val defListExcluded = normalizeRanges(
+            blockAndDetailsExcluded +
+                allTableSources.map { it.range } +
+                collector.quoteRanges +
+                collector.listItemRanges +
+                collector.linkDefRanges +
+                footnotes.defRanges +
+                abbreviations.defRanges,
+            text.length,
+        )
+        val definitionLists = findDefinitionLists(text, defListExcluded)
+        val inlineExcluded = normalizeRanges(
+            extendedExcluded +
+                footnotes.excludedRanges +
+                inlineFootnotes.excludedRanges +
+                abbreviations.defRanges,
+            text.length,
+        )
         val highlights = findHighlights(text, inlineExcluded)
+        val inserted = findInserted(text, inlineExcluded)
         val scripts = findScripts(text, inlineExcluded)
         val htmlTags = findInlineHtmlTags(text, inlineExcluded)
-        val escapes = findBackslashEscapes(text, codeExcluded)
+        val escapes = findBackslashEscapes(
+            text = text,
+            excluded = normalizeRanges(
+                codeExcluded + collector.linkDefRanges + abbreviations.defRanges,
+                text.length,
+            ),
+        )
+        val linkRanges = (
+            collector.links.map { it.range } +
+                angleBracketLinks.links.map { it.range } +
+                bareEmails.links.map { it.range } +
+                wikiLinks.links.map { it.range } +
+                htmlTags.links.map { it.range }
+            )
+        val imageRanges = collector.images.map { it.range } + obsidianImages.images.map { it.range }
+        val abbreviationMatches = findAbbreviationOccurrences(
+            text = text,
+            definitions = abbreviations.definitions,
+            excluded = normalizeRanges(
+                codeExcluded +
+                    collector.linkDefRanges +
+                    abbreviations.defRanges +
+                    footnotes.defRanges +
+                    linkRanges +
+                    imageRanges +
+                    htmlWrappers.markers +
+                    htmlTags.markers,
+                text.length,
+            ),
+        )
         val styles = (
                 collector.styles +
+                        unparsedTables.styles +
+                        angleBracketLinks.styles +
+                        bareEmails.styles +
                         wikiLinks.styles +
                         obsidianImages.styles +
                         footnotes.styles +
+                        inlineFootnotes.styles +
+                        abbreviations.styles +
+                        abbreviationMatches.styles +
+                        definitionLists.styles +
                         callouts.styles +
                         highlights.styles +
+                        inserted.styles +
                         scripts.styles +
                         htmlTags.styles +
                         taskStyles(text, tasks)
                 ).sortedBy { it.range.start }
         val markers = (
                 collector.markers +
+                        quoteScan.markers +
+                        htmlComments.markers +
+                        detailsScan.markers +
+                        htmlWrappers.markers +
+                        angleBracketLinks.markers +
                         wikiLinks.markers +
                         obsidianImages.markers +
+                        footnotes.markers +
+                        abbreviations.markers +
+                        callouts.markers +
                         highlights.markers +
+                        inserted.markers +
                         scripts.markers +
                         htmlTags.markers +
                         escapes
                 ).sortedBy { it.start }
-        val links = (collector.links + wikiLinks.links).sortedBy { it.range.start }
+        val links = (
+                collector.links +
+                        angleBracketLinks.links +
+                        bareEmails.links +
+                        wikiLinks.links +
+                        htmlTags.links
+                ).sortedBy { it.range.start }
         val images = (collector.images + obsidianImages.images).sortedBy { it.range.start }
-        val tables = alignTables(text, collector.tables, markers)
+        val rules = (
+            collector.rules.filterNot { rule ->
+                detailsExcluded.any { it.overlaps(rule) }
+            } + htmlTags.rules
+            ).sortedBy { it.start }
+        val entityExcluded = normalizeRanges(
+            codeExcluded + markers + collector.linkDefRanges + abbreviations.defRanges,
+            text.length,
+        )
+        val entityEdits = findHtmlEntityEdits(text, entityExcluded)
+        val softBreakExcluded = normalizeRanges(
+            blockAndDetailsExcluded +
+                definitionLists.ranges +
+                footnotes.defRanges +
+                abbreviations.defRanges +
+                collector.linkDefRanges +
+                htmlWrappers.markers +
+                allTableSources.map { it.range } +
+                rules +
+                markers,
+            text.length,
+        )
+        val softBreakNewlines = collector.paragraphSoftBreaks.filter { eol ->
+            softBreakExcluded.none { it.overlaps(eol) } &&
+                footnotes.defRanges.none { it.end == eol.start || it.start == eol.end } &&
+                definitionLists.ranges.none { it.end == eol.start || it.start == eol.end } &&
+                htmlTags.brRanges.none { it.end == eol.start }
+        }
+        val tables = alignTables(text, allTableSources, markers)
         return MdDocument(
             text = text,
             blocks = blocks,
             styles = styles,
             markers = markers,
-            decorations = buildDecorations(text, styles, tasks, collector.codeBlocks) +
-                tables.edits,
+            decorations = buildDecorations(
+                text = text,
+                styles = styles,
+                tasks = tasks,
+                codeBlocks = collector.codeBlocks,
+                quoteContinuationNewlines = quoteScan.continuationNewlines,
+                listItemRanges = collector.listItemRanges,
+                codeBlockRanges = codeBlockExcluded,
+                tableRanges = allTableSources.map { it.range },
+                quoteRanges = collector.quoteRanges,
+            ) + tables.edits + definitionLists.decorations + htmlTags.decorations + inlineFootnotes.decorations + entityEdits,
             tasks = tasks,
             links = links,
             images = images,
             codeBlocks = collector.codeBlocks,
-            rules = collector.rules,
-            quoteMarkers = collector.quoteMarkers,
+            rules = rules,
+            quoteMarkers = quoteScan.quoteMarkers,
             tables = tables.grids,
             stats = computeStats(text),
             callouts = callouts.callouts,
+            frontmatter = frontmatter,
+            detailsBlocks = detailsScan.blocks,
+            abbreviations = abbreviationMatches.abbreviations,
+            softBreakNewlines = softBreakNewlines,
         )
     }
 }
@@ -318,6 +486,58 @@ private fun findHighlights(text: String, excluded: List<MdRange>): InlineScanRes
     return InlineScanResult(styles = styles, markers = markers)
 }
 
+private fun findInserted(text: String, excluded: List<MdRange>): InlineScanResult {
+    val styles = mutableListOf<StyledRange>()
+    val markers = mutableListOf<MdRange>()
+    var index = 0
+    var excludedIndex = 0
+    val length = text.length
+    while (index + 4 <= length) {
+        while (excludedIndex < excluded.size && excluded[excludedIndex].end <= index) {
+            excludedIndex++
+        }
+        if (excludedIndex < excluded.size && index >= excluded[excludedIndex].start) {
+            index = excluded[excludedIndex].end
+            continue
+        }
+        if (text[index] != '+' || text[index + 1] != '+' ||
+            isEscaped(text, index) ||
+            (index > 0 && text[index - 1] == '+') ||
+            (index + 2 < length && text[index + 2] == '+')
+        ) {
+            index++
+            continue
+        }
+        var scan = index + 2
+        var close = -1
+        while (scan + 1 < length) {
+            val ch = text[scan]
+            if (ch == '\n' || ch == '\r') break
+            if (ch == '+' && text[scan + 1] == '+' && !isEscaped(text, scan)) {
+                val precededByPlus = scan > index + 2 && text[scan - 1] == '+'
+                val followedByPlus = scan + 2 < length && text[scan + 2] == '+'
+                if (!precededByPlus && !followedByPlus) {
+                    close = scan
+                    break
+                }
+            }
+            scan++
+        }
+        if (close > index + 2) {
+            val fullRange = MdRange(index, close + 2)
+            if (!overlapsSorted(fullRange, excluded, excludedIndex)) {
+                styles.add(StyledRange(fullRange, StyleKind.Inserted))
+                markers.add(MdRange(index, index + 2))
+                markers.add(MdRange(close, close + 2))
+                index = close + 2
+                continue
+            }
+        }
+        index += 2
+    }
+    return InlineScanResult(styles = styles, markers = markers)
+}
+
 private fun findScripts(text: String, excluded: List<MdRange>): InlineScanResult {
     val styles = mutableListOf<StyledRange>()
     val markers = mutableListOf<MdRange>()
@@ -345,7 +565,7 @@ private fun findScripts(text: String, excluded: List<MdRange>): InlineScanResult
             index += 2
             continue
         }
-        if (ch == '^' && index > 0 && text[index - 1] == '[') {
+        if (ch == '^' && ((index > 0 && text[index - 1] == '[') || text[index + 1] == '[')) {
             index++
             continue
         }
@@ -353,13 +573,14 @@ private fun findScripts(text: String, excluded: List<MdRange>): InlineScanResult
             index++
             continue
         }
-        val isSubscript = ch == '~'
+        val isTilde = ch == '~'
+        var hasInnerSpace = false
         var scan = index + 1
         var close = -1
         while (scan < length) {
             val current = text[scan]
             if (current == '\n' || current == '\r') break
-            if (isSubscript && current.isWhitespace()) break
+            if (current.isWhitespace()) hasInnerSpace = true
             if (current == ch && !isEscaped(text, scan)) {
                 val followedBySame = scan + 1 < length && text[scan + 1] == ch
                 if (!followedBySame && scan > index + 1 && !text[scan - 1].isWhitespace()) {
@@ -372,7 +593,11 @@ private fun findScripts(text: String, excluded: List<MdRange>): InlineScanResult
         if (close > index + 1) {
             val fullRange = MdRange(index, close + 1)
             if (!overlapsSorted(fullRange, excluded, excludedIndex)) {
-                val kind = if (isSubscript) StyleKind.Subscript else StyleKind.Superscript
+                val kind = when {
+                    !isTilde -> StyleKind.Superscript
+                    !hasInnerSpace && index > 0 && text[index - 1].isLetterOrDigit() -> StyleKind.Subscript
+                    else -> StyleKind.Strikethrough
+                }
                 styles.add(StyledRange(fullRange, kind))
                 markers.add(MdRange(index, index + 1))
                 markers.add(MdRange(close, close + 1))
@@ -388,18 +613,40 @@ private fun findScripts(text: String, excluded: List<MdRange>): InlineScanResult
 private val InlineHtmlTagKinds = mapOf(
     "mark" to StyleKind.Highlight,
     "u" to StyleKind.Underline,
+    "ins" to StyleKind.Inserted,
     "kbd" to StyleKind.KeyboardKey,
     "sub" to StyleKind.Subscript,
     "sup" to StyleKind.Superscript,
+    "b" to StyleKind.Bold,
+    "strong" to StyleKind.Bold,
+    "i" to StyleKind.Italic,
+    "em" to StyleKind.Italic,
+    "code" to StyleKind.InlineCode,
+    "s" to StyleKind.Strikethrough,
+    "del" to StyleKind.Strikethrough,
+    "strike" to StyleKind.Strikethrough,
 )
 
-private fun findInlineHtmlTags(text: String, excluded: List<MdRange>): InlineScanResult {
+private data class HtmlInlineResult(
+    val styles: List<StyledRange>,
+    val markers: List<MdRange>,
+    val links: List<MdLink>,
+    val decorations: List<MaskEdit>,
+    val rules: List<MdRange>,
+    val brRanges: List<MdRange>,
+)
+
+private fun findInlineHtmlTags(text: String, excluded: List<MdRange>): HtmlInlineResult {
     val styles = mutableListOf<StyledRange>()
     val markers = mutableListOf<MdRange>()
+    val links = mutableListOf<MdLink>()
+    val decorations = mutableListOf<MaskEdit>()
+    val rules = mutableListOf<MdRange>()
+    val brRanges = mutableListOf<MdRange>()
     var index = 0
     var excludedIndex = 0
     val length = text.length
-    while (index + 6 < length) {
+    while (index + 3 < length) {
         while (excludedIndex < excluded.size && excluded[excludedIndex].end <= index) {
             excludedIndex++
         }
@@ -411,37 +658,167 @@ private fun findInlineHtmlTags(text: String, excluded: List<MdRange>): InlineSca
             index++
             continue
         }
-        val openEnd = text.indexOf('>', startIndex = index + 1)
-        if (openEnd < 0 || openEnd - index > 6) {
+        val lineEnd = lineEndFrom(text, index)
+        val openEnd = scanHtmlTagEnd(text, index + 1, lineEnd)
+        if (openEnd < 0) {
             index++
             continue
         }
-        val tagName = text.substring(index + 1, openEnd).lowercase()
-        val kind = InlineHtmlTagKinds[tagName]
-        if (kind == null) {
-            index++
+        val rawInner = text.substring(index + 1, openEnd)
+        val parsedTag = parseHtmlOpenTag(rawInner)
+        if (parsedTag == null) {
+            index = openEnd + 1
             continue
         }
-        val closeNeedle = "</$tagName>"
-        val lineEnd = lineEndFrom(text, openEnd + 1)
-        val closeStart = text.indexOf(closeNeedle, startIndex = openEnd + 1, ignoreCase = true)
-        if (closeStart > openEnd + 1 && closeStart + closeNeedle.length <= lineEnd) {
-            val closeEnd = closeStart + closeNeedle.length
-            val fullRange = MdRange(index, closeEnd)
-            if (!overlapsSorted(fullRange, excluded, excludedIndex)) {
-                styles.add(StyledRange(fullRange, kind))
-                markers.add(MdRange(index, openEnd + 1))
-                markers.add(MdRange(closeStart, closeEnd))
-                index = closeEnd
+        val tagName = parsedTag.name
+        if (tagName == "br") {
+            val brRange = MdRange(index, openEnd + 1)
+            if (!overlapsSorted(brRange, excluded, excludedIndex)) {
+                decorations.add(MaskEdit(brRange, "\n"))
+                brRanges.add(brRange)
+                index = openEnd + 1
                 continue
             }
         }
+        if (tagName == "hr") {
+            val hrRange = MdRange(index, openEnd + 1)
+            val lineStart = lineStartFrom(text, index)
+            if (isHorizontalBlank(text, lineStart, index) &&
+                isHorizontalBlank(text, openEnd + 1, lineEnd) &&
+                !overlapsSorted(hrRange, excluded, excludedIndex)
+            ) {
+                rules.add(hrRange)
+                markers.add(hrRange)
+                index = openEnd + 1
+                continue
+            }
+        }
+        if (parsedTag.selfClosing) {
+            index = openEnd + 1
+            continue
+        }
+        val closeNeedle = "</$tagName>"
+        val closeStart = text.indexOf(closeNeedle, startIndex = openEnd + 1, ignoreCase = true)
+        if (closeStart <= openEnd + 1 || closeStart + closeNeedle.length > lineEnd) {
+            index = openEnd + 1
+            continue
+        }
+        val closeEnd = closeStart + closeNeedle.length
+        val fullRange = MdRange(index, closeEnd)
+        if (overlapsSorted(fullRange, excluded, excludedIndex)) {
+            index = openEnd + 1
+            continue
+        }
+        if (tagName == "a") {
+            val href = extractHrefAttribute(parsedTag.attributes)
+            if (!href.isNullOrBlank()) {
+                styles.add(StyledRange(fullRange, StyleKind.Link))
+                links.add(MdLink(fullRange, href))
+                markers.add(MdRange(index, openEnd + 1))
+                markers.add(MdRange(closeStart, closeEnd))
+            }
+            index = openEnd + 1
+            continue
+        }
+        val kind = InlineHtmlTagKinds[tagName]
+        if (kind != null) {
+            styles.add(StyledRange(fullRange, kind))
+            markers.add(MdRange(index, openEnd + 1))
+            markers.add(MdRange(closeStart, closeEnd))
+            index = if (tagName == "code") closeEnd else openEnd + 1
+            continue
+        }
         index = openEnd + 1
     }
-    return InlineScanResult(styles = styles, markers = markers)
+    return HtmlInlineResult(
+        styles = styles,
+        markers = markers,
+        links = links,
+        decorations = decorations,
+        rules = rules,
+        brRanges = brRanges,
+    )
 }
 
-private val EscapableChars = setOf('*', '_', '#', '[', ']', '\\', '=', '~', '^', '`', '>', '-')
+private data class ParsedHtmlTag(
+    val name: String,
+    val attributes: String,
+    val selfClosing: Boolean,
+)
+
+private fun scanHtmlTagEnd(text: String, start: Int, lineEnd: Int): Int {
+    var cursor = start
+    val limit = minOf(lineEnd, start + 512)
+    var quote: Char? = null
+    while (cursor < limit) {
+        val ch = text[cursor]
+        if (quote != null) {
+            if (ch == quote) quote = null
+        } else {
+            when (ch) {
+                '"', '\'' -> quote = ch
+                '>' -> return cursor
+                '<' -> return -1
+            }
+        }
+        cursor++
+    }
+    return -1
+}
+
+private fun parseHtmlOpenTag(inner: String): ParsedHtmlTag? {
+    if (inner.isEmpty()) return null
+    val first = inner[0]
+    if (first !in 'a'..'z' && first !in 'A'..'Z') return null
+    var nameEnd = 1
+    while (nameEnd < inner.length && (inner[nameEnd].isLetterOrDigit() || inner[nameEnd] == '-')) {
+        nameEnd++
+    }
+    val name = inner.substring(0, nameEnd).lowercase()
+    val rest = inner.substring(nameEnd)
+    if (rest.isNotEmpty() && !rest[0].isWhitespace() && rest != "/") return null
+    val trimmedRest = rest.trimEnd()
+    val selfClosing = trimmedRest.endsWith('/')
+    val attrs = if (selfClosing) trimmedRest.dropLast(1).trim() else trimmedRest.trim()
+    return ParsedHtmlTag(name = name, attributes = attrs, selfClosing = selfClosing)
+}
+
+private fun extractHrefAttribute(attributes: String): String? {
+    if (attributes.isEmpty()) return null
+    val lower = attributes.lowercase()
+    var searchFrom = 0
+    while (searchFrom < lower.length) {
+        val idx = lower.indexOf("href", startIndex = searchFrom)
+        if (idx < 0) return null
+        if (idx > 0 && !lower[idx - 1].isWhitespace()) {
+            searchFrom = idx + 4
+            continue
+        }
+        var cursor = idx + 4
+        while (cursor < attributes.length && attributes[cursor].isWhitespace()) cursor++
+        if (cursor >= attributes.length || attributes[cursor] != '=') {
+            searchFrom = idx + 4
+            continue
+        }
+        cursor++
+        while (cursor < attributes.length && attributes[cursor].isWhitespace()) cursor++
+        if (cursor >= attributes.length) return null
+        val q = attributes[cursor]
+        if (q == '"' || q == '\'') {
+            val endQuote = attributes.indexOf(q, startIndex = cursor + 1)
+            return if (endQuote > cursor + 1) attributes.substring(cursor + 1, endQuote).trim() else null
+        }
+        var valueEnd = cursor
+        while (valueEnd < attributes.length && !attributes[valueEnd].isWhitespace()) valueEnd++
+        return attributes.substring(cursor, valueEnd).trim().takeIf { it.isNotEmpty() }
+    }
+    return null
+}
+
+private val EscapableChars = setOf(
+    '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-', '.', '/', ':',
+    ';', '<', '=', '>', '?', '@', '[', '\\', ']', '^', '_', '`', '{', '|', '}', '~',
+)
 
 private fun findBackslashEscapes(text: String, excluded: List<MdRange>): List<MdRange> {
     val escapes = mutableListOf<MdRange>()
@@ -468,7 +845,9 @@ private fun findBackslashEscapes(text: String, excluded: List<MdRange>): List<Md
 
 private data class FootnoteScanResult(
     val styles: List<StyledRange>,
+    val markers: List<MdRange>,
     val excludedRanges: List<MdRange>,
+    val defRanges: List<MdRange>,
 )
 
 private fun findFootnotes(
@@ -477,7 +856,9 @@ private fun findFootnotes(
     inlineExcluded: List<MdRange>,
 ): FootnoteScanResult {
     val styles = mutableListOf<StyledRange>()
+    val markers = mutableListOf<MdRange>()
     val defPrefixes = mutableListOf<MdRange>()
+    val defRanges = mutableListOf<MdRange>()
     val length = text.length
 
     var blockExcludedIndex = 0
@@ -499,8 +880,23 @@ private fun findFootnotes(
             if (pos + 4 < lineEnd && text[pos] == '[' && text[pos + 1] == '^') {
                 val close = scanFootnoteIdEnd(text, pos + 2, lineEnd)
                 if (close > pos + 2 && close + 1 < lineEnd && text[close] == ']' && text[close + 1] == ':') {
-                    styles.add(StyledRange(MdRange(pos, lineEnd), StyleKind.FootnoteDef))
+                    var defEnd = lineEnd
+                    var scanStart = lineEnd + 1
+                    while (scanStart < length) {
+                        val scanEnd = lineEndFrom(text, scanStart)
+                        if (isHorizontalBlank(text, scanStart, scanEnd)) break
+                        if (overlapsSorted(MdRange(scanStart, scanEnd), codeBlockExcluded, blockExcludedIndex)) break
+                        val indent = leadingIndentColumns(text, scanStart, scanEnd)
+                        if (indent < 2) break
+                        defEnd = scanEnd
+                        scanStart = scanEnd + 1
+                    }
+                    val fullDefRange = MdRange(pos, defEnd)
+                    styles.add(StyledRange(fullDefRange, StyleKind.FootnoteDef))
                     defPrefixes.add(MdRange(pos, close + 2))
+                    defRanges.add(fullDefRange)
+                    lineStart = defEnd + 1
+                    continue
                 }
             }
         }
@@ -529,6 +925,8 @@ private fun findFootnotes(
             val refRange = MdRange(index, close + 1)
             if (!overlapsSorted(refRange, refExcluded, excludedIndex)) {
                 styles.add(StyledRange(refRange, StyleKind.FootnoteRef))
+                markers.add(MdRange(index, index + 2))
+                markers.add(MdRange(close, close + 1))
                 refRanges.add(refRange)
                 index = close + 1
                 continue
@@ -536,7 +934,26 @@ private fun findFootnotes(
         }
         index++
     }
-    return FootnoteScanResult(styles = styles, excludedRanges = defPrefixes + refRanges)
+    return FootnoteScanResult(
+        styles = styles,
+        markers = markers,
+        excludedRanges = defPrefixes + refRanges,
+        defRanges = defRanges,
+    )
+}
+
+private fun leadingIndentColumns(text: String, lineStart: Int, lineEnd: Int): Int {
+    var cols = 0
+    var pos = lineStart
+    while (pos < lineEnd) {
+        when (text[pos]) {
+            ' ' -> cols++
+            '\t' -> cols += 4
+            else -> break
+        }
+        pos++
+    }
+    return cols
 }
 
 private fun scanFootnoteIdEnd(text: String, start: Int, lineEnd: Int): Int {
@@ -555,11 +972,13 @@ private val CalloutKinds = setOf("NOTE", "TIP", "WARNING", "IMPORTANT", "CAUTION
 private data class CalloutScanResult(
     val callouts: List<MdCallout>,
     val styles: List<StyledRange>,
+    val markers: List<MdRange>,
 )
 
 private fun findCallouts(text: String, codeBlockExcluded: List<MdRange>): CalloutScanResult {
     val callouts = mutableListOf<MdCallout>()
     val styles = mutableListOf<StyledRange>()
+    val markers = mutableListOf<MdRange>()
     val length = text.length
     var excludedIndex = 0
     var lineStart = 0
@@ -593,15 +1012,17 @@ private fun findCallouts(text: String, codeBlockExcluded: List<MdRange>): Callou
                 ),
             )
             styles.add(StyledRange(titleRange, StyleKind.CalloutTitle))
+            markers.add(MdRange(parsed.markerStart, parsed.markerStart + 2))
+            markers.add(MdRange(parsed.markerClose, parsed.markerClose + 1))
             lineStart = blockEnd + 1
             continue
         }
         lineStart = lineEnd + 1
     }
-    return CalloutScanResult(callouts = callouts, styles = styles)
+    return CalloutScanResult(callouts = callouts, styles = styles, markers = markers)
 }
 
-private data class ParsedCalloutHeader(val kind: String, val markerStart: Int)
+private data class ParsedCalloutHeader(val kind: String, val markerStart: Int, val markerClose: Int)
 
 private fun parseCalloutHeader(text: String, lineStart: Int, lineEnd: Int): ParsedCalloutHeader? {
     var pos = lineStart
@@ -615,7 +1036,7 @@ private fun parseCalloutHeader(text: String, lineStart: Int, lineEnd: Int): Pars
     if (close < 0 || close >= lineEnd) return null
     val kind = text.substring(pos + 2, close).uppercase()
     if (kind !in CalloutKinds) return null
-    return ParsedCalloutHeader(kind = kind, markerStart = markerStart)
+    return ParsedCalloutHeader(kind = kind, markerStart = markerStart, markerClose = close)
 }
 
 private fun startsWithQuoteMarker(text: String, lineStart: Int, lineEnd: Int): Boolean {
@@ -624,9 +1045,19 @@ private fun startsWithQuoteMarker(text: String, lineStart: Int, lineEnd: Int): B
     return pos < lineEnd && text[pos] == '>'
 }
 
-private fun collectLinkDefinitions(root: ASTNode, source: String): Map<String, String> {
+private fun collectLinkDefinitions(
+    root: ASTNode,
+    source: String,
+    frontmatterRange: MdRange? = null,
+): Map<String, String> {
     val definitions = mutableMapOf<String, String>()
     fun walk(node: ASTNode) {
+        if (node.type != MarkdownElementTypes.MARKDOWN_FILE &&
+            frontmatterRange != null &&
+            node.range().overlaps(frontmatterRange)
+        ) {
+            return
+        }
         if (node.type == MarkdownElementTypes.LINK_DEFINITION) {
             val labelNode = node.firstChildOfType(MarkdownElementTypes.LINK_LABEL)
             val destNode = node.firstChildOfType(MarkdownElementTypes.LINK_DESTINATION)
@@ -716,18 +1147,28 @@ private fun isHorizontalBlank(text: String, start: Int, end: Int): Boolean {
     return true
 }
 
+private val QuoteIndent = " ".repeat(QuoteIndentSpaces)
+private val ListContinuationIndent = " $TaskBoxPlaceholder  "
+
 private fun buildDecorations(
     text: String,
     styles: List<StyledRange>,
     tasks: List<MdTask>,
     codeBlocks: List<MdCodeBlock>,
+    quoteContinuationNewlines: List<Int>,
+    listItemRanges: List<MdRange>,
+    codeBlockRanges: List<MdRange>,
+    tableRanges: List<MdRange>,
+    quoteRanges: List<MdRange>,
 ): List<MaskEdit> {
     val decorations = mutableListOf<MaskEdit>()
     val mergedTasks = BooleanArray(tasks.size)
     var taskIndex = 0
+    val listMarkerLineStarts = mutableSetOf<Int>()
 
     for (styled in styles) {
         if (styled.kind != StyleKind.ListMarker) continue
+        listMarkerLineStarts.add(lineStartFrom(text, styled.range.start))
         val markerStart = skipSpacesFrom(text, styled.range.start).coerceAtMost(styled.range.end)
         while (taskIndex < tasks.size && tasks[taskIndex].range.start < styled.range.end) {
             taskIndex++
@@ -735,7 +1176,15 @@ private fun buildDecorations(
         val owningTask = tasks.getOrNull(taskIndex)?.takeIf { task ->
             isHorizontalBlank(text, styled.range.end, task.range.start)
         }
-        if (owningTask != null) {
+        val tokenEnd = if (markerStart < styled.range.end) {
+            nonSpaceEndFrom(text, markerStart, styled.range.end)
+        } else {
+            markerStart
+        }
+        val tokenLength = tokenEnd - markerStart
+        val first = if (markerStart < tokenEnd) text[markerStart] else '\u0000'
+        val isBullet = tokenLength == 1 && (first == '-' || first == '*' || first == '+')
+        if (owningTask != null && isBullet) {
             if (markerStart < owningTask.range.end) {
                 decorations.add(MaskEdit(MdRange(markerStart, owningTask.range.end), TaskBoxReplacement))
                 mergedTasks[taskIndex] = true
@@ -743,10 +1192,6 @@ private fun buildDecorations(
             continue
         }
         if (markerStart < styled.range.end) {
-            val tokenEnd = nonSpaceEndFrom(text, markerStart, styled.range.end)
-            val tokenLength = tokenEnd - markerStart
-            val first = text[markerStart]
-            val isBullet = tokenLength == 1 && (first == '-' || first == '*' || first == '+')
             val isShortOrdered = tokenLength in 2..3 &&
                 first.isDigit() &&
                 (text[tokenEnd - 1] == '.' || text[tokenEnd - 1] == ')')
@@ -757,18 +1202,67 @@ private fun buildDecorations(
     }
 
     tasks.forEachIndexed { index, task ->
+        listMarkerLineStarts.add(lineStartFrom(text, task.range.start))
         if (!mergedTasks[index]) {
             decorations.add(MaskEdit(task.range, TaskBoxReplacement))
         }
     }
 
     codeBlocks.forEach { block ->
-        indentedCodeLines(text, block).forEach { newline ->
-            decorations.add(MaskEdit(MdRange(newline, newline + 1), "\n$CodeIndent"))
+        if (!block.isIndented) {
+            indentedCodeLines(text, block).forEach { newline ->
+                decorations.add(MaskEdit(MdRange(newline, newline + 1), "\n$CodeIndent"))
+            }
+        }
+    }
+
+    quoteContinuationNewlines.forEach { newline ->
+        decorations.add(MaskEdit(MdRange(newline, newline + 1), "\n$QuoteIndent"))
+    }
+
+    if (listItemRanges.isNotEmpty()) {
+        val sortedItems = listItemRanges.sortedWith(compareBy({ it.start }, { -it.end }))
+        val blocked = normalizeRanges(codeBlockRanges + tableRanges + quoteRanges, text.length)
+        var lineStart = 0
+        val length = text.length
+        while (lineStart < length) {
+            val lineEnd = lineEndFrom(text, lineStart)
+            if (lineStart !in listMarkerLineStarts && !isHorizontalBlank(text, lineStart, lineEnd)) {
+                val lineRange = MdRange(lineStart, lineEnd)
+                if (!blocked.any { it.overlaps(lineRange) }) {
+                    val owning = sortedItems.lastOrNull { lineStart > it.start && lineEnd <= it.end }
+                    if (owning != null) {
+                        val ownerLineStart = lineStartFrom(text, owning.start)
+                        val parentIndent = leadingSpaceCount(text, ownerLineStart, lineEndFrom(text, ownerLineStart))
+                        val lineIndent = leadingSpaceCount(text, lineStart, lineEnd)
+                        if (lineIndent >= parentIndent + 2) {
+                            val markerEnd = nonSpaceEndFrom(text, ownerLineStart + parentIndent, lineEndFrom(text, ownerLineStart))
+                            val markerColWidth = (markerEnd - (ownerLineStart + parentIndent) + 1).coerceIn(2, 3)
+                            val editEnd = (lineStart + parentIndent + markerColWidth).coerceAtMost(lineStart + lineIndent)
+                            if (editEnd > lineStart + parentIndent) {
+                                decorations.add(MaskEdit(MdRange(lineStart + parentIndent, editEnd), ListContinuationIndent))
+                            }
+                        }
+                    }
+                }
+            }
+            lineStart = lineEnd + 1
         }
     }
 
     return decorations
+}
+
+private fun leadingSpaceCount(text: String, lineStart: Int, lineEnd: Int): Int {
+    var pos = lineStart
+    while (pos < lineEnd && text[pos] == ' ') pos++
+    return pos - lineStart
+}
+
+private fun lineStartFrom(text: String, offset: Int): Int {
+    var pos = offset.coerceIn(0, text.length)
+    while (pos > 0 && text[pos - 1] != '\n') pos--
+    return pos
 }
 
 private fun indentedCodeLines(text: String, block: MdCodeBlock): List<Int> {
@@ -786,7 +1280,14 @@ private fun indentedCodeLines(text: String, block: MdCodeBlock): List<Int> {
 
 internal fun findTaskMarkerInLine(text: String, lineStart: Int, lineEnd: Int): MdTask? {
     var index = lineStart
-    while (index < lineEnd && (text[index] == ' ' || text[index] == '\t')) index++
+    while (index < lineEnd) {
+        while (index < lineEnd && (text[index] == ' ' || text[index] == '\t')) index++
+        if (index < lineEnd && text[index] == '>') {
+            index++
+            continue
+        }
+        break
+    }
 
     val bulletStart = index
     if (index < lineEnd && (text[index] == '-' || text[index] == '*' || text[index] == '+')) {
@@ -1481,6 +1982,7 @@ private class BlockBuilder(private val source: String) {
 private class StyleCollector(
     private val source: String,
     private val linkDefinitions: Map<String, String>,
+    private val frontmatterRange: MdRange? = null,
 ) {
 
     val styles = mutableListOf<StyledRange>()
@@ -1491,9 +1993,12 @@ private class StyleCollector(
     val codeBlockRanges = mutableListOf<MdRange>()
     val codeSpanRanges = mutableListOf<MdRange>()
     val wikiExcludedRanges = mutableListOf<MdRange>()
+    val linkDefRanges = mutableListOf<MdRange>()
     val rules = mutableListOf<MdRange>()
-    val quoteMarkers = mutableListOf<MdRange>()
+    val quoteRanges = mutableListOf<MdRange>()
+    val listItemRanges = mutableListOf<MdRange>()
     val tables = mutableListOf<MdTableSource>()
+    val paragraphSoftBreaks = mutableListOf<MdRange>()
 
     private fun collectCodeFence(node: ASTNode) {
         val start = node.children.firstOrNull { it.type == MarkdownTokenTypes.CODE_FENCE_START }
@@ -1528,17 +2033,57 @@ private class StyleCollector(
         return index
     }
 
-    fun visit(node: ASTNode, withinImage: Boolean = false, withinLink: Boolean = false) {
+    private fun setextUnderlineMarkerRange(nodeStart: Int, underline: ASTNode): MdRange {
+        var start = underline.startOffset
+        while (start > nodeStart && (source[start - 1] == ' ' || source[start - 1] == '\t')) {
+            start--
+        }
+        if (start > nodeStart && source[start - 1] == '\n') {
+            start--
+            if (start > nodeStart && source[start - 1] == '\r') {
+                start--
+            }
+        }
+        return MdRange(start, underline.endOffset)
+    }
+
+    fun visit(
+        node: ASTNode,
+        withinImage: Boolean = false,
+        withinLink: Boolean = false,
+        withinQuote: Boolean = false,
+        withinListItem: Boolean = false,
+    ) {
+        if (node.type != MarkdownElementTypes.MARKDOWN_FILE &&
+            frontmatterRange != null &&
+            node.range().overlaps(frontmatterRange)
+        ) {
+            return
+        }
         HeadingTypes[node.type]?.let { level ->
             styles.add(StyledRange(node.range(), StyleKind.heading(level)))
-            node.firstChildOfType(MarkdownTokenTypes.ATX_HEADER)?.let { header ->
-                markers.add(MdRange(header.startOffset, skipSpaces(header.endOffset)))
+            val atxMarkers = node.children.filter { it.type == MarkdownTokenTypes.ATX_HEADER }
+            val openEnd = atxMarkers.firstOrNull()?.let { header ->
+                val end = skipSpaces(header.endOffset)
+                markers.add(MdRange(header.startOffset, end))
+                end
+            } ?: node.startOffset
+            if (atxMarkers.size >= 2) {
+                val closing = atxMarkers.last()
+                var closeStart = closing.startOffset
+                val lineStart = lineStartFrom(source, closeStart)
+                while (closeStart > lineStart && (source[closeStart - 1] == ' ' || source[closeStart - 1] == '\t')) {
+                    closeStart--
+                }
+                if (closeStart >= openEnd) {
+                    markers.add(MdRange(closeStart, closing.endOffset))
+                }
             }
             node.firstChildOfType(MarkdownTokenTypes.SETEXT_1)?.let { underline ->
-                markers.add(underline.range())
+                markers.add(setextUnderlineMarkerRange(node.startOffset, underline))
             }
             node.firstChildOfType(MarkdownTokenTypes.SETEXT_2)?.let { underline ->
-                markers.add(underline.range())
+                markers.add(setextUnderlineMarkerRange(node.startOffset, underline))
             }
         }
 
@@ -1565,9 +2110,13 @@ private class StyleCollector(
                 styles.add(StyledRange(range, StyleKind.InlineCode))
                 codeSpanRanges.add(range)
                 wikiExcludedRanges.add(range)
-                node.children
-                    .filter { it.type == MarkdownTokenTypes.BACKTICK }
-                    .forEach { markers.add(it.range()) }
+                val backticks = node.children.filter { it.type == MarkdownTokenTypes.BACKTICK }
+                if (backticks.size >= 2) {
+                    markers.add(backticks.first().range())
+                    markers.add(backticks.last().range())
+                } else {
+                    backticks.forEach { markers.add(it.range()) }
+                }
             }
 
             MarkdownElementTypes.CODE_FENCE -> {
@@ -1601,14 +2150,31 @@ private class StyleCollector(
                 styles.add(StyledRange(range, StyleKind.CodeBlock))
                 codeBlockRanges.add(range)
                 wikiExcludedRanges.add(range)
+                codeBlocks.add(
+                    MdCodeBlock(
+                        range = range,
+                        headerRange = MdRange(range.start, range.start),
+                        contentRange = range,
+                        language = "",
+                        code = stripIndentedCodePrefix(source.substring(range.start, range.end)),
+                        isIndented = true,
+                    ),
+                )
             }
 
             MarkdownElementTypes.BLOCK_QUOTE -> {
-                styles.add(StyledRange(node.range(), StyleKind.Quote))
+                val range = node.range()
+                styles.add(StyledRange(range, StyleKind.Quote))
+                quoteRanges.add(range)
+            }
+
+            MarkdownElementTypes.LIST_ITEM -> {
+                listItemRanges.add(node.range())
             }
 
             MarkdownElementTypes.IMAGE -> if (!withinImage) {
-                node.descendantOfType(MarkdownElementTypes.LINK_DESTINATION)?.let { destination ->
+                val destination = node.descendantOfType(MarkdownElementTypes.LINK_DESTINATION)
+                if (destination != null) {
                     val range = node.range()
                     val alt = node.descendantOfType(MarkdownElementTypes.LINK_TEXT)
                         ?.textIn(source)
@@ -1624,6 +2190,24 @@ private class StyleCollector(
                         ),
                     )
                     markLinkPunctuation(node)
+                } else {
+                    val refNode = node.firstChildOfType(MarkdownElementTypes.FULL_REFERENCE_LINK)
+                        ?: node.firstChildOfType(MarkdownElementTypes.SHORT_REFERENCE_LINK)
+                        ?: node
+                    val labelNode = refNode.firstChildOfType(MarkdownElementTypes.LINK_LABEL)
+                        ?: refNode.firstChildOfType(MarkdownElementTypes.LINK_TEXT)
+                    val key = labelNode?.textIn(source)?.trim('[', ']')?.trim()?.lowercase()
+                    val target = key?.let(linkDefinitions::get)
+                    if (target != null) {
+                        val range = node.range()
+                        val altNode = node.descendantOfType(MarkdownElementTypes.LINK_TEXT) ?: labelNode
+                        val alt = altNode?.textIn(source)?.trim('[', ']').orEmpty()
+                        styles.add(StyledRange(range, StyleKind.ImageAlt))
+                        wikiExcludedRanges.add(range)
+                        images.add(MdImage(range = range, target = target, alt = alt))
+                        node.firstChildOfType(MarkdownTokenTypes.EXCLAMATION_MARK)?.let { markers.add(it.range()) }
+                        markReferenceLinkPunctuation(refNode)
+                    }
                 }
             }
 
@@ -1643,6 +2227,7 @@ private class StyleCollector(
                         .orEmpty()
                     val range = node.range()
                     styles.add(StyledRange(range, StyleKind.ImageAlt))
+                    styles.add(StyledRange(range, StyleKind.Link))
                     wikiExcludedRanges.add(range)
                     images.add(
                         MdImage(
@@ -1685,17 +2270,69 @@ private class StyleCollector(
             MarkdownTokenTypes.AUTOLINK,
             MarkdownTokenTypes.EMAIL_AUTOLINK,
             GFMTokenTypes.GFM_AUTOLINK,
-            -> if (!withinImage && !withinLink) {
+            -> if (!withinImage && !withinLink && !isInsideHtmlAttribute(source, node.startOffset)) {
                 val range = node.range()
+                val raw = node.textIn(source)
+                val trimmed = raw.trim('<', '>')
+                val hasAngleBrackets = raw.startsWith('<') && raw.endsWith('>') && raw.length >= 2
+                val wrappedByAngles = !hasAngleBrackets &&
+                    range.start > 0 &&
+                    source[range.start - 1] == '<' &&
+                    range.end < source.length &&
+                    source[range.end] == '>'
+                if (hasAngleBrackets) {
+                    markers.add(MdRange(range.start, range.start + 1))
+                    markers.add(MdRange(range.end - 1, range.end))
+                    wikiExcludedRanges.add(range)
+                } else if (wrappedByAngles) {
+                    markers.add(MdRange(range.start - 1, range.start))
+                    markers.add(MdRange(range.end, range.end + 1))
+                    wikiExcludedRanges.add(MdRange(range.start - 1, range.end + 1))
+                } else {
+                    wikiExcludedRanges.add(range)
+                }
                 styles.add(StyledRange(range, StyleKind.Link))
-                wikiExcludedRanges.add(range)
-                links.add(MdLink(range, node.textIn(source).trim('<', '>')))
+                val isEmail = node.type == MarkdownTokenTypes.EMAIL_AUTOLINK ||
+                    (trimmed.contains('@') && !trimmed.contains("://") && !trimmed.startsWith("mailto:", ignoreCase = true))
+                val target = if (isEmail) "mailto:$trimmed" else trimmed
+                links.add(MdLink(range, target))
             }
 
-            MarkdownTokenTypes.BLOCK_QUOTE -> {
-                val marker = quoteMarkerRange(node)
-                markers.add(marker)
-                quoteMarkers.add(marker)
+            MarkdownElementTypes.LINK_DEFINITION -> {
+                val labelNode = node.firstChildOfType(MarkdownElementTypes.LINK_LABEL)
+                val rawLabel = labelNode?.textIn(source)?.trim('[', ']')?.trim().orEmpty()
+                if (rawLabel.isNotEmpty() && !rawLabel.startsWith('^')) {
+                    val hideRange = lineHideRange(source, node.startOffset, node.endOffset)
+                    markers.add(hideRange)
+                    wikiExcludedRanges.add(hideRange)
+                    linkDefRanges.add(hideRange)
+                }
+                return
+            }
+
+            MarkdownElementTypes.PARAGRAPH -> if (!withinQuote && !withinListItem) {
+                val children = node.children
+                for (i in children.indices) {
+                    val child = children[i]
+                    if (child.type == MarkdownTokenTypes.EOL && child.endOffset < node.endOffset) {
+                        val prevIsHardBreak = i > 0 && children[i - 1].type == MarkdownTokenTypes.HARD_LINE_BREAK
+                        val prevHasTwoSpaces = child.startOffset >= 2 &&
+                            source[child.startOffset - 1] == ' ' &&
+                            source[child.startOffset - 2] == ' '
+                        val prevHasBackslash = child.startOffset >= 1 &&
+                            source[child.startOffset - 1] == '\\' &&
+                            !isEscaped(source, child.startOffset - 1)
+                        if (!prevIsHardBreak && !prevHasTwoSpaces && !prevHasBackslash) {
+                            paragraphSoftBreaks.add(child.range())
+                        }
+                    }
+                }
+            }
+
+            MarkdownTokenTypes.HARD_LINE_BREAK -> {
+                if (node.startOffset < source.length && source[node.startOffset] == '\\') {
+                    markers.add(MdRange(node.startOffset, node.startOffset + 1))
+                }
             }
 
             MarkdownTokenTypes.HORIZONTAL_RULE -> {
@@ -1722,7 +2359,14 @@ private class StyleCollector(
             node.type == MarkdownElementTypes.FULL_REFERENCE_LINK ||
             node.type == MarkdownElementTypes.SHORT_REFERENCE_LINK ||
             node.type == MarkdownElementTypes.AUTOLINK
-        node.children.forEach { child -> visit(child, descendingIntoImage, descendingIntoLink) }
+        val descendingIntoQuote = withinQuote || node.type == MarkdownElementTypes.BLOCK_QUOTE
+        val descendingIntoList = withinListItem ||
+            node.type == MarkdownElementTypes.LIST_ITEM ||
+            node.type == MarkdownElementTypes.UNORDERED_LIST ||
+            node.type == MarkdownElementTypes.ORDERED_LIST
+        node.children.forEach { child ->
+            visit(child, descendingIntoImage, descendingIntoLink, descendingIntoQuote, descendingIntoList)
+        }
     }
 
     private fun singleChildImageOf(linkNode: ASTNode): ASTNode? {
@@ -1771,12 +2415,6 @@ private class StyleCollector(
                 }
             }
         }
-    }
-
-    private fun quoteMarkerRange(node: ASTNode): MdRange {
-        val end = node.endOffset
-        val extended = if (end < source.length && source[end] == ' ') end + 1 else end
-        return MdRange(node.startOffset, extended)
     }
 
     private fun collectTable(node: ASTNode) {
@@ -1857,4 +2495,901 @@ private class StyleCollector(
         while (index < source.length && (source[index] == ' ' || source[index] == '\t')) index++
         return index
     }
+}
+
+private fun stripIndentedCodePrefix(raw: String): String =
+    raw.split('\n')
+        .joinToString("\n") { line ->
+            when {
+                line.startsWith("    ") -> line.substring(4)
+                line.startsWith('\t') -> line.substring(1)
+                else -> line
+            }
+        }
+        .trimEnd('\n')
+
+private data class QuoteScanResult(
+    val markers: List<MdRange>,
+    val quoteMarkers: List<MdRange>,
+    val continuationNewlines: List<Int>,
+)
+
+private fun scanQuoteLines(
+    text: String,
+    quoteRanges: List<MdRange>,
+    codeBlockExcluded: List<MdRange>,
+): QuoteScanResult {
+    if (quoteRanges.isEmpty()) return QuoteScanResult(emptyList(), emptyList(), emptyList())
+    val topLevelQuotes = normalizeRanges(quoteRanges, text.length)
+    val markers = mutableListOf<MdRange>()
+    val quoteMarkers = mutableListOf<MdRange>()
+    val continuationNewlines = mutableListOf<Int>()
+    var codeIndex = 0
+
+    topLevelQuotes.forEach { quote ->
+        var lineStart = lineStartFrom(text, quote.start)
+        var isFirstLine = true
+        while (lineStart < quote.end) {
+            val lineEnd = lineEndFrom(text, lineStart)
+            while (codeIndex < codeBlockExcluded.size && codeBlockExcluded[codeIndex].end <= lineStart) {
+                codeIndex++
+            }
+            var pos = lineStart
+            var countOnLine = 0
+            while (pos < lineEnd) {
+                var spaces = 0
+                var scan = pos
+                while (scan < lineEnd && spaces < 3 && text[scan] == ' ') {
+                    scan++
+                    spaces++
+                }
+                if (scan >= lineEnd || text[scan] != '>') break
+                val markerEnd = if (scan + 1 < lineEnd && text[scan + 1] == ' ') scan + 2 else scan + 1
+                val marker = MdRange(scan, markerEnd)
+                markers.add(marker)
+                quoteMarkers.add(marker)
+                countOnLine++
+                pos = markerEnd
+            }
+            if (!isFirstLine &&
+                countOnLine == 0 &&
+                !isHorizontalBlank(text, lineStart, lineEnd) &&
+                lineStart > 0 &&
+                text[lineStart - 1] == '\n' &&
+                !overlapsSorted(MdRange(lineStart, lineEnd), codeBlockExcluded, codeIndex)
+            ) {
+                continuationNewlines.add(lineStart - 1)
+            }
+            isFirstLine = false
+            lineStart = lineEnd + 1
+        }
+    }
+    return QuoteScanResult(
+        markers = markers,
+        quoteMarkers = quoteMarkers,
+        continuationNewlines = continuationNewlines,
+    )
+}
+
+private data class UnparsedTablesResult(
+    val tables: List<MdTableSource>,
+    val styles: List<StyledRange>,
+)
+
+private fun findUnparsedTables(text: String, excluded: List<MdRange>): UnparsedTablesResult {
+    val lines = mutableListOf<MdRange>()
+    var pos = 0
+    while (pos < text.length) {
+        val end = lineEndFrom(text, pos)
+        lines.add(MdRange(pos, end))
+        pos = end + 1
+    }
+    if (lines.size < 2) return UnparsedTablesResult(emptyList(), emptyList())
+
+    val tables = mutableListOf<MdTableSource>()
+    val styles = mutableListOf<StyledRange>()
+    var excludedIndex = 0
+    var index = 0
+    while (index + 1 < lines.size) {
+        val headerLine = lines[index]
+        val delimLine = lines[index + 1]
+        while (excludedIndex < excluded.size && excluded[excludedIndex].end <= headerLine.start) {
+            excludedIndex++
+        }
+        val pairRange = MdRange(headerLine.start, delimLine.end)
+        if (overlapsSorted(pairRange, excluded, excludedIndex)) {
+            index++
+            continue
+        }
+        val headerParts = parseTableRowParts(text, headerLine)
+        val delimParts = parseTableRowParts(text, delimLine)
+        val headerCells = headerParts?.count { it is MdTablePart.Cell } ?: 0
+        val delimCells = delimParts?.count { it is MdTablePart.Cell } ?: 0
+        if (headerParts == null || delimParts == null || headerCells == 0 || headerCells != delimCells ||
+            !isValidTableDelimiterRow(text, delimParts)
+        ) {
+            index++
+            continue
+        }
+        val rows = mutableListOf(
+            MdTableRowSource(range = headerLine, isHeader = true, parts = headerParts),
+        )
+        var lastLine = delimLine
+        var rowIndex = index + 2
+        while (rowIndex < lines.size) {
+            val rowLine = lines[rowIndex]
+            if (isHorizontalBlank(text, rowLine.start, rowLine.end)) break
+            if (overlapsSorted(rowLine, excluded, excludedIndex)) break
+            if (startsBlockOtherThanTable(text, rowLine)) break
+            val rowParts = parseTableRowParts(text, rowLine) ?: break
+            rows.add(MdTableRowSource(range = rowLine, isHeader = false, parts = rowParts))
+            lastLine = rowLine
+            rowIndex++
+        }
+        val tableRange = MdRange(headerLine.start, lastLine.end)
+        styles.add(StyledRange(tableRange, StyleKind.Table))
+        styles.add(StyledRange(headerLine, StyleKind.TableHeader))
+        tables.add(
+            MdTableSource(
+                range = tableRange,
+                rows = rows,
+                delimiterRange = delimLine,
+            ),
+        )
+        index = rowIndex
+    }
+    return UnparsedTablesResult(tables = tables, styles = styles)
+}
+
+private fun startsBlockOtherThanTable(text: String, line: MdRange): Boolean {
+    var pos = line.start
+    var spaces = 0
+    while (pos < line.end && spaces < 3 && text[pos] == ' ') {
+        pos++
+        spaces++
+    }
+    if (pos >= line.end) return true
+    val ch = text[pos]
+    if (ch == '#' || ch == '>') return true
+    if ((ch == '`' || ch == '~') && pos + 2 < line.end && text[pos + 1] == ch && text[pos + 2] == ch) return true
+    if ((ch == '-' || ch == '*' || ch == '+') && pos + 1 < line.end && text[pos + 1] == ' ') return true
+    return false
+}
+
+private fun parseTableRowParts(text: String, line: MdRange): List<MdTablePart>? {
+    var start = line.start
+    var end = line.end
+    while (start < end && (text[start] == ' ' || text[start] == '\t')) start++
+    while (end > start && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r')) end--
+    if (start >= end) return null
+
+    val pipes = mutableListOf<Int>()
+    var cursor = start
+    while (cursor < end) {
+        if (text[cursor] == '|' && !isEscaped(text, cursor)) {
+            pipes.add(cursor)
+        }
+        cursor++
+    }
+    if (pipes.isEmpty()) return null
+
+    val parts = mutableListOf<MdTablePart>()
+    var cellStart = start
+    pipes.forEachIndexed { idx, pipePos ->
+        if (idx == 0 && pipePos == start) {
+            parts.add(MdTablePart.Divider(MdRange(pipePos, pipePos + 1)))
+            cellStart = pipePos + 1
+        } else {
+            parts.add(MdTablePart.Cell(trimmedMdRange(text, cellStart, pipePos)))
+            parts.add(MdTablePart.Divider(MdRange(pipePos, pipePos + 1)))
+            cellStart = pipePos + 1
+        }
+    }
+    if (cellStart < end) {
+        parts.add(MdTablePart.Cell(trimmedMdRange(text, cellStart, end)))
+    }
+    return parts
+}
+
+private fun trimmedMdRange(text: String, start: Int, end: Int): MdRange {
+    var s = start
+    var e = end
+    while (s < e && text[s] == ' ') s++
+    while (e > s && text[e - 1] == ' ') e--
+    return MdRange(s, e)
+}
+
+private fun isValidTableDelimiterRow(text: String, parts: List<MdTablePart>): Boolean {
+    var hasCell = false
+    for (part in parts) {
+        if (part !is MdTablePart.Cell) continue
+        hasCell = true
+        val start = part.contentRange.start
+        val end = part.contentRange.end
+        if (end <= start) return false
+        var pos = start
+        if (text[pos] == ':') pos++
+        var dashes = 0
+        while (pos < end && text[pos] == '-') {
+            dashes++
+            pos++
+        }
+        if (pos < end && text[pos] == ':') pos++
+        if (dashes == 0 || pos != end) return false
+    }
+    return hasCell
+}
+
+private fun findAngleBracketLinks(text: String, excluded: List<MdRange>): WikiLinkResult {
+    val styles = mutableListOf<StyledRange>()
+    val markers = mutableListOf<MdRange>()
+    val links = mutableListOf<MdLink>()
+    var index = 0
+    var excludedIndex = 0
+    val length = text.length
+    while (index + 5 < length) {
+        while (excludedIndex < excluded.size && excluded[excludedIndex].end <= index) {
+            excludedIndex++
+        }
+        if (excludedIndex < excluded.size && index >= excluded[excludedIndex].start) {
+            index = excluded[excludedIndex].end
+            continue
+        }
+        if (text[index] != '[' ||
+            isEscaped(text, index) ||
+            (index > 0 && text[index - 1] == '!') ||
+            (index + 1 < length && text[index + 1] == '[')
+        ) {
+            index++
+            continue
+        }
+        var openBracket = index
+        var scan = index + 1
+        var closeBracket = -1
+        while (scan < length) {
+            val ch = text[scan]
+            if (ch == '\n' || ch == '\r') break
+            if (ch == '\\' && scan + 1 < length) {
+                scan += 2
+                continue
+            }
+            if (ch == '[') {
+                openBracket = scan
+                scan++
+                continue
+            }
+            if (ch == ']') {
+                closeBracket = scan
+                break
+            }
+            scan++
+        }
+        if (closeBracket <= openBracket ||
+            closeBracket + 3 >= length ||
+            text[closeBracket + 1] != '(' ||
+            text[closeBracket + 2] != '<'
+        ) {
+            index = maxOf(index + 1, scan + 1)
+            continue
+        }
+        var destScan = closeBracket + 3
+        var closeAngle = -1
+        while (destScan < length) {
+            val ch = text[destScan]
+            if (ch == '\n' || ch == '\r' || ch == '<') break
+            if (ch == '>') {
+                closeAngle = destScan
+                break
+            }
+            destScan++
+        }
+        if (closeAngle < 0 || closeAngle + 1 >= length || text[closeAngle + 1] != ')') {
+            index = closeBracket + 1
+            continue
+        }
+        val closeParen = closeAngle + 1
+        val fullRange = MdRange(openBracket, closeParen + 1)
+        if (!overlapsSorted(fullRange, excluded, excludedIndex)) {
+            val dest = text.substring(closeBracket + 3, closeAngle).trim()
+            styles.add(StyledRange(fullRange, StyleKind.Link))
+            links.add(MdLink(fullRange, dest))
+            markers.add(MdRange(openBracket, openBracket + 1))
+            markers.add(MdRange(closeBracket, closeParen + 1))
+            index = closeParen + 1
+            continue
+        }
+        index = closeParen + 1
+    }
+    return WikiLinkResult(styles = styles, markers = markers, links = links)
+}
+
+private fun findBareEmails(text: String, excluded: List<MdRange>): WikiLinkResult {
+    val styles = mutableListOf<StyledRange>()
+    val links = mutableListOf<MdLink>()
+    var index = 0
+    var excludedIndex = 0
+    val length = text.length
+    while (index < length) {
+        while (excludedIndex < excluded.size && excluded[excludedIndex].end <= index) {
+            excludedIndex++
+        }
+        if (excludedIndex < excluded.size && index >= excluded[excludedIndex].start) {
+            index = excluded[excludedIndex].end
+            continue
+        }
+        if (text[index] != '@') {
+            index++
+            continue
+        }
+        var localStart = index
+        while (localStart > 0 && isEmailLocalChar(text[localStart - 1])) {
+            localStart--
+        }
+        while (localStart < index && text[localStart] == '.') localStart++
+        if (localStart >= index || text[index - 1] == '.') {
+            index++
+            continue
+        }
+        if (localStart > 0 && !isEmailLeftBoundary(text[localStart - 1])) {
+            index++
+            continue
+        }
+        var domainEnd = index + 1
+        while (domainEnd < length && isEmailDomainChar(text[domainEnd])) {
+            domainEnd++
+        }
+        while (domainEnd > index + 1 && (text[domainEnd - 1] == '.' || text[domainEnd - 1] == '-')) {
+            domainEnd--
+        }
+        if (domainEnd < length && !isEmailRightBoundary(text[domainEnd])) {
+            index = domainEnd
+            continue
+        }
+        val domain = text.substring(index + 1, domainEnd)
+        val dot = domain.lastIndexOf('.')
+        if (dot <= 0 || dot >= domain.length - 2 || domain.contains("..")) {
+            index = domainEnd.coerceAtLeast(index + 1)
+            continue
+        }
+        val tld = domain.substring(dot + 1)
+        if (!tld.all { it.isLetter() }) {
+            index = domainEnd
+            continue
+        }
+        val fullRange = MdRange(localStart, domainEnd)
+        if (!overlapsSorted(fullRange, excluded, excludedIndex)) {
+            val email = text.substring(localStart, domainEnd)
+            styles.add(StyledRange(fullRange, StyleKind.Link))
+            links.add(MdLink(fullRange, "mailto:$email"))
+            index = domainEnd
+            continue
+        }
+        index = domainEnd
+    }
+    return WikiLinkResult(styles = styles, markers = emptyList(), links = links)
+}
+
+private fun isEmailLocalChar(ch: Char): Boolean =
+    ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '.' || ch == '_' || ch == '+' || ch == '-'
+
+private fun isEmailDomainChar(ch: Char): Boolean =
+    ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '.' || ch == '-'
+
+private fun isEmailLeftBoundary(ch: Char): Boolean =
+    ch.isWhitespace() || ch == '(' || ch == '[' || ch == '{' || ch == '"' || ch == '\'' ||
+        ch == '*' || ch == '_' || ch == '~' || ch == ':' || ch == ';' || ch == ','
+
+private fun isEmailRightBoundary(ch: Char): Boolean =
+    !ch.isLetterOrDigit() && ch != '_' && ch != '@' && ch != '/'
+
+private fun isInsideHtmlAttribute(source: String, offset: Int): Boolean {
+    var cursor = offset - 1
+    while (cursor >= 0 && source[cursor] != '\n') {
+        val ch = source[cursor]
+        if (ch == '>') return false
+        if (ch == '<') {
+            var scan = cursor + 1
+            if (scan >= offset || !source[scan].isLetter()) return false
+            while (scan < offset && (source[scan].isLetterOrDigit() || source[scan] == '-')) scan++
+            return scan < offset && source[scan].isWhitespace()
+        }
+        cursor--
+    }
+    return false
+}
+
+private fun lineHideRange(source: String, startOffset: Int, endOffset: Int): MdRange {
+    val lineStart = lineStartFrom(source, startOffset)
+    val lineEnd = lineEndFrom(source, endOffset)
+    val leadingBlank = isHorizontalBlank(source, lineStart, startOffset)
+    val trailingBlank = isHorizontalBlank(source, endOffset, lineEnd)
+    if (leadingBlank && trailingBlank) {
+        if (lineEnd < source.length && source[lineEnd] == '\n') {
+            return MdRange(lineStart, lineEnd + 1)
+        }
+        return MdRange(lineStart, lineEnd)
+    }
+    return MdRange(startOffset, endOffset)
+}
+
+private fun findFrontmatter(text: String): MdFrontmatter? {
+    if (!text.startsWith("---")) return null
+    val firstLineEnd = lineEndFrom(text, 0)
+    val firstTrimmed = text.substring(0, firstLineEnd).trimEnd(' ', '\t', '\r')
+    if (firstTrimmed != "---") return null
+    if (firstLineEnd >= text.length) return null
+
+    var lineStart = firstLineEnd + 1
+    var closingEnd = -1
+    val rawLines = mutableListOf<String>()
+    while (lineStart <= text.length) {
+        val lineEnd = lineEndFrom(text, lineStart)
+        val rawLine = text.substring(lineStart, lineEnd).trimEnd('\r')
+        val trimmedLine = rawLine.trimEnd(' ', '\t')
+        if (trimmedLine == "---" || trimmedLine == "...") {
+            closingEnd = lineEnd
+            break
+        }
+        rawLines.add(rawLine)
+        if (lineEnd >= text.length) break
+        lineStart = lineEnd + 1
+    }
+    if (closingEnd < 0) return null
+
+    val entries = mutableListOf<MdFrontmatterEntry>()
+    for (raw in rawLines) {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith('#')) continue
+        val isIndented = raw.startsWith(' ') || raw.startsWith('\t')
+        if (!isIndented) {
+            val colon = raw.indexOf(':')
+            if (colon > 0) {
+                val key = raw.substring(0, colon).trim()
+                val value = raw.substring(colon + 1).trim()
+                if (key.isNotEmpty()) {
+                    entries.add(MdFrontmatterEntry(key = key, value = value))
+                    continue
+                }
+            }
+        }
+        if (entries.isNotEmpty()) {
+            val last = entries.last()
+            val itemText = if (trimmed.startsWith("- ")) trimmed.substring(2).trim() else trimmed
+            val merged = if (last.value.isEmpty()) itemText else "${last.value}, $itemText"
+            entries[entries.lastIndex] = last.copy(value = merged)
+        }
+    }
+    if (entries.isEmpty()) return null
+    return MdFrontmatter(range = MdRange(0, closingEnd), entries = entries)
+}
+
+private data class HtmlCommentResult(
+    val markers: List<MdRange>,
+    val excludedRanges: List<MdRange>,
+)
+
+private fun findHtmlComments(text: String, codeBlockExcluded: List<MdRange>): HtmlCommentResult {
+    val markers = mutableListOf<MdRange>()
+    val excludedRanges = mutableListOf<MdRange>()
+    var index = 0
+    var excludedIndex = 0
+    val length = text.length
+    while (index + 6 < length) {
+        while (excludedIndex < codeBlockExcluded.size && codeBlockExcluded[excludedIndex].end <= index) {
+            excludedIndex++
+        }
+        if (excludedIndex < codeBlockExcluded.size && index >= codeBlockExcluded[excludedIndex].start) {
+            index = codeBlockExcluded[excludedIndex].end
+            continue
+        }
+        if (text.startsWith("<!--", index) && !isEscaped(text, index)) {
+            val close = text.indexOf("-->", startIndex = index + 4)
+            if (close >= 0) {
+                val commentEnd = close + 3
+                val commentRange = MdRange(index, commentEnd)
+                if (!overlapsSorted(commentRange, codeBlockExcluded, excludedIndex)) {
+                    val hideRange = lineHideRange(text, index, commentEnd)
+                    markers.add(hideRange)
+                    excludedRanges.add(hideRange)
+                    index = commentEnd
+                    continue
+                }
+            }
+        }
+        index++
+    }
+    return HtmlCommentResult(markers = markers, excludedRanges = excludedRanges)
+}
+
+private data class DetailsScanResult(
+    val blocks: List<MdDetailsBlock>,
+    val markers: List<MdRange>,
+)
+
+private fun findDetailsBlocks(text: String, excluded: List<MdRange>): DetailsScanResult {
+    val blocks = mutableListOf<MdDetailsBlock>()
+    val markers = mutableListOf<MdRange>()
+    val length = text.length
+    var cursor = 0
+    var excludedIndex = 0
+    while (cursor < length) {
+        val lineEnd = lineEndFrom(text, cursor)
+        while (excludedIndex < excluded.size && excluded[excludedIndex].end <= cursor) {
+            excludedIndex++
+        }
+        val lineText = text.substring(cursor, lineEnd).trim()
+        if (!overlapsSorted(MdRange(cursor, lineEnd), excluded, excludedIndex) &&
+            (lineText.equals("<details>", ignoreCase = true) ||
+                lineText.equals("<details open>", ignoreCase = true) ||
+                (lineText.startsWith("<details ", ignoreCase = true) && lineText.endsWith(">")))
+        ) {
+            val initiallyOpen = lineText.contains("open", ignoreCase = true)
+            var searchLine = lineEnd + 1
+            var closeLineStart = -1
+            var closeLineEnd = -1
+            while (searchLine < length) {
+                val sEnd = lineEndFrom(text, searchLine)
+                val sTrimmed = text.substring(searchLine, sEnd).trim()
+                if (sTrimmed.equals("</details>", ignoreCase = true)) {
+                    closeLineStart = searchLine
+                    closeLineEnd = sEnd
+                    break
+                }
+                searchLine = sEnd + 1
+            }
+            if (closeLineStart >= 0) {
+                val blockRange = MdRange(cursor, closeLineEnd)
+                if (!overlapsSorted(blockRange, excluded, excludedIndex)) {
+                    val innerStart = (lineEnd + 1).coerceAtMost(closeLineStart)
+                    val innerRaw = text.substring(innerStart, closeLineStart)
+                    val summaryStartTag = innerRaw.indexOf("<summary>", ignoreCase = true)
+                    val summaryEndTag = if (summaryStartTag >= 0) {
+                        innerRaw.indexOf("</summary>", startIndex = summaryStartTag + 9, ignoreCase = true)
+                    } else {
+                        -1
+                    }
+                    val summary: String
+                    val body: String
+                    if (summaryStartTag >= 0 && summaryEndTag > summaryStartTag) {
+                        summary = innerRaw.substring(summaryStartTag + 9, summaryEndTag).trim()
+                        val afterSummary = innerRaw.substring(summaryEndTag + 10)
+                        body = afterSummary.trimIndent().trim()
+                        val sumTagAbs = innerStart + summaryStartTag
+                        val sumEndAbs = innerStart + summaryEndTag
+                        markers.add(MdRange(sumTagAbs, sumTagAbs + 9))
+                        markers.add(MdRange(sumEndAbs, sumEndAbs + 10))
+                    } else {
+                        summary = "Details"
+                        body = innerRaw.trimIndent().trim()
+                    }
+                    markers.add(lineHideRange(text, cursor, lineEnd))
+                    markers.add(lineHideRange(text, closeLineStart, closeLineEnd))
+                    blocks.add(
+                        MdDetailsBlock(
+                            range = blockRange,
+                            summary = summary,
+                            body = body,
+                            initiallyOpen = initiallyOpen,
+                        ),
+                    )
+                    cursor = closeLineEnd + 1
+                    continue
+                }
+            }
+        }
+        cursor = lineEnd + 1
+    }
+    return DetailsScanResult(blocks = blocks, markers = markers)
+}
+
+private val BlockWrapperTags = setOf(
+    "div", "center", "p", "section", "article", "header", "footer", "main", "aside", "figure", "figcaption",
+)
+
+private data class HtmlWrapperResult(val markers: List<MdRange>)
+
+private fun findHtmlBlockWrappers(text: String, excluded: List<MdRange>): HtmlWrapperResult {
+    val markers = mutableListOf<MdRange>()
+    val length = text.length
+    var lineStart = 0
+    var excludedIndex = 0
+    while (lineStart < length) {
+        val lineEnd = lineEndFrom(text, lineStart)
+        while (excludedIndex < excluded.size && excluded[excludedIndex].end <= lineStart) {
+            excludedIndex++
+        }
+        val lineRange = MdRange(lineStart, lineEnd)
+        if (!overlapsSorted(lineRange, excluded, excludedIndex)) {
+            val trimmed = text.substring(lineStart, lineEnd).trim()
+            if (isStandaloneWrapperTag(trimmed)) {
+                markers.add(lineHideRange(text, lineStart, lineEnd))
+            }
+        }
+        lineStart = lineEnd + 1
+    }
+    return HtmlWrapperResult(markers = markers)
+}
+
+private fun isStandaloneWrapperTag(trimmed: String): Boolean {
+    if (!trimmed.startsWith('<') || !trimmed.endsWith('>') || trimmed.length < 3) return false
+    val body = trimmed.substring(1, trimmed.length - 1).trim()
+    val nameStart = if (body.startsWith('/')) 1 else 0
+    if (nameStart >= body.length || !body[nameStart].isLetter()) return false
+    var nameEnd = nameStart + 1
+    while (nameEnd < body.length && (body[nameEnd].isLetterOrDigit() || body[nameEnd] == '-')) nameEnd++
+    val name = body.substring(nameStart, nameEnd).lowercase()
+    if (name !in BlockWrapperTags) return false
+    if (nameStart == 1) return nameEnd == body.length
+    return nameEnd == body.length || body[nameEnd].isWhitespace()
+}
+
+private data class InlineFootnoteResult(
+    val styles: List<StyledRange>,
+    val decorations: List<MaskEdit>,
+    val excludedRanges: List<MdRange>,
+)
+
+private fun findInlineFootnotes(text: String, excluded: List<MdRange>): InlineFootnoteResult {
+    val styles = mutableListOf<StyledRange>()
+    val decorations = mutableListOf<MaskEdit>()
+    val excludedRanges = mutableListOf<MdRange>()
+    var index = 0
+    var excludedIndex = 0
+    val length = text.length
+    while (index + 3 < length) {
+        while (excludedIndex < excluded.size && excluded[excludedIndex].end <= index) {
+            excludedIndex++
+        }
+        if (excludedIndex < excluded.size && index >= excluded[excludedIndex].start) {
+            index = excluded[excludedIndex].end
+            continue
+        }
+        if (text[index] != '^' || text[index + 1] != '[' || isEscaped(text, index) ||
+            (index > 0 && text[index - 1] == '[')
+        ) {
+            index++
+            continue
+        }
+        val lineEnd = lineEndFrom(text, index)
+        var scan = index + 2
+        var close = -1
+        while (scan < lineEnd) {
+            val ch = text[scan]
+            if (ch == ']' && !isEscaped(text, scan)) {
+                close = scan
+                break
+            }
+            if (ch == '[') break
+            scan++
+        }
+        if (close > index + 2 && !isHorizontalBlank(text, index + 2, close)) {
+            val fullRange = MdRange(index, close + 1)
+            if (!overlapsSorted(fullRange, excluded, excludedIndex)) {
+                styles.add(StyledRange(fullRange, StyleKind.FootnoteDef))
+                decorations.add(MaskEdit(MdRange(index, index + 2), " ("))
+                decorations.add(MaskEdit(MdRange(close, close + 1), ")"))
+                excludedRanges.add(fullRange)
+                index = close + 1
+                continue
+            }
+        }
+        index++
+    }
+    return InlineFootnoteResult(
+        styles = styles,
+        decorations = decorations,
+        excludedRanges = excludedRanges,
+    )
+}
+
+private data class AbbreviationDefResult(
+    val definitions: Map<String, String>,
+    val styles: List<StyledRange>,
+    val markers: List<MdRange>,
+    val defRanges: List<MdRange>,
+)
+
+private fun findAbbreviations(
+    text: String,
+    codeBlockExcluded: List<MdRange>,
+    inlineExcluded: List<MdRange>,
+): AbbreviationDefResult {
+    val definitions = linkedMapOf<String, String>()
+    val styles = mutableListOf<StyledRange>()
+    val markers = mutableListOf<MdRange>()
+    val defRanges = mutableListOf<MdRange>()
+    val length = text.length
+    var excludedIndex = 0
+    var lineStart = 0
+    while (lineStart < length) {
+        val lineEnd = lineEndFrom(text, lineStart)
+        while (excludedIndex < codeBlockExcluded.size && codeBlockExcluded[excludedIndex].end <= lineStart) {
+            excludedIndex++
+        }
+        val lineRange = MdRange(lineStart, lineEnd)
+        if (!overlapsSorted(lineRange, codeBlockExcluded, excludedIndex) &&
+            !overlapsSorted(lineRange, inlineExcluded, 0)
+        ) {
+            var pos = lineStart
+            var spaces = 0
+            while (pos < lineEnd && text[pos] == ' ' && spaces < 3) {
+                pos++
+                spaces++
+            }
+            if (pos + 4 < lineEnd && text[pos] == '*' && text[pos + 1] == '[') {
+                val close = text.indexOf(']', startIndex = pos + 2)
+                if (close > pos + 2 && close + 1 < lineEnd && text[close + 1] == ':') {
+                    val term = text.substring(pos + 2, close).trim()
+                    val expansion = text.substring(close + 2, lineEnd).trim()
+                    if (term.isNotEmpty() && expansion.isNotEmpty()) {
+                        definitions[term] = expansion
+                        val hideRange = lineHideRange(text, lineStart, lineEnd)
+                        markers.add(hideRange)
+                        defRanges.add(hideRange)
+                    }
+                }
+            }
+        }
+        lineStart = lineEnd + 1
+    }
+    return AbbreviationDefResult(
+        definitions = definitions,
+        styles = styles,
+        markers = markers,
+        defRanges = defRanges,
+    )
+}
+
+private data class AbbreviationMatchResult(
+    val styles: List<StyledRange>,
+    val abbreviations: List<MdAbbreviation>,
+)
+
+private fun findAbbreviationOccurrences(
+    text: String,
+    definitions: Map<String, String>,
+    excluded: List<MdRange>,
+): AbbreviationMatchResult {
+    if (definitions.isEmpty()) return AbbreviationMatchResult(emptyList(), emptyList())
+    val terms = definitions.keys.sortedByDescending { it.length }
+    val styles = mutableListOf<StyledRange>()
+    val abbreviations = mutableListOf<MdAbbreviation>()
+    val length = text.length
+    var index = 0
+    var excludedIndex = 0
+    while (index < length) {
+        while (excludedIndex < excluded.size && excluded[excludedIndex].end <= index) {
+            excludedIndex++
+        }
+        if (excludedIndex < excluded.size && index >= excluded[excludedIndex].start) {
+            index = excluded[excludedIndex].end
+            continue
+        }
+        val prevIsWord = index > 0 && isWordIdentChar(text[index - 1])
+        if (prevIsWord) {
+            index++
+            continue
+        }
+        var matchedTerm: String? = null
+        for (term in terms) {
+            if (index + term.length <= length && text.regionMatches(index, term, 0, term.length)) {
+                val after = index + term.length
+                if (after == length || !isWordIdentChar(text[after])) {
+                    val range = MdRange(index, after)
+                    if (!overlapsSorted(range, excluded, excludedIndex)) {
+                        matchedTerm = term
+                        break
+                    }
+                }
+            }
+        }
+        if (matchedTerm != null) {
+            val range = MdRange(index, index + matchedTerm.length)
+            val expansion = definitions.getValue(matchedTerm)
+            styles.add(StyledRange(range, StyleKind.Abbreviation))
+            abbreviations.add(MdAbbreviation(range = range, term = matchedTerm, expansion = expansion))
+            index = range.end
+            continue
+        }
+        index++
+    }
+    return AbbreviationMatchResult(styles = styles, abbreviations = abbreviations)
+}
+
+private fun isWordIdentChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
+
+private data class DefinitionListResult(
+    val styles: List<StyledRange>,
+    val decorations: List<MaskEdit>,
+    val ranges: List<MdRange>,
+)
+
+private fun findDefinitionLists(text: String, excluded: List<MdRange>): DefinitionListResult {
+    val styles = mutableListOf<StyledRange>()
+    val decorations = mutableListOf<MaskEdit>()
+    val ranges = mutableListOf<MdRange>()
+    val lines = mutableListOf<MdRange>()
+    var pos = 0
+    while (pos < text.length) {
+        val end = lineEndFrom(text, pos)
+        lines.add(MdRange(pos, end))
+        pos = end + 1
+    }
+    if (lines.size < 2) return DefinitionListResult(emptyList(), emptyList(), emptyList())
+
+    var excludedIndex = 0
+    var index = 1
+    while (index < lines.size) {
+        val defLine = lines[index]
+        while (excludedIndex < excluded.size && excluded[excludedIndex].end <= defLine.start) {
+            excludedIndex++
+        }
+        val colonPrefix = parseDefinitionPrefix(text, defLine)
+        if (colonPrefix == null || overlapsSorted(defLine, excluded, excludedIndex)) {
+            index++
+            continue
+        }
+        val termLine = lines[index - 1]
+        if (!isValidDefinitionTermLine(text, termLine) || overlapsSorted(termLine, excluded, 0)) {
+            index++
+            continue
+        }
+        styles.add(StyledRange(termLine, StyleKind.DefinitionTerm))
+        var blockEnd = defLine.end
+        var cursor = index
+        while (cursor < lines.size) {
+            val current = lines[cursor]
+            if (overlapsSorted(current, excluded, 0)) break
+            val prefixEnd = parseDefinitionPrefix(text, current)
+            if (prefixEnd != null) {
+                decorations.add(MaskEdit(MdRange(current.start, prefixEnd), QuoteIndent))
+                styles.add(StyledRange(current, StyleKind.DefinitionBody))
+                blockEnd = current.end
+                cursor++
+                continue
+            }
+            if (!isHorizontalBlank(text, current.start, current.end) &&
+                leadingIndentColumns(text, current.start, current.end) >= 2
+            ) {
+                styles.add(StyledRange(current, StyleKind.DefinitionBody))
+                blockEnd = current.end
+                cursor++
+                continue
+            }
+            break
+        }
+        ranges.add(MdRange(termLine.start, blockEnd))
+        index = cursor + 1
+    }
+    return DefinitionListResult(styles = styles, decorations = decorations, ranges = ranges)
+}
+
+private fun parseDefinitionPrefix(text: String, line: MdRange): Int? {
+    var pos = line.start
+    var spaces = 0
+    while (pos < line.end && text[pos] == ' ' && spaces < 3) {
+        pos++
+        spaces++
+    }
+    if (pos + 1 >= line.end || text[pos] != ':') return null
+    val afterColon = pos + 1
+    if (text[afterColon] != ' ' && text[afterColon] != '\t') return null
+    var contentStart = afterColon + 1
+    while (contentStart < line.end && (text[contentStart] == ' ' || text[contentStart] == '\t')) {
+        contentStart++
+    }
+    if (contentStart >= line.end) return null
+    return contentStart
+}
+
+private fun isValidDefinitionTermLine(text: String, line: MdRange): Boolean {
+    if (isHorizontalBlank(text, line.start, line.end)) return false
+    var pos = line.start
+    while (pos < line.end && (text[pos] == ' ' || text[pos] == '\t')) pos++
+    if (pos >= line.end) return false
+    val ch = text[pos]
+    if (ch == '#' || ch == '>' || ch == ':') return false
+    if ((ch == '-' || ch == '*' || ch == '+') && pos + 1 < line.end && text[pos + 1] == ' ') return false
+    if (ch == '<' && isStandaloneWrapperTag(text.substring(pos, line.end).trim())) return false
+    return true
 }

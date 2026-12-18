@@ -8,6 +8,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -48,10 +50,14 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -65,6 +71,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -72,6 +80,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -91,9 +100,17 @@ import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.MarkdownTableData
+import com.github.adibfara.verse.core.markdown.MaskedDocument
+import com.github.adibfara.verse.core.markdown.MdDocument
+import com.github.adibfara.verse.core.markdown.MdRange
+import com.github.adibfara.verse.core.markdown.StyleKind
 import com.github.adibfara.verse.core.markdown.TableColumnAlign
+import com.github.adibfara.verse.core.markdown.buildMaskedText
 import com.github.adibfara.verse.core.markdown.isRtlLine
+import com.github.adibfara.verse.core.markdown.maskDocument
+import com.github.adibfara.verse.core.markdown.maskEditsFor
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 import kotlinx.coroutines.delay
@@ -108,6 +125,8 @@ fun MarkdownTableBlock(
     onDataChange: (MarkdownTableData) -> Unit,
     modifier: Modifier = Modifier,
     onDeleteTable: (() -> Unit)? = null,
+    isLive: Boolean = false,
+    onOpenLink: ((String) -> Unit)? = null,
 ) {
     if (data.columnCount <= 0) return
 
@@ -117,6 +136,8 @@ fun MarkdownTableBlock(
     val typography = VerseTheme.typography
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
+    val cellParser = remember { MarkdownParser() }
+    val markdownStyles = rememberMarkdownStyles()
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
     val showDesktopHandles = !readOnly && !isMobile
 
@@ -138,8 +159,9 @@ fun MarkdownTableBlock(
             } else {
                 "Column ${col + 1}"
             }
+            val visibleHeader = visibleTableCellText(cellParser, headerSample)
             var maxPx = textMeasurer.measure(
-                text = headerSample,
+                text = visibleHeader.ifEmpty { " " },
                 style = headerStyle,
                 softWrap = false,
                 maxLines = 1,
@@ -147,8 +169,9 @@ fun MarkdownTableBlock(
             data.rows.forEach { row ->
                 val cellText = row.getOrElse(col) { "" }
                 if (cellText.isNotEmpty()) {
+                    val visibleCell = visibleTableCellText(cellParser, cellText)
                     val widthPx = textMeasurer.measure(
-                        text = cellText,
+                        text = visibleCell.ifEmpty { " " },
                         style = cellStyle,
                         softWrap = false,
                         maxLines = 1,
@@ -500,7 +523,50 @@ fun MarkdownTableBlock(
                                             },
                                         ),
                                 ) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        TableCellInput(
+                                            value = cellText,
+                                            placeholder = if (readOnly) null else "Column ${col + 1}",
+                                            readOnly = readOnly,
+                                            isMobile = isMobile,
+                                            isLive = isLive,
+                                            isCellActive = activeCell == 0 to col,
+                                            cellParser = cellParser,
+                                            markdownStyles = markdownStyles,
+                                            onOpenLink = onOpenLink,
+                                            style = headerStyle.copy(
+                                                color = colors.textPrimary,
+                                                textAlign = align,
+                                                textDirection = if (isRtlLine(cellText)) TextDirection.Rtl else TextDirection.Ltr,
+                                            ),
+                                            focusRequester = focusGrid[0][col],
+                                            onFocusChange = { focused ->
+                                                if (focused) {
+                                                    headerFocused = true
+                                                    activeRowIndex = null
+                                                    activeCell = 0 to col
+                                                    lastFocusedCell = 0 to col
+                                                } else {
+                                                    if (headerFocused) headerFocused = false
+                                                    if (activeCell == 0 to col) activeCell = null
+                                                }
+                                            },
+                                            onValueChange = { updated ->
+                                                currentOnDataChange(currentData.withCellUpdated(-1, col, updated))
+                                            },
+                                            onTab = { shift -> moveFocus(0, col, forward = !shift) },
+                                            onEnter = { moveFocusDown(0, col) },
+                                            onImeNext = { advanceImeCell(0, col) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(
+                                                    horizontal = spacing.md,
+                                                    vertical = spacing.sm,
+                                                ),
+                                        )
                                         if (showDesktopHandles) {
                                             val handleAlpha by animateFloatAsState(
                                                 targetValue = if (isTableActive || draggedCol == col) 0.75f else 0f,
@@ -508,6 +574,7 @@ fun MarkdownTableBlock(
                                             )
                                             Box(
                                                 modifier = Modifier
+                                                    .align(Alignment.TopCenter)
                                                     .fillMaxWidth()
                                                     .height(sizes.iconSmall + spacing.xxs)
                                                     .graphicsLayer { alpha = handleAlpha }
@@ -555,41 +622,6 @@ fun MarkdownTableBlock(
                                                 )
                                             }
                                         }
-                                        TableCellInput(
-                                            value = cellText,
-                                            placeholder = if (readOnly) null else "Column ${col + 1}",
-                                            readOnly = readOnly,
-                                            isMobile = isMobile,
-                                            style = headerStyle.copy(
-                                                color = colors.textPrimary,
-                                                textAlign = align,
-                                                textDirection = if (isRtlLine(cellText)) TextDirection.Rtl else TextDirection.Ltr,
-                                            ),
-                                            focusRequester = focusGrid[0][col],
-                                            onFocusChange = { focused ->
-                                                if (focused) {
-                                                    headerFocused = true
-                                                    activeRowIndex = null
-                                                    activeCell = 0 to col
-                                                    lastFocusedCell = 0 to col
-                                                } else {
-                                                    if (headerFocused) headerFocused = false
-                                                    if (activeCell == 0 to col) activeCell = null
-                                                }
-                                            },
-                                            onValueChange = { updated ->
-                                                currentOnDataChange(currentData.withCellUpdated(-1, col, updated))
-                                            },
-                                            onTab = { shift -> moveFocus(0, col, forward = !shift) },
-                                            onEnter = { moveFocusDown(0, col) },
-                                            onImeNext = { advanceImeCell(0, col) },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(
-                                                    horizontal = spacing.md,
-                                                    vertical = spacing.sm,
-                                                ),
-                                        )
                                     }
                                     if (dropColTarget == 0 && draggedCol != null && draggedCol != 0 && col == 0) {
                                         Box(
@@ -801,6 +833,11 @@ fun MarkdownTableBlock(
                                             placeholder = null,
                                             readOnly = readOnly,
                                             isMobile = isMobile,
+                                            isLive = isLive,
+                                            isCellActive = isCellActive,
+                                            cellParser = cellParser,
+                                            markdownStyles = markdownStyles,
+                                            onOpenLink = onOpenLink,
                                             style = cellStyle.copy(
                                                 color = colors.textPrimary,
                                                 textAlign = align,
@@ -1322,12 +1359,60 @@ private fun MobileTableOptionsSheet(
     }
 }
 
+private val TableInlineStyleKinds = setOf(
+    StyleKind.Bold,
+    StyleKind.Italic,
+    StyleKind.Strikethrough,
+    StyleKind.InlineCode,
+    StyleKind.Link,
+    StyleKind.ImageAlt,
+    StyleKind.Highlight,
+    StyleKind.Superscript,
+    StyleKind.Subscript,
+    StyleKind.Underline,
+    StyleKind.KeyboardKey,
+    StyleKind.FootnoteRef,
+)
+
+private fun parseTableCellInlineDocument(parser: MarkdownParser, text: String): MdDocument {
+    val parsed = parser.parse(text, includeBlocks = false)
+    val inlineStyles = parsed.styles.filter { it.kind in TableInlineStyleKinds }
+    val blockedMarkers = (parsed.quoteMarkers + parsed.rules).toSet()
+    val inlineMarkers = parsed.markers.filter { marker ->
+        if (marker in blockedMarkers) return@filter false
+        inlineStyles.any { marker.start >= it.range.start && marker.end <= it.range.end } ||
+            (marker.length == 1 && marker.start in text.indices && text[marker.start] == '\\')
+    }
+    return parsed.copy(
+        styles = inlineStyles,
+        markers = inlineMarkers,
+        decorations = emptyList(),
+        tasks = emptyList(),
+        codeBlocks = emptyList(),
+        rules = emptyList(),
+        quoteMarkers = emptyList(),
+        tables = emptyList(),
+        callouts = emptyList(),
+    )
+}
+
+private fun visibleTableCellText(parser: MarkdownParser, text: String): String {
+    if (text.isEmpty()) return text
+    val inlineDoc = parseTableCellInlineDocument(parser, text)
+    return buildMaskedText(text, maskEditsFor(inlineDoc), null).transformedText
+}
+
 @Composable
 private fun TableCellInput(
     value: String,
     placeholder: String?,
     readOnly: Boolean,
     isMobile: Boolean,
+    isLive: Boolean,
+    isCellActive: Boolean,
+    cellParser: MarkdownParser,
+    markdownStyles: MarkdownStyles,
+    onOpenLink: ((String) -> Unit)?,
     style: TextStyle,
     focusRequester: FocusRequester,
     onFocusChange: (Boolean) -> Unit,
@@ -1338,6 +1423,31 @@ private fun TableCellInput(
     modifier: Modifier = Modifier,
 ) {
     val colors = VerseTheme.colors
+    val density = LocalDensity.current
+    val codeFontSizePx = with(density) { VerseTheme.typography.editorCode.fontSize.toPx() }
+    val inlinePillPadPx = with(density) { 2.dp.toPx() }
+    val inlinePillCorner = with(density) { CornerRadius(4.dp.toPx()) }
+    val revealRaw = isLive && isCellActive
+    val inlineDoc = remember(value, cellParser) { parseTableCellInlineDocument(cellParser, value) }
+    val edits = remember(inlineDoc) { maskEditsFor(inlineDoc) }
+    val revealedLine = remember(revealRaw, value) {
+        if (revealRaw) MdRange(0, value.length) else null
+    }
+    val masked = remember(inlineDoc, edits, value, revealedLine) {
+        maskDocument(inlineDoc, edits, value, revealedLine)
+    }
+    val transformation = remember(masked, markdownStyles) {
+        MarkdownVisualTransformation(masked, markdownStyles)
+    }
+    val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
+    val overLink = remember { mutableStateOf(false) }
+    val currentMasked = rememberUpdatedState(masked)
+    val currentOpenLink = rememberUpdatedState(onOpenLink)
+    val boxAlignment = when (style.textAlign) {
+        TextAlign.Center -> Alignment.Center
+        TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
+    }
     BasicTextField(
         value = value,
         onValueChange = { next ->
@@ -1352,6 +1462,8 @@ private fun TableCellInput(
         readOnly = readOnly,
         textStyle = style,
         cursorBrush = SolidColor(colors.caret),
+        visualTransformation = transformation,
+        onTextLayout = { layout.value = it },
         keyboardOptions = if (isMobile) {
             KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,
@@ -1369,16 +1481,112 @@ private fun TableCellInput(
             KeyboardActions.Default
         },
         decorationBox = { innerTextField ->
-            Box(contentAlignment = Alignment.CenterStart) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = boxAlignment,
+            ) {
                 if (value.isEmpty() && !placeholder.isNullOrEmpty()) {
                     VerseText(
                         text = placeholder,
                         style = style,
                         color = colors.textMuted.copy(alpha = 0.6f),
                         maxLines = 1,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                innerTextField()
+                Box(
+                    modifier = Modifier
+                        .drawWithContent {
+                            val textLayout = layout.value
+                            val current = currentMasked.value
+                            val limit = textLayout?.layoutInput?.text?.length ?: 0
+                            if (textLayout != null && limit > 0) {
+                                current.styles.forEach { styled ->
+                                    val pillColor = when (styled.kind) {
+                                        StyleKind.InlineCode -> colors.codeBackground
+                                        StyleKind.KeyboardKey -> colors.surfaceHover
+                                        else -> return@forEach
+                                    }
+                                    val range = current.transformedRangeOf(styled.range)
+                                    if (range.length <= 0) return@forEach
+                                    val start = range.start.coerceIn(0, limit)
+                                    val end = range.end.coerceIn(start, limit)
+                                    if (end <= start) return@forEach
+                                    val firstLine = textLayout.getLineForOffset(start)
+                                    val lastLine = textLayout.getLineForOffset(end - 1)
+                                    for (line in firstLine..lastLine) {
+                                        val lineStart = maxOf(start, textLayout.getLineStart(line))
+                                        val lineEnd = minOf(end, textLayout.getLineEnd(line, visibleEnd = true))
+                                        if (lineEnd <= lineStart) continue
+                                        val startBox = textLayout.getBoundingBox(lineStart)
+                                        val endBox = textLayout.getBoundingBox(lineEnd - 1)
+                                        val left = (minOf(startBox.left, endBox.left) - inlinePillPadPx).coerceAtLeast(0f)
+                                        val right = maxOf(startBox.right, endBox.right) + inlinePillPadPx
+                                        val lineTop = textLayout.getLineTop(line)
+                                        val lineBottom = textLayout.getLineBottom(line)
+                                        val baseline = textLayout.getLineBaseline(line)
+                                        val pillTop = (baseline - codeFontSizePx * 0.92f).coerceAtLeast(lineTop)
+                                        val pillBottom = (baseline + codeFontSizePx * 0.28f).coerceAtMost(lineBottom)
+                                        drawRoundRect(
+                                            color = pillColor,
+                                            topLeft = Offset(left, pillTop),
+                                            size = Size((right - left).coerceAtLeast(1f), (pillBottom - pillTop).coerceAtLeast(1f)),
+                                            cornerRadius = inlinePillCorner,
+                                        )
+                                    }
+                                }
+                            }
+                            drawContent()
+                        }
+                        .pointerInput(Unit) {
+                            val slop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                val handler = currentOpenLink.value ?: return@awaitEachGesture
+                                val textLayout = layout.value ?: return@awaitEachGesture
+                                val target = tableCellLinkAt(currentMasked.value, textLayout, down.position)
+                                    ?: return@awaitEachGesture
+                                var last = down.position
+                                var travelled = 0f
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: return@awaitEachGesture
+                                    travelled += (change.position - last).getDistance()
+                                    last = change.position
+                                    if (travelled > slop) return@awaitEachGesture
+                                    if (!change.pressed) {
+                                        if (tableCellLinkAt(currentMasked.value, textLayout, last) == target) {
+                                            change.consume()
+                                            handler(target)
+                                        }
+                                        return@awaitEachGesture
+                                    }
+                                }
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Exit || currentOpenLink.value == null) {
+                                        overLink.value = false
+                                        continue
+                                    }
+                                    val pos = event.changes.lastOrNull()?.position
+                                    val textLayout = layout.value
+                                    overLink.value = pos != null && textLayout != null &&
+                                        tableCellLinkAt(currentMasked.value, textLayout, pos) != null
+                                }
+                            }
+                        }
+                        .pointerHoverIcon(
+                            icon = if (overLink.value) PointerIcon.Hand else PointerIcon.Default,
+                            overrideDescendants = overLink.value,
+                        ),
+                ) {
+                    innerTextField()
+                }
             }
         },
         modifier = modifier
@@ -1402,6 +1610,25 @@ private fun TableCellInput(
                 }
             },
     )
+}
+
+private fun tableCellLinkAt(
+    masked: MaskedDocument,
+    layout: TextLayoutResult,
+    position: Offset,
+): String? {
+    if (masked.links.isEmpty()) return null
+    val length = layout.layoutInput.text.length
+    if (length == 0) return null
+    if (position.y < 0f || position.y > layout.size.height) return null
+    val line = layout.getLineForVerticalPosition(position.y)
+    if (position.x < layout.getLineLeft(line) || position.x > layout.getLineRight(line)) return null
+    val offset = layout.getOffsetForPosition(position)
+    masked.links.forEach { link ->
+        val range = masked.transformedRangeOf(link.range)
+        if (offset >= range.start && offset < range.end) return link.target
+    }
+    return null
 }
 
 @Composable

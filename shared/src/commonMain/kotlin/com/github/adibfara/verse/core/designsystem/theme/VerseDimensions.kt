@@ -106,6 +106,9 @@ data class VerseSizes(
     val codeBlockCornerRadius: Dp = 8.dp,
     val imageCornerRadius: Dp = 8.dp,
     val imageMaxHeight: Dp = 420.dp,
+    val macTrafficLightSize: Dp = 12.dp,
+    val macTrafficLightSpacing: Dp = 8.dp,
+    val macTrafficLightBorderWidth: Dp = 0.5.dp,
 )
 
 const val MobileUiScale: Float = 1.2f

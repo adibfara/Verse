@@ -33,6 +33,7 @@ import com.github.adibfara.verse.app.DesktopMenuAction
 import com.github.adibfara.verse.app.DesktopMenuBridge
 import com.github.adibfara.verse.app.LaunchArguments
 import com.github.adibfara.verse.app.WindowChrome
+import com.github.adibfara.verse.app.WindowControlsStyle
 import com.github.adibfara.verse.app.di.externalOpenRequests
 import com.github.adibfara.verse.app.di.flushApplicationState
 import com.github.adibfara.verse.app.di.initializeDependencies
@@ -282,7 +283,8 @@ fun main(args: Array<String>) {
             }
 
             val isMaximized = windowState.placement == WindowPlacement.Maximized
-            val chrome = remember(isMaximized) {
+            var isWindowFocused by remember { mutableStateOf(true) }
+            val chrome = remember(isMaximized, macOs, isWindowFocused) {
                 WindowChrome(
                     isMaximized = isMaximized,
                     onMinimize = { windowState.isMinimized = true },
@@ -299,6 +301,8 @@ fun main(args: Array<String>) {
                         liquidGlassEnabled = enabled
                         liquidGlassDark = isDark
                     },
+                    controlsStyle = if (macOs) WindowControlsStyle.MacOs else WindowControlsStyle.Standard,
+                    isWindowFocused = isWindowFocused,
                 )
             }
 
@@ -309,7 +313,12 @@ fun main(args: Array<String>) {
                         windowOpenedNonce++
                     }
 
+                    override fun windowActivated(e: WindowEvent?) {
+                        isWindowFocused = true
+                    }
+
                     override fun windowDeactivated(e: WindowEvent?) {
+                        isWindowFocused = false
                         flushScope.launch(Dispatchers.IO) { flushApplicationState() }
                     }
 

@@ -338,7 +338,9 @@ fun MobileShell(
                     ) {
                         VerseEdgeFadeScrim(
                             topToBottom = false,
-                            height = VerseTheme.sizes.bottomBarHeight + VerseTheme.sizes.floatingBarInset * 2,
+                            height = VerseTheme.sizes.bottomBarHeight +
+                                VerseTheme.sizes.floatingBarInset * 2 +
+                                VerseTheme.spacing.xl,
                         )
                     }
                     AnimatedVisibility(

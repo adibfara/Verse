@@ -1,5 +1,6 @@
 package com.github.adibfara.verse.uitest
 
+import com.github.adibfara.verse.app.WindowControlsStyle
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.RecentSpace
@@ -30,6 +31,7 @@ data class ScenarioConfig(
     val speechSupported: Boolean = false,
     val cameraSupported: Boolean = false,
     val includeWindowChrome: Boolean = true,
+    val windowControlsStyle: WindowControlsStyle = WindowControlsStyle.Standard,
 )
 
 class ScenarioConfigBuilder(initialProfile: ShellProfile) {
@@ -57,6 +59,7 @@ class ScenarioConfigBuilder(initialProfile: ShellProfile) {
     var speechSupported: Boolean = false
     var cameraSupported: Boolean = false
     var includeWindowChrome: Boolean = true
+    var windowControlsStyle: WindowControlsStyle = WindowControlsStyle.Standard
 
     fun files(entries: Map<String, String>) {
         mutableFiles.clear()
@@ -103,6 +106,7 @@ class ScenarioConfigBuilder(initialProfile: ShellProfile) {
             speechSupported = speechSupported,
             cameraSupported = cameraSupported,
             includeWindowChrome = includeWindowChrome,
+            windowControlsStyle = windowControlsStyle,
         )
     }
 }

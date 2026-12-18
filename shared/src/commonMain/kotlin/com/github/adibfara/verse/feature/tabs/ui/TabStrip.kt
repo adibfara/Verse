@@ -3,6 +3,7 @@ package com.github.adibfara.verse.feature.tabs.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
@@ -127,16 +136,51 @@ fun TabStrip(
         }
     }
 
-    Row(
+    val edgeFadeWidthPx = with(density) { spacing.xl.toPx() }
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(VerseTheme.sizes.tabHeight + spacing.sm)
-            .then(if (VerseTheme.isLiquidGlass) Modifier else Modifier.background(colors.window))
-            .horizontalScroll(scrollState)
-            .padding(horizontal = spacing.sm, vertical = spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            .then(if (VerseTheme.isLiquidGlass) Modifier else Modifier.background(colors.window)),
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(VerseTheme.sizes.tabHeight + spacing.sm)
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    val fadePx = edgeFadeWidthPx.coerceAtMost(size.width / 4f)
+                    if (fadePx > 0f && scrollState.canScrollBackward) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, Color.Black),
+                                startX = 0f,
+                                endX = fadePx,
+                            ),
+                            topLeft = Offset.Zero,
+                            size = Size(fadePx, size.height),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                    if (fadePx > 0f && scrollState.canScrollForward) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Black, Color.Transparent),
+                                startX = size.width - fadePx,
+                                endX = size.width,
+                            ),
+                            topLeft = Offset(size.width - fadePx, 0f),
+                            size = Size(fadePx, size.height),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                }
+                .horizontalScroll(scrollState)
+                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
         state.tabs.forEach { tab ->
             key(tab.id) {
                 val isDragging = draggingTabId == tab.id
@@ -229,6 +273,7 @@ fun TabStrip(
                 )
             }
         }
+    }
     }
 }
 

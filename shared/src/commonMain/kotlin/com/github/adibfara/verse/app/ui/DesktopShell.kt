@@ -1,42 +1,33 @@
 package com.github.adibfara.verse.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.app.AppUiState
+import com.github.adibfara.verse.app.LeadingWindowControls
+import com.github.adibfara.verse.app.TrailingWindowControls
 import com.github.adibfara.verse.app.WindowChrome
 import com.github.adibfara.verse.core.command.CommandId
 import com.github.adibfara.verse.core.command.Commands
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
-import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseSplitter
@@ -270,6 +261,7 @@ private fun TopBar(
             .padding(horizontal = VerseTheme.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        windowChrome?.let { LeadingWindowControls(chrome = it) }
         VerseIconButton(
             icon = VerseIcons.PanelLeft,
             contentDescription = "Toggle sidebar",
@@ -398,54 +390,6 @@ private fun TopBar(
             showShare = false,
             hasFile = editorState.hasFile,
         )
-        windowChrome?.let { chrome ->
-            Spacer(modifier = Modifier.width(VerseTheme.spacing.sm))
-            VerseIconButton(
-                icon = VerseIcons.WindowMinimize,
-                contentDescription = "Minimise window",
-                onClick = chrome.onMinimize,
-            )
-            VerseIconButton(
-                icon = if (chrome.isMaximized) VerseIcons.WindowRestore else VerseIcons.WindowMaximize,
-                contentDescription = if (chrome.isMaximized) "Restore window" else "Maximise window",
-                onClick = chrome.onToggleMaximize,
-            )
-            WindowCloseButton(onClick = chrome.onClose)
-        }
-    }
-}
-
-@Composable
-private fun WindowCloseButton(onClick: () -> Unit) {
-    val colors = VerseTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val background by animateColorAsState(
-        targetValue = if (hovered) colors.danger else colors.danger.copy(alpha = 0f),
-        animationSpec = tween(VerseTheme.motion.fastMillis),
-    )
-    val tint by animateColorAsState(
-        targetValue = if (hovered) colors.surfaceRaised else colors.textSecondary,
-        animationSpec = tween(VerseTheme.motion.fastMillis),
-    )
-    Box(
-        modifier = Modifier
-            .size(VerseTheme.sizes.iconButton)
-            .clip(VerseTheme.shapes.small)
-            .background(background)
-            .hoverable(interaction)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClickLabel = "Close window",
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        VerseIcon(
-            icon = VerseIcons.Close,
-            contentDescription = "Close window",
-            tint = tint,
-        )
+        windowChrome?.let { TrailingWindowControls(chrome = it) }
     }
 }

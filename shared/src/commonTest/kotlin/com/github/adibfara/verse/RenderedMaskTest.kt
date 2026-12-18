@@ -30,15 +30,23 @@ private val corpus = listOf(
     "> quote with **bold**\n>\n> second paragraph\n",
     ">> nested\n",
     "```\nplain fence\n```\n",
+    "---\ntitle: Test\n---\n\n# Heading\n",
+    "&amp; &#128640; &#x2728;\n",
+    "<b>bold</b> <a href=\"https://example.com\">link</a> one<br>two\n<!-- hidden -->\n",
+    "See [Ref][r1]\n\n[r1]: https://example.com\n",
+    "Term\n: Definition one\n: Definition two\n",
+    "~strike~ and H~2~O and ++inserted++\n",
+    "Soft 1\nsoft 2\n",
+    "Note^[inline] about HTML.\n\n*[HTML]: Hyper Text Markup Language\n",
 )
 
 class RenderedMaskTest {
 
     private val parser = MarkdownParser()
 
-    private fun rendered(text: String): String {
+    private fun rendered(text: String, reflowSoftBreaks: Boolean = false): String {
         val document = parser.parse(text)
-        return buildMaskedText(text, maskEditsFor(document), null).transformedText
+        return buildMaskedText(text, maskEditsFor(document, reflowSoftBreaks = reflowSoftBreaks), null).transformedText
     }
 
     @Test
@@ -89,7 +97,7 @@ class RenderedMaskTest {
     fun mappingStaysMonotonicAndInBoundsAcrossCorpus() {
         corpus.forEach { text ->
             val document = parser.parse(text)
-            val mask = buildMaskedText(text, maskEditsFor(document), null)
+            val mask = buildMaskedText(text, maskEditsFor(document, reflowSoftBreaks = true), null)
             val transformedLength = mask.transformedText.length
             var previous = -1
             for (offset in 0..text.length) {

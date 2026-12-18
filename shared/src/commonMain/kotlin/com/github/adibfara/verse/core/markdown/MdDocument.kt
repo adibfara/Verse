@@ -123,7 +123,11 @@ enum class StyleKind {
     KeyboardKey,
     FootnoteRef,
     FootnoteDef,
-    CalloutTitle;
+    CalloutTitle,
+    Inserted,
+    DefinitionTerm,
+    DefinitionBody,
+    Abbreviation;
 
     val isHeading: Boolean get() = ordinal <= Heading6.ordinal
 
@@ -167,12 +171,36 @@ data class MdCallout(
     val titleRange: MdRange,
 )
 
+data class MdFrontmatterEntry(
+    val key: String,
+    val value: String,
+)
+
+data class MdFrontmatter(
+    val range: MdRange,
+    val entries: List<MdFrontmatterEntry>,
+)
+
+data class MdDetailsBlock(
+    val range: MdRange,
+    val summary: String,
+    val body: String,
+    val initiallyOpen: Boolean = false,
+)
+
+data class MdAbbreviation(
+    val range: MdRange,
+    val term: String,
+    val expansion: String,
+)
+
 data class MdCodeBlock(
     val range: MdRange,
     val headerRange: MdRange,
     val contentRange: MdRange,
     val language: String,
     val code: String,
+    val isIndented: Boolean = false,
 )
 
 data class MdTableDivider(
@@ -208,6 +236,10 @@ data class MdDocument(
     val tables: List<MdTableGrid>,
     val stats: DocumentStats,
     val callouts: List<MdCallout> = emptyList(),
+    val frontmatter: MdFrontmatter? = null,
+    val detailsBlocks: List<MdDetailsBlock> = emptyList(),
+    val abbreviations: List<MdAbbreviation> = emptyList(),
+    val softBreakNewlines: List<MdRange> = emptyList(),
 ) {
     companion object {
         val Empty = MdDocument(

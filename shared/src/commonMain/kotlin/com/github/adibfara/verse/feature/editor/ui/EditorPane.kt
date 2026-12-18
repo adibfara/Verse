@@ -609,22 +609,27 @@ private fun EditorContent(
 
     val isDesktop = currentPlatformKind() != PlatformKind.Mobile
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val viewportHeight = if (constraints.hasBoundedHeight) maxHeight else Dp.Unspecified
-        Column(
+        Box(
             modifier = Modifier
-                .widthIn(max = VerseTheme.sizes.editorMaxWidth)
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .onPlaced { scrollContentOrigin.coordinates = it }
-                .heightIn(min = viewportHeight)
-                .padding(
-                    start = horizontalPadding,
-                    end = horizontalPadding,
-                    top = VerseTheme.spacing.sm,
-                    bottom = VerseTheme.spacing.lg,
-                ),
+                .fillMaxSize()
+                .verticalScroll(scrollState),
+            contentAlignment = Alignment.TopCenter,
         ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = VerseTheme.sizes.editorMaxWidth)
+                    .fillMaxWidth()
+                    .onPlaced { scrollContentOrigin.coordinates = it }
+                    .heightIn(min = viewportHeight)
+                    .padding(
+                        start = horizontalPadding,
+                        end = horizontalPadding,
+                        top = VerseTheme.spacing.sm,
+                        bottom = VerseTheme.spacing.lg,
+                    ),
+            ) {
             val onToggleTask: (MdRange, Boolean) -> Unit = { range, checked ->
                 onEvent(EditorEvent.ToggleTask(range, checked))
             }
@@ -858,6 +863,8 @@ private fun EditorContent(
                                     MarkdownTableBlock(
                                         data = segment.data,
                                         readOnly = readOnly,
+                                        isLive = isLive,
+                                        onOpenLink = openLink,
                                         onDataChange = { updated ->
                                             onEvent(EditorEvent.ReplaceRange(segment.range, updated.toMarkdown()))
                                         },
@@ -878,6 +885,36 @@ private fun EditorContent(
                                         image = segment.image,
                                         readOnly = readOnly,
                                         onOpenLink = openLink,
+                                        onReplaceMarkdown = { replacement ->
+                                            onEvent(EditorEvent.ReplaceRange(segment.range, replacement))
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+
+                                is DocumentSegment.Frontmatter -> {
+                                    val segStart = segment.range.start.coerceIn(0, fullText.length)
+                                    val segEnd = segment.range.end.coerceIn(segStart, fullText.length)
+                                    val rawYaml = fullText.substring(segStart, segEnd)
+                                    MarkdownFrontmatterBlock(
+                                        frontmatter = segment.frontmatter,
+                                        rawYaml = rawYaml,
+                                        readOnly = readOnly,
+                                        onReplaceMarkdown = { replacement ->
+                                            onEvent(EditorEvent.ReplaceRange(segment.range, replacement))
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+
+                                is DocumentSegment.Details -> {
+                                    val segStart = segment.range.start.coerceIn(0, fullText.length)
+                                    val segEnd = segment.range.end.coerceIn(segStart, fullText.length)
+                                    val rawHtml = fullText.substring(segStart, segEnd)
+                                    MarkdownDetailsBlock(
+                                        details = segment.details,
+                                        rawHtml = rawHtml,
+                                        readOnly = readOnly,
                                         onReplaceMarkdown = { replacement ->
                                             onEvent(EditorEvent.ReplaceRange(segment.range, replacement))
                                         },
@@ -939,7 +976,8 @@ private fun EditorContent(
                             }
                         },
                     ),
-            )
+                )
+            }
         }
 
         if (isDesktop) {
@@ -1042,12 +1080,16 @@ private fun leadingKindOf(segment: DocumentSegment): SpacingBlockKind? = when (s
     is DocumentSegment.Text -> segment.leadingKind
     is DocumentSegment.Table -> SpacingBlockKind.Table
     is DocumentSegment.Image -> SpacingBlockKind.BlockImage
+    is DocumentSegment.Frontmatter -> SpacingBlockKind.Frontmatter
+    is DocumentSegment.Details -> SpacingBlockKind.Details
 }
 
 private fun trailingKindOf(segment: DocumentSegment): SpacingBlockKind? = when (segment) {
     is DocumentSegment.Text -> segment.trailingKind
     is DocumentSegment.Table -> SpacingBlockKind.Table
     is DocumentSegment.Image -> SpacingBlockKind.BlockImage
+    is DocumentSegment.Frontmatter -> SpacingBlockKind.Frontmatter
+    is DocumentSegment.Details -> SpacingBlockKind.Details
 }
 
 private fun offsetFormatAction(action: FormatAction, offset: Int): FormatAction = when (action) {

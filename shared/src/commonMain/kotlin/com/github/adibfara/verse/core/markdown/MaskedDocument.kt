@@ -11,6 +11,7 @@ class MaskedDocument(
     val quoteMarkers: List<MdRange>,
     val tables: List<MdTableGrid>,
     val callouts: List<MdCallout> = emptyList(),
+    val abbreviations: List<MdAbbreviation> = emptyList(),
 ) {
     fun transformedRangeOf(range: MdRange): MdRange {
         val start = mask.originalToTransformed(range.start)
@@ -28,7 +29,14 @@ fun taskCaretRange(text: String, taskRange: MdRange): MdRange {
 fun listMarkerCaretRange(text: String, line: MdRange): MdRange? {
     val end = line.end.coerceIn(0, text.length)
     var index = line.start.coerceIn(0, end)
-    while (index < end && (text[index] == ' ' || text[index] == '\t')) index++
+    while (index < end) {
+        while (index < end && (text[index] == ' ' || text[index] == '\t')) index++
+        if (index < end && text[index] == '>') {
+            index++
+            continue
+        }
+        break
+    }
     val markerStart = index
     if (markerStart >= end) return null
 
@@ -141,6 +149,13 @@ fun maskDocument(
                 val range = revision.stretch(callout.range) ?: return@mapNotNull null
                 val titleRange = revision.stretch(callout.titleRange) ?: return@mapNotNull null
                 callout.copy(range = range, titleRange = titleRange)
+            }
+        },
+        abbreviations = if (revision == null) {
+            document.abbreviations
+        } else {
+            document.abbreviations.mapNotNull { abbr ->
+                revision.shift(abbr.range)?.let { abbr.copy(range = it) }
             }
         },
     )

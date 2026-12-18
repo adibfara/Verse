@@ -72,7 +72,7 @@ fun VerseScenarioHost(
 ) {
     val config = env.config
     val isMobile = config.viewport.platformKind == PlatformKind.Mobile
-    val windowChrome = remember(isMobile, config.includeWindowChrome) {
+    val windowChrome = remember(isMobile, config.includeWindowChrome, config.windowControlsStyle) {
         if (!isMobile && config.includeWindowChrome) {
             WindowChrome(
                 isMaximized = false,
@@ -80,6 +80,7 @@ fun VerseScenarioHost(
                 onToggleMaximize = {},
                 onClose = {},
                 draggableArea = { content -> content() },
+                controlsStyle = config.windowControlsStyle,
             )
         } else {
             null

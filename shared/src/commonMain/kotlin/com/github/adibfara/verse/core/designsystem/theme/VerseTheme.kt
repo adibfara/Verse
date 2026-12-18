@@ -37,6 +37,9 @@ val LocalVerseElevation: ProvidableCompositionLocal<VerseElevation> =
 val LocalVerseLiquidGlass: ProvidableCompositionLocal<Boolean> =
     staticCompositionLocalOf { false }
 
+val LocalVerseIsDark: ProvidableCompositionLocal<Boolean> =
+    staticCompositionLocalOf { false }
+
 object VerseTheme {
     val colors: VerseColors
         @Composable get() = LocalVerseColors.current
@@ -61,6 +64,9 @@ object VerseTheme {
 
     val isLiquidGlass: Boolean
         @Composable get() = LocalVerseLiquidGlass.current
+
+    val isDark: Boolean
+        @Composable get() = LocalVerseIsDark.current
 }
 
 @Composable
@@ -150,6 +156,7 @@ fun VerseTheme(
         LocalVerseMotion provides motion,
         LocalVerseElevation provides elevation,
         LocalVerseLiquidGlass provides liquidGlass,
+        LocalVerseIsDark provides activeTheme.isDark,
         LocalContentColor provides colors.textPrimary,
         LocalTextSelectionColors provides selectionColors,
     ) {

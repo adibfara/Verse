@@ -718,6 +718,9 @@ private class LinePrefixScan(
 
 private fun scanLinePrefix(text: String, line: MdRange): LinePrefixScan {
     val indentEnd = indentEndOf(text, line)
+    if (isThematicBreak(text, indentEnd, line.end)) {
+        return LinePrefixScan(indentEnd, indentEnd, "", null, -1, "", "")
+    }
     var index = indentEnd
     var marker = ""
     if (index < line.end && (text[index] == '-' || text[index] == '*' || text[index] == '+')) {
@@ -731,7 +734,7 @@ private fun scanLinePrefix(text: String, line: MdRange): LinePrefixScan {
             index = digits + 1
         }
     }
-    if (marker.isEmpty()) {
+    if (marker.isEmpty() || index >= line.end || (text[index] != ' ' && text[index] != '\t')) {
         return LinePrefixScan(indentEnd, indentEnd, "", null, -1, "", "")
     }
     while (index < line.end && text[index] == ' ') index++
@@ -759,6 +762,23 @@ private fun scanLinePrefix(text: String, line: MdRange): LinePrefixScan {
         prefix = text.substring(indentEnd, index),
         canonicalPrefix = canonicalPrefix,
     )
+}
+
+private fun isThematicBreak(text: String, start: Int, end: Int): Boolean {
+    if (start >= end) return false
+    val ch = text[start]
+    if (ch != '-' && ch != '*' && ch != '_') return false
+    var count = 0
+    var pos = start
+    while (pos < end) {
+        when (val current = text[pos]) {
+            ch -> count++
+            ' ', '\t' -> Unit
+            else -> return false
+        }
+        pos++
+    }
+    return count >= 3
 }
 
 private fun indentEndOf(text: String, line: MdRange): Int {

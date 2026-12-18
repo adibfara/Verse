@@ -20,6 +20,7 @@ private val ContentBearingKinds = setOf(
     StyleKind.Subscript,
     StyleKind.Underline,
     StyleKind.KeyboardKey,
+    StyleKind.Inserted,
 )
 
 private val HeadingKinds = setOf(
@@ -39,9 +40,15 @@ private fun endsWithSpace(text: String, marker: MdRange): Boolean =
 fun maskEditsFor(
     document: MdDocument,
     collapseBlankLines: Boolean = false,
+    reflowSoftBreaks: Boolean = false,
 ): List<MaskEdit> {
     val blankEdits = if (collapseBlankLines) blankLineCollapseEdits(document) else emptyList()
-    if (document.markers.isEmpty()) return document.decorations + blankEdits
+    val softBreakEdits = if (reflowSoftBreaks) {
+        document.softBreakNewlines.map { MaskEdit(it, " ") }
+    } else {
+        emptyList()
+    }
+    if (document.markers.isEmpty()) return document.decorations + blankEdits + softBreakEdits
     val revealed = emptyConstructMarkers(document)
     val hidden = if (revealed.isEmpty()) {
         document.markers
@@ -51,7 +58,8 @@ fun maskEditsFor(
     val quotes = document.quoteMarkers.toSet()
     return hidden.map { MaskEdit(it, if (it in quotes) QuoteIndent else "") } +
             document.decorations +
-            blankEdits
+            blankEdits +
+            softBreakEdits
 }
 
 private fun blankLineCollapseEdits(document: MdDocument): List<MaskEdit> {

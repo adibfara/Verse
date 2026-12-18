@@ -334,15 +334,25 @@ fun VerseEdgeFadeScrim(
     modifier: Modifier = Modifier,
 ) {
     val surface = VerseTheme.colors.surface
-    val gradient = if (topToBottom) {
-        listOf(surface, surface.copy(alpha = 0f))
+    val stops = if (topToBottom) {
+        arrayOf(
+            0.0f to surface,
+            0.4f to surface.copy(alpha = 0.92f),
+            0.7f to surface.copy(alpha = 0.55f),
+            1.0f to surface.copy(alpha = 0f),
+        )
     } else {
-        listOf(surface.copy(alpha = 0f), surface)
+        arrayOf(
+            0.0f to surface.copy(alpha = 0f),
+            0.3f to surface.copy(alpha = 0.55f),
+            0.6f to surface.copy(alpha = 0.92f),
+            1.0f to surface,
+        )
     }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .background(Brush.verticalGradient(colors = gradient)),
+            .background(Brush.verticalGradient(*stops)),
     )
 }

@@ -53,12 +53,12 @@ class ExtendedMarkdownTest {
 
     @Test
     fun superscriptAndSubscriptRespectStrikethroughAndSpaces() {
-        val text = "E=mc^2^ and H~2~O and ~~strike~~ and ~no space~"
+        val text = "E=mc^2^ and H~2~O and ~~strike~~ and ~single strike~ and ~ not strike ~"
         val doc = parser.parse(text)
         assertEquals(1, doc.styles.count { it.kind == StyleKind.Superscript })
         assertEquals(1, doc.styles.count { it.kind == StyleKind.Subscript })
-        assertEquals(1, doc.styles.count { it.kind == StyleKind.Strikethrough })
-        assertEquals("E=mc2 and H2O and strike and ~no space~", rendered(text))
+        assertEquals(2, doc.styles.count { it.kind == StyleKind.Strikethrough })
+        assertEquals("E=mc2 and H2O and strike and single strike and ~ not strike ~", rendered(text))
     }
 
     @Test
@@ -239,5 +239,209 @@ class ExtendedMarkdownTest {
             overscan = 48f,
         )
         assertNull(completelyAboveViewport)
+    }
+
+    @Test
+    fun doubleBacktickCodeSpanPreservesInnerBackticks() {
+        val text = "Code: `inline` and ``code with `backtick` inside``."
+        assertEquals("Code: inline and code with `backtick` inside.", rendered(text))
+    }
+
+    @Test
+    fun orderedTaskListsPreserveNumericMarkersBesideCheckboxes() {
+        val text = "1. [ ] First\n2. [x] Second"
+        val doc = parser.parse(text)
+        assertEquals(2, doc.tasks.size)
+        val renderedText = rendered(text)
+        val lines = renderedText.lines()
+        assertEquals(2, lines.size)
+        assertTrue(lines[0].contains(' ') && lines[0].endsWith("First"))
+        assertTrue(lines[1].contains(' ') && lines[1].endsWith("Second"))
+        val listMarkers = doc.styles.filter { it.kind == StyleKind.ListMarker }
+        assertEquals(2, listMarkers.size)
+        assertEquals("1.", text.substring(listMarkers[0].range.start, listMarkers[0].range.end).trim())
+        assertEquals("2.", text.substring(listMarkers[1].range.start, listMarkers[1].range.end).trim())
+    }
+
+    @Test
+    fun multiLineNestedAndMixedBlockquotesHideAllQuoteMarkersAndTasks() {
+        val text = "> Multi-line\nlazy line\n>\n> Second para\n\n> Level 1\n> > Level 2\n\n> ### Heading\n> - Bullet\n> - [x] Task"
+        val doc = parser.parse(text)
+        val renderedText = rendered(text)
+        assertFalse(renderedText.contains('>'), "Unexpected '>' in rendered text: $renderedText")
+        assertEquals(1, doc.tasks.size)
+        assertTrue(doc.tasks.single().checked)
+    }
+
+    @Test
+    fun angleBracketLinksWithSpacesAndAutolinksAndBareEmailsParse() {
+        val text = "See [Bracketed](<https://example.com/my page>), <https://example.com>, <user@example.com>, and bare admin@example.org."
+        val doc = parser.parse(text)
+        assertEquals(
+            listOf(
+                "https://example.com/my page",
+                "https://example.com",
+                "mailto:user@example.com",
+                "mailto:admin@example.org",
+            ),
+            doc.links.map { it.target },
+        )
+        assertEquals(
+            "See Bracketed, https://example.com, user@example.com, and bare admin@example.org.",
+            rendered(text),
+        )
+    }
+
+    @Test
+    fun tableImmediatelyAfterParagraphWithoutBlankLineParses() {
+        val text = "Text before\n| Col A | Col B |\n| --- | --- |\n| 1 | 2 |\n- List after"
+        val doc = parser.parse(text)
+        assertEquals(1, doc.tables.size)
+        val segments = segmentDocument(doc)
+        assertTrue(segments.any { it is DocumentSegment.Table && it.data.headers == listOf("Col A", "Col B") })
+    }
+
+    @Test
+    fun closingAtxHashesHardBreakAndFullPunctuationEscapesHideMarkers() {
+        val text = "## Heading ##\nLine one\\\n\\|pipe \\!bang \\(paren\\)"
+        assertEquals("Heading\nLine one\n|pipe !bang (paren)", rendered(text))
+    }
+
+    @Test
+    fun referenceImagesAndLinkedImagesResolveProperly() {
+        val text = "![Ref Img][img1] and [![Badge](badge.png)](https://example.com)\n\n[img1]: sample.png"
+        val doc = parser.parse(text)
+        assertEquals(2, doc.images.size)
+        assertEquals("sample.png", doc.images[0].target)
+        assertEquals("Ref Img", doc.images[0].alt)
+        assertEquals("badge.png", doc.images[1].target)
+        assertEquals("https://example.com", doc.images[1].linkTarget)
+        assertTrue(doc.styles.any { it.kind == StyleKind.Link && it.range == doc.images[1].range })
+        assertEquals("Ref Img and Badge\n\n", rendered(text))
+    }
+
+    @Test
+    fun calloutMarkersIndentedCodeBlocksAndMultilineFootnotesParseCleanly() {
+        val text = "> [!NOTE]\n> Body\n\n    indented()\n\nRef[^note]\n\n[^note]: Line one\n    Line two"
+        val doc = parser.parse(text)
+        assertEquals(1, doc.codeBlocks.size)
+        assertTrue(doc.codeBlocks[0].isIndented)
+        assertEquals("indented()", doc.codeBlocks[0].code)
+        val def = doc.styles.single { it.kind == StyleKind.FootnoteDef }
+        assertEquals("[^note]: Line one\n    Line two", text.substring(def.range.start, def.range.end))
+        val renderedText = rendered(text)
+        assertTrue(renderedText.contains("NOTE\n"))
+        assertFalse(renderedText.contains("[!NOTE]"))
+        assertTrue(renderedText.contains("Refnote"))
+    }
+
+    @Test
+    fun looseListContinuationParagraphAlignsWithParentItem() {
+        val text = "- Loose item one.\n\n  Continuation line.\n- Loose item two."
+        val renderedLines = rendered(text).lines()
+        val firstPrefixEnd = renderedLines[0].indexOf("Loose")
+        val contPrefixEnd = renderedLines[2].indexOf("Continuation")
+        assertEquals(firstPrefixEnd, contPrefixEnd)
+    }
+
+    @Test
+    fun yamlFrontmatterParsesEntriesWithoutEmittingRulesAndSegmentsCleanly() {
+        val text = "---\ntitle: Verse Showcase\nauthor: Adib\ntags: [markdown, yaml]\n---\n\n# Body Heading"
+        val doc = parser.parse(text)
+        val fm = doc.frontmatter
+        assertTrue(fm != null)
+        assertEquals(3, fm.entries.size)
+        assertEquals("title", fm.entries[0].key)
+        assertEquals("Verse Showcase", fm.entries[0].value)
+        assertEquals("tags", fm.entries[2].key)
+        assertEquals("[markdown, yaml]", fm.entries[2].value)
+        assertTrue(doc.rules.isEmpty())
+        assertEquals(1, doc.styles.count { it.kind.isHeading })
+
+        val segments = segmentDocument(doc)
+        assertEquals(2, segments.size)
+        assertIs<DocumentSegment.Frontmatter>(segments[0])
+        assertIs<DocumentSegment.Text>(segments[1])
+    }
+
+    @Test
+    fun htmlEntitiesDecodeNamedDecimalAndHexReferencesOutsideCode() {
+        val text = "&amp; &lt; &gt; &copy; &mdash; &nbsp; &#128640; &#x2728; and `&amp;`"
+        assertEquals("& < > \u00A9 \u2014 \u00A0 \uD83D\uDE80 \u2728 and &amp;", rendered(text))
+    }
+
+    @Test
+    fun extendedInlineAndBlockHtmlAndDetailsParseAndHideTags() {
+        val text = "<b>bold</b> <i>italic</i> <code>code</code> <a href=\"https://example.com\">HTML link</a> " +
+            "one<br>two\n<!-- hidden comment -->\n<div align=\"center\">\n  <strong>Centered</strong>\n</div>\n\n" +
+            "<details>\n  <summary>Toggle me</summary>\n  Inner body\n</details>"
+        val doc = parser.parse(text)
+        assertEquals(2, doc.styles.count { it.kind == StyleKind.Bold })
+        assertEquals(1, doc.styles.count { it.kind == StyleKind.Italic })
+        assertEquals(1, doc.styles.count { it.kind == StyleKind.InlineCode })
+        assertEquals(1, doc.links.size)
+        assertEquals("https://example.com", doc.links[0].target)
+        assertEquals(1, doc.detailsBlocks.size)
+        assertEquals("Toggle me", doc.detailsBlocks[0].summary)
+        assertEquals("Inner body", doc.detailsBlocks[0].body)
+
+        val out = rendered(text)
+        assertTrue(out.contains("bold italic code HTML link one\ntwo"))
+        assertFalse(out.contains("hidden comment"))
+        assertFalse(out.contains("<div"))
+        assertFalse(out.contains("<strong>"))
+        assertTrue(out.contains("Centered"))
+
+        val segments = segmentDocument(doc)
+        assertTrue(segments.any { it is DocumentSegment.Details && it.details.summary == "Toggle me" })
+    }
+
+    @Test
+    fun linkReferenceDefinitionsHideInPreviewAndRevealInLiveMode() {
+        val text = "See [Full Ref][r1] and [Shortcut]\n\n[r1]: https://example.com/ref1 \"Title\"\n[Shortcut]: https://example.com/shortcut"
+        val doc = parser.parse(text)
+        assertEquals(2, doc.links.size)
+        assertEquals("See Full Ref and Shortcut\n\n", rendered(text))
+
+        val defLineStart = text.indexOf("[r1]:")
+        val revealed = buildMaskedText(text, maskEditsFor(doc), MdRange(defLineStart, text.indexOf('\n', defLineStart))).transformedText
+        assertTrue(revealed.contains("[r1]: https://example.com/ref1"))
+        assertFalse(revealed.contains("[Shortcut]:"))
+    }
+
+    @Test
+    fun definitionListsStyleTermsAndIndentDefinitions() {
+        val text = "Markdown\n: A lightweight markup language.\n: Supports GFM."
+        val doc = parser.parse(text)
+        assertEquals(1, doc.styles.count { it.kind == StyleKind.DefinitionTerm })
+        assertEquals(2, doc.styles.count { it.kind == StyleKind.DefinitionBody })
+        val out = rendered(text)
+        assertEquals("Markdown\n   A lightweight markup language.\n   Supports GFM.", out)
+    }
+
+    @Test
+    fun softLineBreaksReflowInPreviewWhileHardBreaksStay() {
+        val text = "Soft line 1\ncontinues paragraph.\n\nHard two spaces  \nnext line.\n\nHard slash\\\nnext line.\n\n[^1]: First\n[^2]: Second"
+        val doc = parser.parse(text)
+        val reflowed = buildMaskedText(text, maskEditsFor(doc, reflowSoftBreaks = true), null).transformedText
+        assertEquals(
+            "Soft line 1 continues paragraph.\n\nHard two spaces  \nnext line.\n\nHard slash\nnext line.\n\n[^1]: First\n[^2]: Second",
+            reflowed,
+        )
+        val rawBreaks = rendered(text)
+        assertTrue(rawBreaks.startsWith("Soft line 1\ncontinues paragraph."))
+    }
+
+    @Test
+    fun insertedTextInlineFootnotesAndAbbreviationsWork() {
+        val text = "Text with ++inserted++, note^[Inline note], and HTML specs.\n\n*[HTML]: Hyper Text Markup Language"
+        val doc = parser.parse(text)
+        assertEquals(1, doc.styles.count { it.kind == StyleKind.Inserted })
+        assertEquals(1, doc.styles.count { it.kind == StyleKind.Abbreviation })
+        assertEquals(1, doc.abbreviations.size)
+        assertEquals("HTML", doc.abbreviations[0].term)
+        assertEquals("Hyper Text Markup Language", doc.abbreviations[0].expansion)
+        val out = rendered(text)
+        assertEquals("Text with inserted, note (Inline note), and HTML specs.\n\n", out)
     }
 }

@@ -3,6 +3,11 @@ package com.github.adibfara.verse.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 
+enum class WindowControlsStyle {
+    Standard,
+    MacOs,
+}
+
 @Immutable
 class WindowChrome(
     val isMaximized: Boolean,
@@ -11,4 +16,6 @@ class WindowChrome(
     val onClose: () -> Unit,
     val draggableArea: @Composable (content: @Composable () -> Unit) -> Unit,
     val onLiquidGlassStateChanged: (enabled: Boolean, isDarkTheme: Boolean) -> Unit = { _, _ -> },
+    val controlsStyle: WindowControlsStyle = WindowControlsStyle.Standard,
+    val isWindowFocused: Boolean = true,
 )

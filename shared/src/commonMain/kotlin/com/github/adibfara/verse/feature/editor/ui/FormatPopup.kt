@@ -340,7 +340,8 @@ internal class AnchorPositionProvider(
             .coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
         val above = anchorBounds.top + anchor.top.roundToInt() - popupContentSize.height - gap
         val below = anchorBounds.top + anchor.bottom.roundToInt() + gap
-        val y = if (above >= 0) {
+        val minTop = anchorBounds.top.coerceAtLeast(0)
+        val y = if (above >= minTop) {
             above
         } else {
             below.coerceAtMost(maxOf(0, windowSize.height - popupContentSize.height))

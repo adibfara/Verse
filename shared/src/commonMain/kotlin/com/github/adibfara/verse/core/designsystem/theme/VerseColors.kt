@@ -262,3 +262,38 @@ fun VerseColors.withLiquidGlass(isDark: Boolean): VerseColors = copy(
         borderStrong.copy(alpha = 0.82f)
     },
 )
+
+@Immutable
+data class MacWindowControlColors(
+    val closeFill: Color,
+    val closePressedFill: Color,
+    val closeBorder: Color,
+    val closeIcon: Color,
+    val minimizeFill: Color,
+    val minimizePressedFill: Color,
+    val minimizeBorder: Color,
+    val minimizeIcon: Color,
+    val zoomFill: Color,
+    val zoomPressedFill: Color,
+    val zoomBorder: Color,
+    val zoomIcon: Color,
+    val unfocusedFill: Color,
+    val unfocusedBorder: Color,
+)
+
+fun macWindowControlColors(isDark: Boolean): MacWindowControlColors = MacWindowControlColors(
+    closeFill = Color(0xFFFF5F57),
+    closePressedFill = Color(0xFFBF4942),
+    closeBorder = Color(0xFFE0443E),
+    closeIcon = Color(0xFF4D0000),
+    minimizeFill = Color(0xFFFEBC2E),
+    minimizePressedFill = Color(0xFFBF8E22),
+    minimizeBorder = Color(0xFFDEA123),
+    minimizeIcon = Color(0xFF995700),
+    zoomFill = Color(0xFF28C840),
+    zoomPressedFill = Color(0xFF1E9930),
+    zoomBorder = Color(0xFF1AAB29),
+    zoomIcon = Color(0xFF006500),
+    unfocusedFill = if (isDark) Color(0xFF4C4C4F) else Color(0xFFDCDCDC),
+    unfocusedBorder = if (isDark) Color(0xFF5A5A5E) else Color(0xFFC5C5C5),
+)

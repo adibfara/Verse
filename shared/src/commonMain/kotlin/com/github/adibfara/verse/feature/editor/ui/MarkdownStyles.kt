@@ -3,6 +3,7 @@ package com.github.adibfara.verse.feature.editor.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -17,6 +18,8 @@ import com.github.adibfara.verse.core.designsystem.theme.VerseTypography
 import com.github.adibfara.verse.core.markdown.StyleKind
 
 private const val ListItemStrutScale = 1.44f
+private const val HeadingStrutScale = 1.2f
+private const val HeadingMinStrutScale = 1.42f
 private val ListIndentSpaceTracking = 0.45.em
 
 @Immutable
@@ -55,6 +58,7 @@ class MarkdownStyles(
 
         StyleKind.InlineCode -> SpanStyle(
             fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Normal,
             fontSize = typography.editorCode.fontSize,
             color = colors.codeText,
         )
@@ -158,9 +162,57 @@ class MarkdownStyles(
 
         StyleKind.CalloutTitle -> SpanStyle(
             fontWeight = FontWeight.SemiBold,
+            fontStyle = FontStyle.Normal,
             color = colors.accent,
         )
+
+        StyleKind.Inserted -> SpanStyle(
+            textDecoration = TextDecoration.Underline,
+            background = colors.statusSaved.copy(alpha = 0.14f),
+        )
+
+        StyleKind.DefinitionTerm -> SpanStyle(
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary,
+        )
+
+        StyleKind.DefinitionBody -> SpanStyle(
+            color = colors.textSecondary,
+        )
+
+        StyleKind.Abbreviation -> SpanStyle(
+            color = colors.textPrimary,
+        )
     }
+
+    fun inlineCodeInHeadingSpan(level: Int): SpanStyle = SpanStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Normal,
+        fontSize = typography.headingFor(level).fontSize * 0.85f,
+        color = colors.codeText,
+    )
+
+    internal fun headingStrutSpan(level: Int): SpanStyle {
+        val headingSize = typography.headingFor(level).fontSize
+        val scaled = headingSize * HeadingStrutScale
+        val minimum = typography.editorBody.fontSize * HeadingMinStrutScale
+        return SpanStyle(fontSize = if (scaled.value >= minimum.value) scaled else minimum)
+    }
+
+    fun calloutAccentFor(kind: String): Color = when (kind.uppercase()) {
+        "NOTE" -> colors.link
+        "TIP" -> colors.statusSaved
+        "IMPORTANT" -> colors.codeKeyword
+        "WARNING" -> colors.accent
+        "CAUTION" -> colors.danger
+        else -> colors.accent
+    }
+
+    fun calloutTitleSpan(kind: String): SpanStyle = SpanStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontStyle = FontStyle.Normal,
+        color = calloutAccentFor(kind),
+    )
 
     private fun headingSpan(level: Int): SpanStyle {
         val style = typography.headingFor(level)

@@ -18,6 +18,16 @@ sealed interface DocumentSegment {
         override val range: MdRange,
         val image: MdImage,
     ) : DocumentSegment
+
+    data class Frontmatter(
+        override val range: MdRange,
+        val frontmatter: MdFrontmatter,
+    ) : DocumentSegment
+
+    data class Details(
+        override val range: MdRange,
+        val details: MdDetailsBlock,
+    ) : DocumentSegment
 }
 
 fun isSingleTextSegment(segments: List<DocumentSegment>): Boolean =
@@ -43,6 +53,8 @@ fun projectSegments(
             is DocumentSegment.Text -> segment.copy(range = clamped)
             is DocumentSegment.Table -> segment.copy(range = clamped)
             is DocumentSegment.Image -> segment.copy(range = clamped)
+            is DocumentSegment.Frontmatter -> segment.copy(range = clamped)
+            is DocumentSegment.Details -> segment.copy(range = clamped)
         }
     }
 }
@@ -50,6 +62,14 @@ fun projectSegments(
 fun segmentDocument(document: MdDocument): List<DocumentSegment> {
     val text = document.text
     val embedded = mutableListOf<DocumentSegment>()
+
+    document.frontmatter?.let { frontmatter ->
+        embedded.add(DocumentSegment.Frontmatter(range = frontmatter.range, frontmatter = frontmatter))
+    }
+
+    document.detailsBlocks.forEach { details ->
+        embedded.add(DocumentSegment.Details(range = details.range, details = details))
+    }
 
     document.tables.forEach { table ->
         val raw = text.substring(table.range.start, table.range.end)
