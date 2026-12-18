@@ -31,48 +31,46 @@ class MarkerMaskTest {
     private val parser = MarkdownParser()
 
     @Test
-    fun maskRoundTripsEveryCaretPositionAcrossCorpus() {
+    fun maskRoundTripsAcrossCorpus() {
         corpus.forEach { text ->
             val markers = parser.parse(text).markers
-            for (caret in 0..text.length) {
-                val mask = buildMarkerMask(text, markers, lineRangeAt(text, caret))
-                val transformedLength = mask.transformedText.length
+            val mask = buildMarkerMask(text, markers)
+            val transformedLength = mask.transformedText.length
 
+            assertTrue(
+                transformedLength <= text.length,
+                "transformed longer than original in <$text>",
+            )
+
+            var previous = -1
+            for (offset in 0..text.length) {
+                val mapped = mask.originalToTransformed(offset)
                 assertTrue(
-                    transformedLength <= text.length,
-                    "transformed longer than original for caret $caret in <$text>",
+                    mapped in 0..transformedLength,
+                    "forward out of bounds at $offset for <$text>",
                 )
+                assertTrue(mapped >= previous, "forward not monotonic at $offset for <$text>")
+                previous = mapped
+            }
 
-                var previous = -1
-                for (offset in 0..text.length) {
-                    val mapped = mask.originalToTransformed(offset)
-                    assertTrue(
-                        mapped in 0..transformedLength,
-                        "forward out of bounds at $offset for <$text>",
-                    )
-                    assertTrue(mapped >= previous, "forward not monotonic at $offset for <$text>")
-                    previous = mapped
-                }
+            var previousBack = -1
+            for (offset in 0..transformedLength) {
+                val mapped = mask.transformedToOriginal(offset)
+                assertTrue(
+                    mapped in 0..text.length,
+                    "backward out of bounds at $offset for <$text>",
+                )
+                assertTrue(mapped > previousBack, "backward not increasing at $offset for <$text>")
+                previousBack = mapped
+            }
 
-                var previousBack = -1
-                for (offset in 0..transformedLength) {
-                    val mapped = mask.transformedToOriginal(offset)
-                    assertTrue(
-                        mapped in 0..text.length,
-                        "backward out of bounds at $offset for <$text>",
-                    )
-                    assertTrue(mapped > previousBack, "backward not increasing at $offset for <$text>")
-                    previousBack = mapped
-                }
-
-                for (offset in 0..transformedLength) {
-                    val original = mask.transformedToOriginal(offset)
-                    assertEquals(
-                        offset,
-                        mask.originalToTransformed(original),
-                        "round trip failed at transformed $offset for <$text>",
-                    )
-                }
+            for (offset in 0..transformedLength) {
+                val original = mask.transformedToOriginal(offset)
+                assertEquals(
+                    offset,
+                    mask.originalToTransformed(original),
+                    "round trip failed at transformed $offset for <$text>",
+                )
             }
         }
     }
@@ -81,30 +79,22 @@ class MarkerMaskTest {
     fun maskHidesHeadingMarkerAndKeepsContent() {
         val text = "## Title\n\nbody"
         val markers = parser.parse(text).markers
-        val mask = buildMarkerMask(text, markers, revealedLine = null)
+        val mask = buildMarkerMask(text, markers)
         assertEquals("Title\n\nbody", mask.transformedText)
-    }
-
-    @Test
-    fun maskRevealsMarkersOnTheCaretLine() {
-        val text = "## Title\n\nbody"
-        val markers = parser.parse(text).markers
-        val mask = buildMarkerMask(text, markers, revealedLine = lineRangeAt(text, 2))
-        assertEquals(text, mask.transformedText)
     }
 
     @Test
     fun maskHidesEmphasisMarkers() {
         val text = "a **b** c"
         val markers = parser.parse(text).markers
-        val mask = buildMarkerMask(text, markers, revealedLine = null)
+        val mask = buildMarkerMask(text, markers)
         assertEquals("a b c", mask.transformedText)
     }
 
     @Test
     fun identityMaskUsedWhenNothingHidden() {
         val text = "nothing to hide"
-        val mask = buildMarkerMask(text, emptyList(), revealedLine = null)
+        val mask = buildMarkerMask(text, emptyList())
         assertEquals(text, mask.transformedText)
         assertEquals(4, mask.originalToTransformed(4))
         assertEquals(4, mask.transformedToOriginal(4))

@@ -302,13 +302,6 @@ object Commands {
         binding = KeyBinding(ShortcutKey.Tab, control = true, shift = true),
     )
 
-    val ToggleLivePreview = Command(
-        id = CommandId("view.toggleLivePreview"),
-        title = "Toggle live and preview mode",
-        category = CommandCategory.View,
-        binding = KeyBinding(ShortcutKey.E, control = true),
-    )
-
     val ToggleRawMode = Command(
         id = CommandId("view.toggleRawMode"),
         title = "Toggle raw markdown mode",
@@ -464,7 +457,6 @@ object Commands {
         CloseAllTabs,
         NextTab,
         PreviousTab,
-        ToggleLivePreview,
         ToggleRawMode,
         ToggleSidebar,
         ToggleTheme,

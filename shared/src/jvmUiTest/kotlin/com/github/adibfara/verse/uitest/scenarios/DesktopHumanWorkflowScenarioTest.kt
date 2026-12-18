@@ -125,8 +125,6 @@ class DesktopHumanWorkflowScenarioTest {
         assertTrue(editorText.endsWith("!"))
         step("06-find-escape-focus-restored")
 
-        setEditorMode(EditorMode.Live)
-        step("07-live-mode")
         setEditorMode(EditorMode.Raw)
         step("08-raw-mode")
         setEditorMode(EditorMode.Preview)

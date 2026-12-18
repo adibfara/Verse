@@ -236,7 +236,6 @@ fun MobileShell(
                                     onOpenImageInNewTab = onOpenImageInNewTab,
                                     showStatusBar = false,
                                     showKeyboardToolbar = imeVisible && showKeyboardFormattingToolbar,
-                                    isEditing = imeVisible,
                                     onDismissKeyboard = ::dismissKeyboard,
                                     onVerticalScrollDelta = { delta ->
                                         if (!imeVisible && !attachTrayOpen) {

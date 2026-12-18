@@ -63,11 +63,9 @@ fun normalizeRanges(ranges: List<MdRange>, limit: Int): List<MdRange> {
 private fun normalizeEdits(
     edits: List<MaskEdit>,
     limit: Int,
-    revealedLine: MdRange?,
 ): List<MaskEdit> {
     val sanitized = edits
         .mapNotNull { edit ->
-            if (revealedLine != null && edit.range.overlaps(revealedLine)) return@mapNotNull null
             val start = edit.range.start.coerceIn(0, limit)
             val end = edit.range.end.coerceIn(0, limit)
             when {
@@ -92,19 +90,16 @@ private fun normalizeEdits(
 fun buildMarkerMask(
     text: String,
     markers: List<MdRange>,
-    revealedLine: MdRange? = null,
 ): MarkerMask = buildMaskedText(
     text = text,
     edits = markers.map { MaskEdit(it, "") },
-    revealedLine = revealedLine,
 )
 
 fun buildMaskedText(
     text: String,
     edits: List<MaskEdit>,
-    revealedLine: MdRange? = null,
 ): MarkerMask {
-    val applied = normalizeEdits(edits, text.length, revealedLine)
+    val applied = normalizeEdits(edits, text.length)
     if (applied.isEmpty()) return MarkerMask.identity(text)
 
     val length = text.length

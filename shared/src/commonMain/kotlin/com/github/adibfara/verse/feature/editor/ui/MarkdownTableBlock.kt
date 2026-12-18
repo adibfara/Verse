@@ -142,7 +142,6 @@ fun MarkdownTableBlock(
     onDataChange: (MarkdownTableData) -> Unit,
     modifier: Modifier = Modifier,
     onDeleteTable: (() -> Unit)? = null,
-    isLive: Boolean = false,
     onOpenLink: ((String) -> Unit)? = null,
     pasteSupport: TableCellPasteSupport? = null,
 ) {
@@ -551,8 +550,6 @@ fun MarkdownTableBlock(
                                             readOnly = readOnly,
                                             pasteSupport = pasteSupport,
                                             isMobile = isMobile,
-                                            isLive = isLive,
-                                            isCellActive = activeCell == 0 to col,
                                             cellParser = cellParser,
                                             markdownStyles = markdownStyles,
                                             onOpenLink = onOpenLink,
@@ -853,8 +850,6 @@ fun MarkdownTableBlock(
                                             readOnly = readOnly,
                                             pasteSupport = pasteSupport,
                                             isMobile = isMobile,
-                                            isLive = isLive,
-                                            isCellActive = isCellActive,
                                             cellParser = cellParser,
                                             markdownStyles = markdownStyles,
                                             onOpenLink = onOpenLink,
@@ -1419,7 +1414,8 @@ private fun parseTableCellInlineDocument(parser: MarkdownParser, text: String): 
 private fun visibleTableCellText(parser: MarkdownParser, text: String): String {
     if (text.isEmpty()) return text
     val inlineDoc = parseTableCellInlineDocument(parser, text)
-    return buildMaskedText(text, maskEditsFor(inlineDoc), null).transformedText
+    val masked = buildMaskedText(text, maskEditsFor(inlineDoc))
+    return masked.transformedText
 }
 
 @Composable
@@ -1429,8 +1425,6 @@ private fun TableCellInput(
     readOnly: Boolean,
     pasteSupport: TableCellPasteSupport? = null,
     isMobile: Boolean,
-    isLive: Boolean,
-    isCellActive: Boolean,
     cellParser: MarkdownParser,
     markdownStyles: MarkdownStyles,
     onOpenLink: ((String) -> Unit)?,
@@ -1449,14 +1443,10 @@ private fun TableCellInput(
     val codeFontSizePx = with(density) { VerseTheme.typography.editorCode.fontSize.toPx() }
     val inlinePillPadPx = with(density) { 2.dp.toPx() }
     val inlinePillCorner = with(density) { CornerRadius(4.dp.toPx()) }
-    val revealRaw = isLive && isCellActive
     val inlineDoc = remember(value, cellParser) { parseTableCellInlineDocument(cellParser, value) }
     val edits = remember(inlineDoc) { maskEditsFor(inlineDoc) }
-    val revealedLine = remember(revealRaw, value) {
-        if (revealRaw) MdRange(0, value.length) else null
-    }
-    val masked = remember(inlineDoc, edits, value, revealedLine) {
-        maskDocument(inlineDoc, edits, value, revealedLine)
+    val masked = remember(inlineDoc, edits, value) {
+        maskDocument(inlineDoc, edits, value)
     }
     val transformation = remember(masked, markdownStyles) {
         MarkdownVisualTransformation(masked, markdownStyles)

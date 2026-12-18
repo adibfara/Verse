@@ -56,13 +56,8 @@ fun ExplorerDialogHost(
             onEvent = onEvent,
         )
 
-        is ExplorerDialog.NewFolder -> NamedDialog(
-            title = "New folder",
-            label = "Name",
-            value = dialog.name,
-            location = dialog.parent,
-            errorMessage = dialog.errorMessage,
-            confirmLabel = "Create",
+        is ExplorerDialog.NewFolder -> NewFolderDialog(
+            dialog = dialog,
             onEvent = onEvent,
         )
 
@@ -159,13 +154,105 @@ private fun NamedDialog(
 }
 
 @Composable
-private fun LocationRow(location: FilePath) {
+private fun NewFolderDialog(dialog: ExplorerDialog.NewFolder, onEvent: (ExplorerEvent) -> Unit) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
     val colors = VerseTheme.colors
+    val filteredParents = remember(dialog.parentQuery, dialog.availableParents) {
+        filterFolderOptions(dialog.availableParents, dialog.parentQuery)
+    }
+
+    VerseDialog(
+        title = "New folder",
+        onDismiss = { onEvent(ExplorerEvent.DismissDialog) },
+        actions = {
+            VerseButton(label = "Cancel", onClick = { onEvent(ExplorerEvent.DismissDialog) })
+            VerseButton(
+                label = "Create",
+                onClick = { onEvent(ExplorerEvent.ConfirmDialog) },
+                primary = true,
+            )
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm)) {
+            VerseText(
+                text = "Name",
+                style = VerseTheme.typography.uiLabel,
+                color = colors.textSecondary,
+            )
+            VerseTextField(
+                value = dialog.name,
+                onValueChange = { onEvent(ExplorerEvent.DialogNameChanged(it)) },
+                modifier = Modifier.fillMaxWidth(),
+                focusRequester = focusRequester,
+                onSubmit = { onEvent(ExplorerEvent.ConfirmDialog) },
+                selectAllOnMount = true,
+            )
+            VerseText(
+                text = "Location",
+                style = VerseTheme.typography.uiLabel,
+                color = colors.textSecondary,
+            )
+            LocationRow(
+                location = dialog.parent,
+                onClick = { onEvent(ExplorerEvent.ToggleNewFolderParentPicker) },
+                expanded = dialog.pickingParent,
+            )
+            if (dialog.pickingParent) {
+                VerseTextField(
+                    value = dialog.parentQuery,
+                    onValueChange = { onEvent(ExplorerEvent.NewFolderParentQueryChanged(it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "Search folders",
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = VerseTheme.sizes.dialogMaxListHeight)
+                        .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.small),
+                ) {
+                    items(items = filteredParents, key = { it.path.value }) { folder ->
+                        FolderOption(
+                            folder = folder,
+                            isSelected = folder.path == dialog.parent,
+                            onClick = { onEvent(ExplorerEvent.NewFolderParentSelected(folder.path)) },
+                        )
+                    }
+                }
+            }
+            dialog.errorMessage?.let {
+                VerseText(
+                    text = it,
+                    style = VerseTheme.typography.uiSmall,
+                    color = colors.danger,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationRow(
+    location: FilePath,
+    onClick: (() -> Unit)? = null,
+    expanded: Boolean = false,
+) {
+    val colors = VerseTheme.colors
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .background(colors.surfaceHover, VerseTheme.shapes.small)
+        .let { base ->
+            if (onClick != null) {
+                base
+                    .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.small)
+                    .clickable(onClick = onClick)
+            } else {
+                base
+            }
+        }
+        .padding(VerseTheme.spacing.sm)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surfaceHover, VerseTheme.shapes.small)
-            .padding(VerseTheme.spacing.sm),
+        modifier = rowModifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
     ) {
@@ -177,10 +264,34 @@ private fun LocationRow(location: FilePath) {
         )
         VerseText(
             text = if (location.isRoot) "Space root" else location.value,
+            modifier = Modifier.weight(1f),
             style = VerseTheme.typography.uiBody,
             color = colors.textPrimary,
             maxLines = 1,
         )
+        if (onClick != null) {
+            VerseText(
+                text = if (expanded) "Hide" else "Change",
+                style = VerseTheme.typography.uiSmall,
+                color = colors.accent,
+                maxLines = 1,
+            )
+            VerseIcon(
+                icon = if (expanded) VerseIcons.ChevronDown else VerseIcons.ChevronRight,
+                contentDescription = null,
+                tint = colors.textMuted,
+                size = VerseTheme.sizes.iconSmall,
+            )
+        }
+    }
+}
+
+private fun filterFolderOptions(folders: List<FileNode>, query: String): List<FileNode> {
+    if (query.isBlank()) return folders
+    return folders.filter { folder ->
+        folder.path.value.contains(query, ignoreCase = true) ||
+            folder.name.contains(query, ignoreCase = true) ||
+            (folder.path.isRoot && "Space root".contains(query, ignoreCase = true))
     }
 }
 
@@ -188,11 +299,7 @@ private fun LocationRow(location: FilePath) {
 private fun MoveDialog(dialog: ExplorerDialog.Move, onEvent: (ExplorerEvent) -> Unit) {
     val colors = VerseTheme.colors
     val filtered = remember(dialog.query, dialog.destinations) {
-        if (dialog.query.isBlank()) {
-            dialog.destinations
-        } else {
-            dialog.destinations.filter { it.path.value.contains(dialog.query, ignoreCase = true) }
-        }
+        filterFolderOptions(dialog.destinations, dialog.query)
     }
 
     VerseDialog(
@@ -273,7 +380,7 @@ private fun FolderOption(folder: FileNode, isSelected: Boolean, onClick: () -> U
             size = VerseTheme.sizes.iconSmall,
         )
         VerseText(
-            text = if (folder.path.isRoot) folder.name else folder.path.value,
+            text = if (folder.path.isRoot) "Space root (${folder.name})" else folder.path.value,
             style = VerseTheme.typography.uiBody,
             color = colors.textPrimary,
             maxLines = 1,

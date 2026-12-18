@@ -47,6 +47,8 @@ sealed interface FormatAction {
     data class InsertTextAt(val offset: Int, val text: String) : FormatAction
 
     data class InsertTable(val columns: Int = 2, val rows: Int = 2) : FormatAction
+
+    data object DeletePreviousWord : FormatAction
 }
 
 fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): TextEdit {
@@ -88,6 +90,9 @@ fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): T
     if (action is FormatAction.DuplicateLines) {
         return duplicateLinesEdit(text, selection)
     }
+    if (action is FormatAction.DeletePreviousWord) {
+        return deletePreviousWordEdit(text, selection)
+    }
     val splices = when (action) {
         is FormatAction.ToggleInline -> inlineSplices(text, action.range, action.format)
         is FormatAction.SetHeading -> headingSplices(text, action.offset, action.level)
@@ -104,6 +109,7 @@ fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): T
         is FormatAction.InsertText,
         is FormatAction.InsertTextAt,
         is FormatAction.InsertTable,
+        FormatAction.DeletePreviousWord,
         -> emptyList()
     }
     return applySplices(text, splices, selection)
@@ -974,3 +980,47 @@ private fun runBackward(text: String, from: Int, character: Char): Int {
     while (index > 0 && text[index - 1] == character) index--
     return from - index
 }
+
+private fun deletePreviousWordEdit(text: String, selection: MdRange): TextEdit {
+    if (selection.start != selection.end) {
+        val minOffset = minOf(selection.start, selection.end).coerceIn(0, text.length)
+        val maxOffset = maxOf(selection.start, selection.end).coerceIn(minOffset, text.length)
+        return TextEdit(text.removeRange(minOffset, maxOffset), MdRange(minOffset, minOffset))
+    }
+    val caret = selection.start.coerceIn(0, text.length)
+    if (caret == 0) return TextEdit(text, MdRange(0, 0))
+    if (text[caret - 1] == '\n') {
+        return TextEdit(text.removeRange(caret - 1, caret), MdRange(caret - 1, caret - 1))
+    }
+    val line = lineRangeAt(text, caret)
+    val markerRange = listMarkerCaretRange(text, line)
+    if (markerRange != null && caret in (markerRange.start + 1)..markerRange.end) {
+        val removeEnd = markerRange.end.coerceAtMost(text.length)
+        return TextEdit(
+            text.removeRange(markerRange.start, removeEnd),
+            MdRange(markerRange.start, markerRange.start),
+        )
+    }
+    val floor = if (markerRange != null && caret > markerRange.end) markerRange.end else line.start
+    var cursor = caret
+    while (cursor > floor && (text[cursor - 1] == ' ' || text[cursor - 1] == '\t')) {
+        cursor--
+    }
+    if (cursor > floor) {
+        if (isWordChar(text[cursor - 1])) {
+            while (cursor > floor && isWordChar(text[cursor - 1])) cursor--
+        } else {
+            while (
+                cursor > floor &&
+                !isWordChar(text[cursor - 1]) &&
+                text[cursor - 1] != ' ' &&
+                text[cursor - 1] != '\t'
+            ) {
+                cursor--
+            }
+        }
+    }
+    return TextEdit(text.removeRange(cursor, caret), MdRange(cursor, cursor))
+}
+
+private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'

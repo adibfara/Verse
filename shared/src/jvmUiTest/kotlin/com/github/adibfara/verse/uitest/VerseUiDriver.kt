@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -380,6 +381,7 @@ class VerseUiDriver(
         } else {
             uiTest.onNodeWithContentDescription(label)
         }
+        runCatching { node.performScrollTo() }
         clickNode(node)
         settle(100L)
     }
@@ -512,12 +514,7 @@ class VerseUiDriver(
 
     private fun currentMaskedDocument(state: EditorUiState) = run {
         val edits = maskEditsFor(state.document)
-        val revealedLine = if (state.mode == EditorMode.Live) {
-            lineRangeAt(state.value.text, state.value.selection.start)
-        } else {
-            null
-        }
-        maskDocument(state.document, edits, state.value.text, revealedLine)
+        maskDocument(state.document, edits, state.value.text)
     }
 
     private fun findCheckboxTarget(index: Int): CheckboxHitTarget {

@@ -16,6 +16,7 @@ import kotlinx.serialization.json.Json
 
 internal val VerseJson = Json {
     ignoreUnknownKeys = true
+    coerceInputValues = true
     encodeDefaults = true
     prettyPrint = true
     isLenient = true

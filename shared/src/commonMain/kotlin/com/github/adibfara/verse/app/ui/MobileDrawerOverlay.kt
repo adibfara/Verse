@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.github.adibfara.verse.core.designsystem.component.LocalBottomSheetDismiss
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
@@ -81,6 +82,11 @@ fun MobileDrawerPanel(
                 icon = VerseIcons.FilePlus,
                 contentDescription = "New note",
                 onClick = { onExplorerEvent(ExplorerEvent.RequestNewNote(null)) },
+            )
+            VerseIconButton(
+                icon = VerseIcons.FolderPlus,
+                contentDescription = "New folder",
+                onClick = { onExplorerEvent(ExplorerEvent.RequestNewFolder(null)) },
             )
             VerseIconButton(
                 icon = VerseIcons.MoreVertical,
@@ -281,6 +287,8 @@ private fun SpaceSwitcher(
         }
         if (expanded) {
             VerseBottomSheet(onDismiss = { expanded = false }) {
+                val dismissSheet = LocalBottomSheetDismiss.current
+                val closeSheet = { dismissSheet?.invoke() ?: run { expanded = false } }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     recentSpaces.forEach { recent ->
                         val isCurrent = recent.name == spaceName
@@ -288,7 +296,7 @@ private fun SpaceSwitcher(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    expanded = false
+                                    closeSheet()
                                     if (!isCurrent) onOpenSpace(recent)
                                 }
                                 .padding(
@@ -317,7 +325,7 @@ private fun SpaceSwitcher(
                                 icon = VerseIcons.Close,
                                 contentDescription = "Close ${recent.name}",
                                 onClick = {
-                                    expanded = false
+                                    closeSheet()
                                     onCloseSpace(recent)
                                 },
                             )

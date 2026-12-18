@@ -560,25 +560,12 @@ fun FrameWindowScope.MacMenuBar(
                     onClick = { onAction(DesktopMenuAction.SetEditorMode(EditorMode.Preview)) },
                 )
                 RadioButtonItem(
-                    text = "Live",
-                    selected = state.editorMode == EditorMode.Live,
-                    enabled = !state.settingsOpen && state.hasSpace && state.hasFile,
-                    onClick = { onAction(DesktopMenuAction.SetEditorMode(EditorMode.Live)) },
-                )
-                RadioButtonItem(
                     text = "Raw",
                     selected = state.editorMode == EditorMode.Raw,
                     enabled = !state.settingsOpen && state.hasSpace && state.hasFile,
                     onClick = { onAction(DesktopMenuAction.SetEditorMode(EditorMode.Raw)) },
                 )
             }
-            CommandItem(
-                text = "Toggle Live / Preview",
-                command = Commands.ToggleLivePreview,
-                state = state,
-                enabled = state.hasSpace && state.hasFile,
-                onAction = onAction,
-            )
             CommandItem(
                 text = "Toggle Raw Mode",
                 command = Commands.ToggleRawMode,

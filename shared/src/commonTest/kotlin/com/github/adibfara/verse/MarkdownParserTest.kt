@@ -192,7 +192,7 @@ class MarkdownParserTest {
     fun setextHeadingUnderlineMarkersAreHiddenInPreview() {
         val text = "Main Title\n==========\n\nSub Title\n---------\n"
         val document = parser.parse(text)
-        val masked = buildMaskedText(text, maskEditsFor(document), null).transformedText
+        val masked = buildMaskedText(text, maskEditsFor(document)).transformedText
         assertEquals("Main Title\n\nSub Title\n", masked)
     }
 
@@ -200,10 +200,10 @@ class MarkdownParserTest {
     fun setextHeadingAtEofAndIndentedUnderlineHidesWithoutExtraLine() {
         val eofText = "Title\n====="
         val eofDoc = parser.parse(eofText)
-        assertEquals("Title", buildMaskedText(eofText, maskEditsFor(eofDoc), null).transformedText)
+        assertEquals("Title", buildMaskedText(eofText, maskEditsFor(eofDoc)).transformedText)
 
         val indentedText = "Title\n   =====\nNext"
         val indentedDoc = parser.parse(indentedText)
-        assertEquals("Title\nNext", buildMaskedText(indentedText, maskEditsFor(indentedDoc), null).transformedText)
+        assertEquals("Title\nNext", buildMaskedText(indentedText, maskEditsFor(indentedDoc)).transformedText)
     }
 }

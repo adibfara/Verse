@@ -40,7 +40,7 @@ fun warmUpCoreClassesForCds() {
     val parser = MarkdownParser()
     val sample = "# Heading\n\n- [ ] Task with **bold** and *italic* and `code` and [[Link]]\n\n> Quote\n"
     val doc = parser.parse(sample, includeBlocks = false)
-    buildMaskedText(doc.text, maskEditsFor(doc), revealedLine = null)
+    buildMaskedText(doc.text, maskEditsFor(doc))
     CommandRegistry()
     VerseTypography()
 }

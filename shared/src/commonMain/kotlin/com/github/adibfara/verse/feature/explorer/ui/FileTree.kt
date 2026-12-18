@@ -86,9 +86,6 @@ fun FileTree(
 ) {
     val colors = VerseTheme.colors
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
-    val listState = rememberLazyListState()
-    var listOrigin by remember { mutableStateOf(Offset.Zero) }
-
     val favoritesFilterActive = state.favoritesFilterEnabled && !showListModes
     val listMode = if (showListModes) state.listMode else ExplorerListMode.All
     val visibleRows = if (favoritesFilterActive) {
@@ -97,16 +94,36 @@ fun FileTree(
         state.rows
     }
 
+    val initialSelectedIndex = remember {
+        if (listMode == ExplorerListMode.All && state.selectedPath != null) {
+            val found = visibleRows.indexOfFirst { it.node.path == state.selectedPath }
+            if (found >= 0) (found - 2).coerceAtLeast(0) else 0
+        } else {
+            0
+        }
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialSelectedIndex)
+    var listOrigin by remember { mutableStateOf(Offset.Zero) }
+
     if (showListModes) {
         LaunchedEffect(Unit) { onEvent(ExplorerEvent.RefreshList) }
     }
 
     val latestVisibleRows by rememberUpdatedState(visibleRows)
+    var hasScrolledOnce by remember(listMode) { mutableStateOf(false) }
     LaunchedEffect(state.selectedPath, listMode) {
         if (listMode != ExplorerListMode.All) return@LaunchedEffect
         val target = state.selectedPath ?: return@LaunchedEffect
         val index = latestVisibleRows.indexOfFirst { it.node.path == target }
-        if (index >= 0) listState.animateScrollToItem(index)
+        if (index >= 0) {
+            val paddedIndex = (index - 2).coerceAtLeast(0)
+            if (!hasScrolledOnce) {
+                hasScrolledOnce = true
+                listState.scrollToItem(paddedIndex)
+            } else {
+                listState.animateScrollToItem(paddedIndex)
+            }
+        }
     }
 
     Column(modifier = modifier.fillMaxSize().background(colors.sidebar)) {

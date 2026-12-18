@@ -48,6 +48,12 @@ sealed interface ExplorerEvent {
 
     data class MoveDestinationSelected(val path: FilePath) : ExplorerEvent
 
+    data object ToggleNewFolderParentPicker : ExplorerEvent
+
+    data class NewFolderParentQueryChanged(val query: String) : ExplorerEvent
+
+    data class NewFolderParentSelected(val path: FilePath) : ExplorerEvent
+
     data object ConfirmDialog : ExplorerEvent
 
     data object DismissDialog : ExplorerEvent

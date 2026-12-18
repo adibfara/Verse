@@ -19,7 +19,7 @@ class MarkdownSpacingTest {
     private val parser = MarkdownParser()
 
     private fun spacingFor(text: String) =
-        analyzeLineSpacing(maskDocument(parser.parse(text), maskEditsFor(parser.parse(text)), text, null))
+        analyzeLineSpacing(maskDocument(parser.parse(text), maskEditsFor(parser.parse(text)), text))
 
     @Test
     fun headingClassificationMatchesLevelsOneThroughSix() {
@@ -58,7 +58,7 @@ class MarkdownSpacingTest {
     fun lineSpecsPartitionTransformedTextWithoutGapsOrOverlaps() {
         val text = "# Title\n\nParagraph text\n\n- item 1\n  - nested\n\n> quote\n\n---\n"
         val doc = parser.parse(text)
-        val masked = maskDocument(doc, maskEditsFor(doc), text, null)
+        val masked = maskDocument(doc, maskEditsFor(doc), text)
         val specs = analyzeLineSpacing(masked)
 
         assertTrue(specs.isNotEmpty())
@@ -193,7 +193,7 @@ class MarkdownSpacingTest {
     fun collapseBlankLinesRemovesInterBlockBlankLinesWhilePreservingCodeAndTrailingNewlines() {
         val text = "# H1\n\n\nParagraph\n\n\n## H2\n\n\n### H3\n\n* item 1\n\n* item 2\n\n1. step 1\n\n```kotlin\nval a = 1\n\nval b = 2\n```\n\n"
         val doc = parser.parse(text)
-        val masked = maskDocument(doc, maskEditsFor(doc, collapseBlankLines = true), text, null)
+        val masked = maskDocument(doc, maskEditsFor(doc, collapseBlankLines = true), text)
         val specs = analyzeLineSpacing(masked)
 
         assertFalse(specs.dropLast(1).any { it.blockKind == SpacingBlockKind.Blank && !isCodeLine(masked.mask.transformedText, it) })

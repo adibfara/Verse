@@ -88,6 +88,7 @@ internal fun FormatPopup(
     state: FormatPopupState,
     onAction: (FormatAction) -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
+    onInsertLink: (() -> Unit)? = null,
 ) {
     val gap = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
     val provider = remember(state.anchor, gap) { AnchorPositionProvider(state.anchor, gap) }
@@ -125,6 +126,7 @@ internal fun FormatPopup(
                     state = state,
                     onAction = onAction,
                     onOpenLink = onOpenLink,
+                    onInsertLink = onInsertLink,
                 )
                 FormatPopupKind.LineMarker -> LineMarkerButtons(state = state, onAction = onAction)
             }
@@ -137,6 +139,7 @@ internal fun InlineFormatButtons(
     state: FormatPopupState,
     onAction: (FormatAction) -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
+    onInsertLink: (() -> Unit)? = null,
 ) {
     val typography = VerseTheme.typography
     val colors = VerseTheme.colors
@@ -209,6 +212,8 @@ internal fun InlineFormatButtons(
         onClick = {
             if (state.isLink && state.linkRange != null) {
                 editingLink = true
+            } else if (onInsertLink != null) {
+                onInsertLink()
             } else {
                 onAction(FormatAction.ToggleLink(state.range))
             }

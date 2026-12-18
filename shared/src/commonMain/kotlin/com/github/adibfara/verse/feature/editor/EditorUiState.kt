@@ -24,7 +24,7 @@ data class EditorUiState(
     val path: FilePath? = null,
     val breadcrumb: List<String> = emptyList(),
     val kind: FileKind = FileKind.Markdown,
-    val mode: EditorMode = EditorMode.Live,
+    val mode: EditorMode = EditorMode.Preview,
     val value: TextFieldValue = TextFieldValue(),
     val document: MdDocument = MdDocument.Empty,
     val absolutePath: String = "",
@@ -64,7 +64,6 @@ sealed interface EditorEvent {
     data class ReplaceRange(val range: MdRange, val replacement: String) : EditorEvent
     data class SetIcon(val icon: String?) : EditorEvent
     data class SetMode(val mode: EditorMode) : EditorEvent
-    data object ToggleLivePreview : EditorEvent
     data object ToggleRawMode : EditorEvent
     data object Save : EditorEvent
     data class ToggleTask(val range: MdRange, val checked: Boolean) : EditorEvent

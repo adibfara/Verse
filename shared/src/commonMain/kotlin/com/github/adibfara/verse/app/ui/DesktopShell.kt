@@ -534,6 +534,7 @@ private fun TopBar(
                     EditorOverflowAction.Rename -> onEditorRequestRename()
                     EditorOverflowAction.Move -> onEditorRequestMove()
                     EditorOverflowAction.CopyPath -> onEditorCopyPath()
+                    EditorOverflowAction.CopyContent -> Unit
                     EditorOverflowAction.Share -> Unit
                     EditorOverflowAction.Delete -> onEditorRequestDelete()
                 }

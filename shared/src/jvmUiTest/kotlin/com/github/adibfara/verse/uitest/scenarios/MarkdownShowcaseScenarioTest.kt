@@ -58,21 +58,6 @@ class MarkdownShowcaseScenarioTest {
                 step("$prefix-$stem-preview")
             }
 
-            env.tabsViewModel.onEvent(TabsEvent.OpenPath(FilePath("02-emphasis-and-inline.md")))
-            settle(150L)
-            setEditorMode(EditorMode.Live)
-            moveCaret(editorText.indexOf("Bold stars"))
-            settle(150L)
-            assertEquals(EditorMode.Live, env.editorViewModel.state.value.mode)
-            step("$prefix-13-live-emphasis")
-
-            env.tabsViewModel.onEvent(TabsEvent.OpenPath(FilePath("09-tables-basic-and-formatted.md")))
-            settle(150L)
-            setEditorMode(EditorMode.Live)
-            settle(150L)
-            assertEquals(EditorMode.Live, env.editorViewModel.state.value.mode)
-            step("$prefix-14-live-tables")
-
             env.tabsViewModel.onEvent(TabsEvent.OpenPath(FilePath("09-tables-basic-and-formatted.md")))
             settle(150L)
             setEditorMode(EditorMode.Raw)

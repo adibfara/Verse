@@ -29,6 +29,9 @@ sealed interface ExplorerDialog {
     data class NewFolder(
         val parent: FilePath,
         val name: String,
+        val parentQuery: String = "",
+        val availableParents: List<FileNode> = emptyList(),
+        val pickingParent: Boolean = false,
         val errorMessage: String? = null,
     ) : ExplorerDialog
 

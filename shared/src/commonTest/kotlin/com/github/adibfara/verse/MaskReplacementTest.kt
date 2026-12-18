@@ -7,6 +7,7 @@ import com.github.adibfara.verse.core.markdown.MaskEdit
 import com.github.adibfara.verse.core.markdown.buildMaskedText
 import com.github.adibfara.verse.core.markdown.lineRangeAt
 import com.github.adibfara.verse.core.markdown.listMarkerCaretRange
+import com.github.adibfara.verse.core.markdown.maskDocument
 import com.github.adibfara.verse.core.markdown.maskEditsFor
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,86 +29,85 @@ class MaskReplacementTest {
 
     private val parser = MarkdownParser()
 
-    private fun maskedWith(text: String, revealedLine: com.github.adibfara.verse.core.markdown.MdRange?) =
+    private fun maskedWith(text: String) =
         parser.parse(text).let { document ->
             buildMaskedText(
                 text = text,
                 edits = document.markers.map { MaskEdit(it, "") } + document.decorations,
-                revealedLine = revealedLine,
             )
         }
 
     private val box = TaskBoxPlaceholder
+    private val nbsp = '\u00A0'
 
     @Test
     fun bulletsAndCheckboxesReserveIdenticalPlaceholderWidth() {
-        val masked = maskedWith("- bullet\n- [ ] open\n- [x] done\n", null)
-        assertEquals(" $box  bullet\n $box  open\n $box  done\n", masked.transformedText)
+        val masked = maskedWith("- bullet\n- [ ] open\n- [x] done\n")
+        assertEquals("$nbsp$box$nbsp bullet\n$nbsp$box$nbsp open\n$nbsp$box$nbsp done\n", masked.transformedText)
     }
 
     @Test
     fun taskItemsDropTheBulletBehindTheCheckbox() {
-        val masked = maskedWith("- [ ] open\n", null)
-        assertEquals(" $box  open\n", masked.transformedText)
+        val masked = maskedWith("- [ ] open\n")
+        assertEquals("$nbsp$box$nbsp open\n", masked.transformedText)
     }
 
     @Test
     fun openAndDoneTasksReserveIdenticalWidth() {
-        val open = maskedWith("- [ ] same\n", null).transformedText
-        val done = maskedWith("- [x] same\n", null).transformedText
+        val open = maskedWith("- [ ] same\n").transformedText
+        val done = maskedWith("- [x] same\n").transformedText
         assertEquals(open, done, "toggling a task must not reflow its line")
     }
 
     @Test
     fun indentedTaskItemsKeepTheirIndentation() {
-        val masked = maskedWith("- parent\n    - [x] child\n", null)
+        val masked = maskedWith("- parent\n    - [x] child\n")
         val childLine = masked.transformedText.lines()[1]
         assertTrue(childLine.startsWith(" "), "indentation was dropped: \"$childLine\"")
-        assertEquals("$box  child", childLine.dropWhile { it == ' ' })
+        assertEquals("$nbsp$box$nbsp child", childLine.dropWhile { it == ' ' })
     }
 
     @Test
     fun shortOrderedListsReserveIdenticalPlaceholderWidth() {
-        val masked = maskedWith("1. first\n2. second\n100. wide\n", null)
-        assertEquals(" $box  first\n $box  second\n100. wide\n", masked.transformedText)
+        val masked = maskedWith("1. first\n2. second\n100. wide\n")
+        assertEquals("$nbsp$box$nbsp first\n$nbsp$box$nbsp second\n100. wide\n", masked.transformedText)
     }
 
     @Test
-    fun caretLineKeepsRawMarkdown() {
-        val text = "- [ ] open\n- [x] done\n"
-        val masked = maskedWith(text, lineRangeAt(text, 2))
-        assertTrue(masked.transformedText.startsWith("- [ ] open"))
-        assertTrue(masked.transformedText.contains("$box  done"))
+    fun emptyBulletKeepsNonCollapsiblePrefixAndMapsCaretAfterBullet() {
+        val text = "- "
+        val doc = parser.parse(text)
+        val masked = maskDocument(doc, maskEditsFor(doc), text)
+        assertEquals("$nbsp$box$nbsp ", masked.mask.transformedText)
+        assertEquals(4, masked.mask.originalToTransformed(2))
     }
 
     @Test
     fun mappingStaysMonotonicAndInBoundsAcrossCorpus() {
         corpus.forEach { text ->
-            for (caret in 0..text.length) {
-                val mask = maskedWith(text, lineRangeAt(text, caret))
-                val transformedLength = mask.transformedText.length
+            val mask = maskedWith(text)
+            val transformedLength = mask.transformedText.length
 
-                var previous = -1
-                for (offset in 0..text.length) {
-                    val mapped = mask.originalToTransformed(offset)
-                    assertTrue(
-                        mapped in 0..transformedLength,
-                        "forward out of bounds at $offset in <$text>",
-                    )
-                    assertTrue(mapped >= previous, "forward not monotonic at $offset in <$text>")
-                    previous = mapped
-                }
+            var previous = -1
+            for (offset in 0..text.length) {
+                val mapped = mask.originalToTransformed(offset)
+                assertTrue(
+                    mapped in 0..transformedLength,
+                    "forward out of bounds at $offset in <$text>",
+                )
+                assertTrue(mapped >= previous, "forward not monotonic at $offset in <$text>")
+                previous = mapped
+            }
 
-                var previousBack = -1
-                for (offset in 0..transformedLength) {
-                    val mapped = mask.transformedToOriginal(offset)
-                    assertTrue(
-                        mapped in 0..text.length,
-                        "backward out of bounds at $offset in <$text>",
-                    )
-                    assertTrue(mapped >= previousBack, "backward not monotonic at $offset in <$text>")
-                    previousBack = mapped
-                }
+            var previousBack = -1
+            for (offset in 0..transformedLength) {
+                val mapped = mask.transformedToOriginal(offset)
+                assertTrue(
+                    mapped in 0..text.length,
+                    "backward out of bounds at $offset in <$text>",
+                )
+                assertTrue(mapped >= previousBack, "backward not monotonic at $offset in <$text>")
+                previousBack = mapped
             }
         }
     }
@@ -122,7 +122,6 @@ class MaskReplacementTest {
                 MaskEdit(com.github.adibfara.verse.core.markdown.MdRange(1, 5), "X"),
                 MaskEdit(com.github.adibfara.verse.core.markdown.MdRange(2, 5), "☐"),
             ),
-            revealedLine = null,
         )
         assertEquals("• ☐ task", mask.transformedText)
         assertEquals(text.length, mask.transformedToOriginal(mask.transformedText.length))
@@ -132,14 +131,14 @@ class MaskReplacementTest {
     fun deletingVisualSelectionAcrossCheckboxesRemovesFullPrefixWithNoLeftoverDash() {
         val multiTasks = "- [ ] first\n- [ ] second"
         val multiDoc = parser.parse(multiTasks)
-        val multiMask = buildMaskedText(multiTasks, maskEditsFor(multiDoc), null)
+        val multiMask = buildMaskedText(multiTasks, maskEditsFor(multiDoc))
         val multiStart = multiMask.transformedToOriginal(0)
         val multiEnd = multiMask.transformedToOriginal(multiMask.transformedText.length)
         assertEquals("", multiTasks.removeRange(multiStart, multiEnd))
 
         val withIntro = "Intro\n- [ ] first\n- [ ] second"
         val introDoc = parser.parse(withIntro)
-        val introMask = buildMaskedText(withIntro, maskEditsFor(introDoc), null)
+        val introMask = buildMaskedText(withIntro, maskEditsFor(introDoc))
         val secondLineVisualStart = introMask.originalToTransformed(withIntro.indexOf("- [ ] first"))
         val sliceStart = introMask.transformedToOriginal(secondLineVisualStart)
         val sliceEnd = introMask.transformedToOriginal(introMask.transformedText.length)
@@ -147,7 +146,7 @@ class MaskReplacementTest {
 
         val orderedTasks = "1. [ ] first\n2. [ ] second"
         val orderedDoc = parser.parse(orderedTasks)
-        val orderedMask = buildMaskedText(orderedTasks, maskEditsFor(orderedDoc), null)
+        val orderedMask = buildMaskedText(orderedTasks, maskEditsFor(orderedDoc))
         val orderedStart = orderedMask.transformedToOriginal(0)
         val orderedEnd = orderedMask.transformedToOriginal(orderedMask.transformedText.length)
         assertEquals("", orderedTasks.removeRange(orderedStart, orderedEnd))

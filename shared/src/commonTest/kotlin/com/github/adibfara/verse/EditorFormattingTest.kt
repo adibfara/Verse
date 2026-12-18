@@ -149,7 +149,6 @@ class EditorFormattingTest {
             document = document,
             edits = maskEditsFor(document),
             text = state.value.text,
-            revealedLine = null,
         ).mask.transformedText
     }
 
@@ -176,7 +175,7 @@ class EditorFormattingTest {
         val parser = MarkdownParser()
         fun rendered(text: String): String {
             val document = parser.parse(text)
-            return maskDocument(document, maskEditsFor(document), text, revealedLine = null).mask.transformedText
+            return maskDocument(document, maskEditsFor(document), text).mask.transformedText
         }
         assertEquals("", rendered("# "))
         assertEquals("", rendered("###### "))
@@ -194,12 +193,12 @@ class EditorFormattingTest {
         val state = stateAfter("- milk", FormatAction.SetLineMarker(LineMarkerKind.Task))
         assertEquals("- [ ] milk", state.value.text)
         assertEquals(state.value.text, state.document.text)
-        assertEquals(" $TaskBoxPlaceholder  milk", renderedTextOf(state))
+        assertEquals("\u00A0$TaskBoxPlaceholder\u00A0 milk", renderedTextOf(state))
     }
 
     @Test
     fun switchingACheckboxToABulletRendersTheAlignedPlaceholder() {
-        assertRenders("- [x] milk", FormatAction.SetLineMarker(LineMarkerKind.Bullet), " $TaskBoxPlaceholder  milk")
+        assertRenders("- [x] milk", FormatAction.SetLineMarker(LineMarkerKind.Bullet), "\u00A0$TaskBoxPlaceholder\u00A0 milk")
     }
 
     @Test

@@ -21,7 +21,7 @@ class DesktopMenuBridgeTest {
             isEditable = true,
             isMarkdown = true,
             canUndo = true,
-            editorMode = EditorMode.Live,
+            editorMode = EditorMode.Preview,
             sidebarVisible = false,
             isDarkTheme = true,
         )

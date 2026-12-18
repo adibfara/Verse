@@ -98,7 +98,6 @@ data class VerseSizes(
     val switchPadding: Dp = 2.dp,
     val tooltipOffset: Dp = 6.dp,
     val explorerActiveIndicatorWidth: Dp = 2.5.dp,
-    val dirtyDotSize: Dp = 6.dp,
     val tableCellMinWidth: Dp = 72.dp,
     val tableCellMaxWidth: Dp = 280.dp,
     val tableControlSize: Dp = 22.dp,

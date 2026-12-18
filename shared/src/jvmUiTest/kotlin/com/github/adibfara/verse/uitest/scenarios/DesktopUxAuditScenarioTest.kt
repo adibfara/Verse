@@ -48,12 +48,12 @@ class DesktopUxAuditScenarioTest {
         step("03-workspace-light-preview")
 
         env.workspaceViewModel.toggleTheme(currentlyDark = false)
-        setEditorMode(EditorMode.Live)
+        setEditorMode(EditorMode.Preview)
         tapEditor()
         val targetStart = editorText.indexOf("every interaction")
         selectRange(targetStart, targetStart + "every interaction".length)
         advanceTime(700L)
-        step("04-live-mode-format-popup")
+        step("04-preview-mode-format-popup")
 
         setEditorMode(EditorMode.Raw)
         env.editorViewModel.onEvent(EditorEvent.OpenFind(showReplace = true))

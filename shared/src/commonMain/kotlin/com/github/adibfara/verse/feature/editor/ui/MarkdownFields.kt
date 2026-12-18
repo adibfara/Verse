@@ -1,6 +1,7 @@
 package com.github.adibfara.verse.feature.editor.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -79,6 +81,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -116,10 +119,13 @@ import com.github.adibfara.verse.core.markdown.specialSpanAt
 import com.github.adibfara.verse.core.persistence.LinkPasteStyle
 import com.github.adibfara.verse.core.platform.ImeBufferMirror
 import com.github.adibfara.verse.core.platform.ListAwareImeInput
+import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.core.platform.rememberImeBottomPx
 import com.github.adibfara.verse.feature.editor.PastedLinkPrompt
 import com.github.adibfara.verse.feature.editor.RevealRequest
 import com.github.adibfara.verse.feature.viewer.ui.LocalSpaceImageLoader
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -161,11 +167,13 @@ fun RenderedMarkdownField(
     onDismissPastedLinkPrompt: (() -> Unit)? = null,
     dragPointerInRoot: Offset? = null,
     onUpdateDropOffset: ((Int?) -> Unit)? = null,
+    scrollState: ScrollState? = null,
+    fieldTopPx: () -> Float = { 0f },
+    onInsertLink: (() -> Unit)? = null,
 ) {
     MaskedMarkdownField(
         value = value,
         document = document,
-        revealedLine = null,
         onValueChange = onValueChange,
         onImeFixup = onImeFixup,
         onToggleTask = onToggleTask,
@@ -190,69 +198,9 @@ fun RenderedMarkdownField(
         onDismissPastedLinkPrompt = onDismissPastedLinkPrompt,
         dragPointerInRoot = dragPointerInRoot,
         onUpdateDropOffset = onUpdateDropOffset,
-    )
-}
-
-@Composable
-fun LiveMarkdownField(
-    value: TextFieldValue,
-    document: MdDocument,
-    onValueChange: (TextFieldValue) -> Unit,
-    onImeFixup: (TextFieldValue) -> Unit = onValueChange,
-    onToggleTask: (MdRange, Boolean) -> Unit,
-    onOpenLink: (String) -> Unit,
-    onFormat: (FormatAction) -> Unit,
-    onBackspaceAtStart: (() -> Unit)? = null,
-    focusRequester: FocusRequester? = null,
-    showFormatPopup: Boolean = true,
-    readOnly: Boolean = false,
-    continueLists: Boolean = true,
-    revealRequest: RevealRequest? = null,
-    viewportHeight: Dp = Dp.Unspecified,
-    modifier: Modifier = Modifier,
-    onUndo: (() -> Unit)? = null,
-    onRedo: (() -> Unit)? = null,
-    findMatches: List<IntRange> = emptyList(),
-    activeFindMatchIndex: Int = -1,
-    viewportTopPx: () -> Float = { 0f },
-    onPaste: (() -> Unit)? = null,
-    pastedLinkPrompt: PastedLinkPrompt? = null,
-    onChangePastedLinkStyle: ((LinkPasteStyle) -> Unit)? = null,
-    onDismissPastedLinkPrompt: (() -> Unit)? = null,
-    dragPointerInRoot: Offset? = null,
-    onUpdateDropOffset: ((Int?) -> Unit)? = null,
-) {
-    val revealedLine = remember(value.text, value.selection.start) {
-        lineRangeAt(value.text, value.selection.start)
-    }
-    MaskedMarkdownField(
-        value = value,
-        document = document,
-        revealedLine = revealedLine,
-        onValueChange = onValueChange,
-        onImeFixup = onImeFixup,
-        onToggleTask = onToggleTask,
-        onOpenLink = onOpenLink,
-        onFormat = onFormat,
-        onBackspaceAtStart = onBackspaceAtStart,
-        focusRequester = focusRequester,
-        showFormatPopup = showFormatPopup,
-        readOnly = readOnly,
-        continueLists = continueLists,
-        revealRequest = revealRequest,
-        viewportHeight = viewportHeight,
-        modifier = modifier,
-        onUndo = onUndo,
-        onRedo = onRedo,
-        findMatches = findMatches,
-        activeFindMatchIndex = activeFindMatchIndex,
-        viewportTopPx = viewportTopPx,
-        onPaste = onPaste,
-        pastedLinkPrompt = pastedLinkPrompt,
-        onChangePastedLinkStyle = onChangePastedLinkStyle,
-        onDismissPastedLinkPrompt = onDismissPastedLinkPrompt,
-        dragPointerInRoot = dragPointerInRoot,
-        onUpdateDropOffset = onUpdateDropOffset,
+        scrollState = scrollState,
+        fieldTopPx = fieldTopPx,
+        onInsertLink = onInsertLink,
     )
 }
 
@@ -261,7 +209,6 @@ fun LiveMarkdownField(
 private fun MaskedMarkdownField(
     value: TextFieldValue,
     document: MdDocument,
-    revealedLine: MdRange?,
     onValueChange: (TextFieldValue) -> Unit,
     onImeFixup: (TextFieldValue) -> Unit,
     onToggleTask: (MdRange, Boolean) -> Unit,
@@ -286,6 +233,9 @@ private fun MaskedMarkdownField(
     onDismissPastedLinkPrompt: (() -> Unit)? = null,
     dragPointerInRoot: Offset? = null,
     onUpdateDropOffset: ((Int?) -> Unit)? = null,
+    scrollState: ScrollState? = null,
+    fieldTopPx: () -> Float = { 0f },
+    onInsertLink: (() -> Unit)? = null,
 ) {
     val styles = rememberMarkdownStyles()
     val colors = VerseTheme.colors
@@ -293,12 +243,11 @@ private fun MaskedMarkdownField(
     val codeBlockCornerRadius = VerseTheme.sizes.codeBlockCornerRadius
     val clipboard = LocalClipboardManager.current
     val imageLoader = LocalSpaceImageLoader.current
-    val reflowSoftBreaks = revealedLine == null
-    val edits = remember(document, reflowSoftBreaks) {
-        maskEditsFor(document, reflowSoftBreaks = reflowSoftBreaks)
+    val edits = remember(document) {
+        maskEditsFor(document, reflowSoftBreaks = true)
     }
-    val masked = remember(document, edits, value.text, revealedLine) {
-        maskDocument(document, edits, value.text, revealedLine)
+    val masked = remember(document, edits, value.text) {
+        maskDocument(document, edits, value.text)
     }
     val imageTargets = remember(masked.images) {
         masked.images.map { it.target }.distinct()
@@ -326,6 +275,7 @@ private fun MaskedMarkdownField(
     val column = remember { CaretColumn() }
     val lastCaret = remember { mutableStateOf(value.selection.start) }
     val tapCaret = remember { mutableStateOf<Int?>(null) }
+    val lastPointerTap = remember { mutableStateOf(false) }
     val copiedBlockStart = remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(copiedBlockStart.value) {
         if (copiedBlockStart.value != null) {
@@ -348,7 +298,6 @@ private fun MaskedMarkdownField(
     val currentActiveMatch = rememberUpdatedState(activeFindMatchIndex)
     val currentViewportTop = rememberUpdatedState(viewportTopPx)
     val currentInlineImages = rememberUpdatedState(loadedInlineImages)
-    val currentRevealedLine = rememberUpdatedState(revealedLine)
 
     val overTarget = remember { mutableStateOf(false) }
     val taps = remember(column, readOnly) {
@@ -358,7 +307,10 @@ private fun MaskedMarkdownField(
                 layoutOf = { layout.value },
                 column = column,
                 toggleOnText = readOnly,
-                onTapOffset = { tapCaret.value = it },
+                onTapOffset = {
+                    tapCaret.value = it
+                    lastPointerTap.value = true
+                },
                 onToggleTask = { range, checked -> currentToggleTask.value(range, checked) },
                 onOpenLink = { target -> currentOpenLink.value(target) },
                 onCopyCode = { block ->
@@ -420,7 +372,6 @@ private fun MaskedMarkdownField(
             checkPainter = checkPainter,
             copiedBlockStartOf = { copiedBlockStart.value },
             inlineImagesOf = { currentInlineImages.value },
-            revealedLineOf = { currentRevealedLine.value },
             labelStyle = labelStyle,
             listMarkerStyle = editorBody,
             codeBlockCornerRadius = codeBlockCornerRadius,
@@ -485,6 +436,9 @@ private fun MaskedMarkdownField(
                     valueOf = { currentValue.value },
                     onFormat = { action -> currentFormat.value(action) },
                 )
+                .deletePreviousWordKey(
+                    onDeletePreviousWord = { currentFormat.value(FormatAction.DeletePreviousWord) },
+                )
         }
     }
     val topKeys = remember {
@@ -514,10 +468,9 @@ private fun MaskedMarkdownField(
     val cursorBrush = remember(colors) { SolidColor(colors.caret) }
 
     val caretMargin = with(density) { VerseTheme.spacing.xl.toPx() }
+    val bodyLineHeightPx = editorBody.lineHeightPx(density)
     val keyboardInset = rememberImeBottomPx()
     val bringCaretIntoView = remember { BringIntoViewRequester() }
-    val lastBroughtCaret = remember { mutableStateOf<Pair<Int, Int>?>(value.selection.end to keyboardInset) }
-    val lastReveal = remember { mutableStateOf<Int?>(null) }
     val highlight = remember { RevealHighlight() }
     val highlightScope = rememberCoroutineScope()
     var isFocused by remember { mutableStateOf(false) }
@@ -533,28 +486,25 @@ private fun MaskedMarkdownField(
         }
     }
     val activeCaret = value.selection.end
-    LaunchedEffect(activeCaret, layout.value, keyboardInset, revealRequest, isFocused) {
-        val result = layout.value ?: return@LaunchedEffect
-        val key = activeCaret to keyboardInset
-        val reveal = revealRequest?.takeIf {
-            it.id != lastReveal.value && it.offset == activeCaret && viewportPx > 0f
-        }
-        if (reveal != null) {
-            val caret = caretBoundsOf(masked, result, activeCaret, caretMargin)
-            val line = lineRangeAt(value.text, activeCaret)
-            highlightScope.launch { highlight.breathe(line) }
-            bringCaretIntoView.bringIntoView(caret.copy(bottom = caret.top + viewportPx))
-            lastReveal.value = reveal.id
-            lastBroughtCaret.value = key
-            return@LaunchedEffect
-        }
-        if (!isFocused && keyboardInset <= 0) return@LaunchedEffect
-        if (lastBroughtCaret.value == key) return@LaunchedEffect
-        lastBroughtCaret.value = key
-        bringCaretIntoView.bringIntoView(
-            caretBoundsOf(masked, result, activeCaret, caretMargin),
-        )
-    }
+    CaretScrollTracker(
+        activeCaret = activeCaret,
+        transformedCaret = masked.mask.originalToTransformed(activeCaret),
+        expectedText = masked.mask.transformedText,
+        originalText = value.text,
+        layout = layout.value,
+        viewportPx = viewportPx,
+        keyboardInset = keyboardInset,
+        revealRequest = revealRequest,
+        isFocused = isFocused,
+        scrollState = scrollState,
+        fieldTopPx = fieldTopPx,
+        caretMargin = caretMargin,
+        bodyLineHeightPx = bodyLineHeightPx,
+        lastPointerTap = lastPointerTap,
+        bringCaretIntoView = bringCaretIntoView,
+        highlight = highlight,
+        highlightScope = highlightScope,
+    )
 
     val imeMirror = remember { ImeBufferMirror() }
     SideEffect { imeMirror.update(value.text, value.selection.start, value.selection.end) }
@@ -587,13 +537,13 @@ private fun MaskedMarkdownField(
                     if (next.text != value.text) {
                         column.x = null
                         tapCaret.value = null
+                        lastPointerTap.value = false
                     }
                     val snapped = snapListMarkerCaret(
                         next = next,
                         previousCaret = lastCaret.value,
                         tapOffset = tapCaret.value,
                         masked = currentMasked.value,
-                        revealedLine = revealedLine,
                     )
                     tapCaret.value = null
                     lastCaret.value = snapped.selection.start
@@ -638,7 +588,13 @@ private fun MaskedMarkdownField(
                     .then(editingKeys)
                     .then(caretKeys)
                     .then(listKeys)
-                    .then(topKeys),
+                    .then(topKeys)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) {
+                            lastPointerTap.value = false
+                        }
+                        false
+                    },
                 textStyle = textStyle,
                 cursorBrush = cursorBrush,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -655,6 +611,7 @@ private fun MaskedMarkdownField(
             showFormatPopup = showFormatPopup,
             onFormat = onFormat,
             onOpenLink = onOpenLink,
+            onInsertLink = onInsertLink,
             pastedLinkPrompt = pastedLinkPrompt,
             onChangePastedLinkStyle = onChangePastedLinkStyle,
             onDismissPastedLinkPrompt = onDismissPastedLinkPrompt,
@@ -670,6 +627,7 @@ private fun MarkdownOverlays(
     showFormatPopup: Boolean,
     onFormat: (FormatAction) -> Unit,
     onOpenLink: (String) -> Unit,
+    onInsertLink: (() -> Unit)? = null,
     pastedLinkPrompt: PastedLinkPrompt? = null,
     onChangePastedLinkStyle: ((LinkPasteStyle) -> Unit)? = null,
     onDismissPastedLinkPrompt: (() -> Unit)? = null,
@@ -714,7 +672,14 @@ private fun MarkdownOverlays(
     val popup = remember(masked, value.selection, result, showFormatPopup, allowCaretPopup) {
         if (showFormatPopup) popupStateFor(masked, value, result, allowCaretPopup) else null
     }
-    popup?.let { state -> FormatPopup(state = state, onAction = onFormat, onOpenLink = onOpenLink) }
+    popup?.let { state ->
+        FormatPopup(
+            state = state,
+            onAction = onFormat,
+            onOpenLink = onOpenLink,
+            onInsertLink = onInsertLink,
+        )
+    }
 }
 
 private fun popupStateFor(
@@ -838,13 +803,17 @@ fun RawMarkdownField(
     onPaste: (() -> Unit)? = null,
     dragPointerInRoot: Offset? = null,
     onUpdateDropOffset: ((Int?) -> Unit)? = null,
+    scrollState: ScrollState? = null,
+    fieldTopPx: () -> Float = { 0f },
 ) {
     val colors = VerseTheme.colors
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
     val density = LocalDensity.current
     val caretMargin = with(density) { VerseTheme.spacing.xl.toPx() }
+    val bodyLineHeightPx = VerseTheme.typography.editorRaw.lineHeightPx(density)
     val keyboardInset = rememberImeBottomPx()
     val bringCaretIntoView = remember { BringIntoViewRequester() }
+    val lastPointerTap = remember { mutableStateOf(false) }
     val currentValue = rememberUpdatedState(value)
     val currentBackspaceAtStart = rememberUpdatedState(onBackspaceAtStart)
     val currentFormat = rememberUpdatedState(onFormat)
@@ -875,6 +844,9 @@ fun RawMarkdownField(
                 .selectionWrapKeys(
                     valueOf = { currentValue.value },
                     onFormat = { action -> currentFormat.value(action) },
+                )
+                .deletePreviousWordKey(
+                    onDeletePreviousWord = { currentFormat.value(FormatAction.DeletePreviousWord) },
                 )
         }
     }
@@ -911,8 +883,6 @@ fun RawMarkdownField(
             activeMatchColor = colors.accent.copy(alpha = ActiveMatchHighlightAlpha),
         )
     }
-    val lastBroughtCaret = remember { mutableStateOf<Pair<Int, Int>?>(value.selection.end to keyboardInset) }
-    val lastReveal = remember { mutableStateOf<Int?>(null) }
     val highlight = remember { RevealHighlight() }
     val highlightScope = rememberCoroutineScope()
     var isFocused by remember { mutableStateOf(false) }
@@ -928,26 +898,25 @@ fun RawMarkdownField(
         }
     }
     val activeCaret = value.selection.end
-    LaunchedEffect(activeCaret, layout.value, keyboardInset, revealRequest, isFocused) {
-        val result = layout.value ?: return@LaunchedEffect
-        val key = activeCaret to keyboardInset
-        val caret = plainCaretBoundsOf(result, activeCaret, caretMargin)
-        val reveal = revealRequest?.takeIf {
-            it.id != lastReveal.value && it.offset == activeCaret && viewportPx > 0f
-        }
-        if (reveal != null) {
-            val line = lineRangeAt(value.text, activeCaret)
-            highlightScope.launch { highlight.breathe(line) }
-            bringCaretIntoView.bringIntoView(caret.copy(bottom = caret.top + viewportPx))
-            lastReveal.value = reveal.id
-            lastBroughtCaret.value = key
-            return@LaunchedEffect
-        }
-        if (!isFocused && keyboardInset <= 0) return@LaunchedEffect
-        if (lastBroughtCaret.value == key) return@LaunchedEffect
-        lastBroughtCaret.value = key
-        bringCaretIntoView.bringIntoView(caret)
-    }
+    CaretScrollTracker(
+        activeCaret = activeCaret,
+        transformedCaret = activeCaret,
+        expectedText = value.text,
+        originalText = value.text,
+        layout = layout.value,
+        viewportPx = viewportPx,
+        keyboardInset = keyboardInset,
+        revealRequest = revealRequest,
+        isFocused = isFocused,
+        scrollState = scrollState,
+        fieldTopPx = fieldTopPx,
+        caretMargin = caretMargin,
+        bodyLineHeightPx = bodyLineHeightPx,
+        lastPointerTap = lastPointerTap,
+        bringCaretIntoView = bringCaretIntoView,
+        highlight = highlight,
+        highlightScope = highlightScope,
+    )
     val imeMirror = remember { ImeBufferMirror() }
     SideEffect { imeMirror.update(value.text, value.selection.start, value.selection.end) }
     val rawTransformation = remember(value.text) { RtlOnlyVisualTransformation(value.text) }
@@ -973,6 +942,9 @@ fun RawMarkdownField(
             value = value,
             onValueChange = { next ->
                 imeMirror.update(next.text, next.selection.start, next.selection.end)
+                if (next.text != value.text) {
+                    lastPointerTap.value = false
+                }
                 if (imeMirror.applyingFixup) onImeFixup(next) else onValueChange(next)
             },
             modifier = modifier
@@ -996,6 +968,12 @@ fun RawMarkdownField(
                 .bringIntoViewRequester(bringCaretIntoView)
                 .swallowChildBringIntoView()
                 .onFocusChanged { isFocused = it.isFocused }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        lastPointerTap.value = true
+                    }
+                }
                 .then(searchHighlights)
                 .drawRevealHighlight(
                     highlight = highlight,
@@ -1006,7 +984,13 @@ fun RawMarkdownField(
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .then(editingKeys)
                 .then(listKeys)
-                .then(topKeys),
+                .then(topKeys)
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) {
+                        lastPointerTap.value = false
+                    }
+                    false
+                },
             textStyle = VerseTheme.typography.editorRaw.copy(color = colors.textPrimary),
             cursorBrush = SolidColor(colors.caret),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -1056,12 +1040,10 @@ private fun snapListMarkerCaret(
     previousCaret: Int,
     tapOffset: Int?,
     masked: MaskedDocument,
-    revealedLine: MdRange?,
 ): TextFieldValue {
     if (!next.selection.collapsed) return next
     val caret = next.selection.start
     val line = lineRangeAt(next.text, caret)
-    if (revealedLine != null && line.overlaps(revealedLine)) return next
     val hasRenderedMarker = masked.tasks.any { it.range.start >= line.start && it.range.end <= line.end } ||
         masked.styles.any { styled ->
             if (styled.kind != StyleKind.ListMarker) return@any false
@@ -1075,9 +1057,16 @@ private fun snapListMarkerCaret(
         }
     if (!hasRenderedMarker) return next
     val range = listMarkerCaretRange(next.text, line) ?: return next
+    val markerTransformedStart = masked.mask.originalToTransformed(range.start)
+    if (caret == range.start && tapOffset != null) {
+        val isEmptyMarkerLine = line.end == range.end
+        if (tapOffset > markerTransformedStart + 1 || (isEmptyMarkerLine && tapOffset > markerTransformedStart)) {
+            return next.copy(selection = TextRange(range.end))
+        }
+    }
     if (caret <= range.start || caret >= range.end) return next
     val tappedAfter = tapOffset?.let { offset ->
-        offset > masked.mask.originalToTransformed(range.start)
+        offset > markerTransformedStart
     }
     val target = caretTargetForTaskRange(range, caret, previousCaret, tappedAfter)
     if (target == caret) return next
@@ -1432,7 +1421,6 @@ private fun Modifier.drawBlockDecorations(
     checkPainter: Painter,
     copiedBlockStartOf: () -> Int?,
     inlineImagesOf: () -> Map<String, ImageBitmap?>,
-    revealedLineOf: () -> MdRange?,
     labelStyle: TextStyle,
     listMarkerStyle: TextStyle,
     codeBlockCornerRadius: Dp,
@@ -1827,11 +1815,9 @@ private fun Modifier.drawBlockDecorations(
     grids.forEach { grid -> drawTableGrid(grid, tableLine) }
 
     if (limit > 0) {
-        val revealed = revealedLineOf()
         val inlineImages = inlineImagesOf()
         val imageBadgeCorner = CornerRadius(4.dp.toPx())
         masked.images.forEach { image ->
-            if (revealed != null && image.range.overlaps(revealed)) return@forEach
             val range = masked.transformedRangeOf(image.range)
             if (range.length <= 0) return@forEach
             val start = range.start.coerceIn(0, limit)
@@ -1886,7 +1872,6 @@ private fun Modifier.drawBlockDecorations(
         val abbrStroke = 1.dp.toPx()
         val abbrOffset = 2.dp.toPx()
         masked.abbreviations.forEach { abbr ->
-            if (revealed != null && abbr.range.overlaps(revealed)) return@forEach
             val range = masked.transformedRangeOf(abbr.range)
             if (range.length <= 0) return@forEach
             val start = range.start.coerceIn(0, limit)
@@ -2246,6 +2231,18 @@ internal fun listContinuationCaret(value: TextFieldValue): Int? {
     return caret
 }
 
+private fun Modifier.deletePreviousWordKey(
+    onDeletePreviousWord: () -> Unit,
+): Modifier = onPreviewKeyEvent { event ->
+    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+    if (event.key != Key.Backspace) return@onPreviewKeyEvent false
+    val ctrlOnly = event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
+    val altOnly = event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed
+    if (!ctrlOnly && !altOnly) return@onPreviewKeyEvent false
+    onDeletePreviousWord()
+    true
+}
+
 private fun Modifier.backspaceRemovesTaskMarker(
     valueOf: () -> TextFieldValue,
     onFormat: (FormatAction) -> Unit,
@@ -2328,4 +2325,129 @@ private fun caretByLine(
     val y = (layout.getLineTop(targetLine) + layout.getLineBottom(targetLine)) / 2f
     val target = mask.transformedToOriginal(layout.getOffsetForPosition(Offset(x, y)))
     return value.copy(selection = TextRange(target.coerceIn(0, value.text.length)))
+}
+
+private fun TextStyle.lineHeightPx(density: Density): Float = with(density) {
+    when {
+        lineHeight.isSp -> lineHeight.toPx()
+        lineHeight.isEm && fontSize.isSp -> fontSize.toPx() * lineHeight.value
+        fontSize.isSp -> fontSize.toPx() * 1.4f
+        else -> 24f
+    }
+}
+
+private data class CaretScrollKey(
+    val activeCaret: Int,
+    val expectedText: String,
+    val viewportPx: Float,
+    val keyboardInset: Int,
+    val isFocused: Boolean,
+    val caretTopInScroll: Float,
+)
+
+@Composable
+private fun CaretScrollTracker(
+    activeCaret: Int,
+    transformedCaret: Int,
+    expectedText: String,
+    originalText: String,
+    layout: TextLayoutResult?,
+    viewportPx: Float,
+    keyboardInset: Int,
+    revealRequest: RevealRequest?,
+    isFocused: Boolean,
+    scrollState: ScrollState?,
+    fieldTopPx: () -> Float,
+    caretMargin: Float,
+    bodyLineHeightPx: Float,
+    lastPointerTap: MutableState<Boolean>,
+    bringCaretIntoView: BringIntoViewRequester,
+    highlight: RevealHighlight,
+    highlightScope: CoroutineScope,
+) {
+    val previousCaretTopPx = remember { mutableStateOf<Float?>(null) }
+    val lastReveal = remember { mutableStateOf<Int?>(null) }
+    val lastStateKey = remember { mutableStateOf<CaretScrollKey?>(null) }
+    val isMobile = currentPlatformKind() == PlatformKind.Mobile
+
+    LaunchedEffect(activeCaret, expectedText, layout, viewportPx, keyboardInset, revealRequest, isFocused) {
+        val result = layout ?: return@LaunchedEffect
+        if (result.layoutInput.text.text != expectedText) return@LaunchedEffect
+        val offset = transformedCaret.coerceIn(0, result.layoutInput.text.length)
+        val line = result.getLineForOffset(offset)
+        val lineTop = result.getLineTop(line)
+        val lineBottom = result.getLineBottom(line)
+        val fieldTop = fieldTopPx()
+        val caretTopInScroll = fieldTop + lineTop
+        val caretBottomInScroll = fieldTop + lineBottom
+        val lineHeight = (lineBottom - lineTop).coerceAtLeast(bodyLineHeightPx)
+
+        val reveal = revealRequest?.takeIf {
+            it.id != lastReveal.value && it.offset == activeCaret && viewportPx > 0f
+        }
+        if (reveal != null) {
+            val lineRange = lineRangeAt(originalText, activeCaret)
+            highlightScope.launch { highlight.breathe(lineRange) }
+            if (scrollState != null) {
+                val target = (caretTopInScroll - caretMargin).roundToInt().coerceIn(0, scrollState.maxValue)
+                scrollState.animateScrollTo(target)
+            } else {
+                val caret = plainCaretBoundsOf(result, offset, caretMargin)
+                bringCaretIntoView.bringIntoView(caret.copy(bottom = caret.top + viewportPx))
+            }
+            lastReveal.value = reveal.id
+            previousCaretTopPx.value = caretTopInScroll
+            lastPointerTap.value = false
+            lastStateKey.value = CaretScrollKey(
+                activeCaret = activeCaret,
+                expectedText = expectedText,
+                viewportPx = viewportPx,
+                keyboardInset = keyboardInset,
+                isFocused = isFocused,
+                caretTopInScroll = caretTopInScroll,
+            )
+            return@LaunchedEffect
+        }
+
+        if (!isFocused && keyboardInset <= 0) {
+            previousCaretTopPx.value = null
+            lastStateKey.value = null
+            return@LaunchedEffect
+        }
+
+        val key = CaretScrollKey(
+            activeCaret = activeCaret,
+            expectedText = expectedText,
+            viewportPx = viewportPx,
+            keyboardInset = keyboardInset,
+            isFocused = isFocused,
+            caretTopInScroll = caretTopInScroll,
+        )
+        if (lastStateKey.value == key) return@LaunchedEffect
+        lastStateKey.value = key
+
+        if (scrollState != null) {
+            val target = computeCaretScrollTarget(
+                currentScroll = scrollState.value,
+                maxScroll = scrollState.maxValue,
+                viewportPx = viewportPx,
+                caretTopPx = caretTopInScroll,
+                caretBottomPx = caretBottomInScroll,
+                lineHeightPx = lineHeight,
+                previousCaretTopPx = previousCaretTopPx.value,
+                isPointerTap = lastPointerTap.value,
+                isMobile = isMobile,
+                marginPx = caretMargin,
+            )
+            previousCaretTopPx.value = caretTopInScroll
+            lastPointerTap.value = false
+            if (target != null) {
+                scrollState.scrollTo(target)
+            }
+        } else {
+            previousCaretTopPx.value = caretTopInScroll
+            lastPointerTap.value = false
+            bringCaretIntoView.bringIntoView(plainCaretBoundsOf(result, offset, caretMargin))
+        }
+    }
 }

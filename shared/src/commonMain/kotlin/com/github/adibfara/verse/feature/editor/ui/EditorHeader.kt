@@ -85,10 +85,6 @@ fun EditorHeader(
     onRevealInFileManager: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleLock: () -> Unit = {},
-    canUndo: Boolean = false,
-    canRedo: Boolean = false,
-    onUndo: () -> Unit = {},
-    onRedo: () -> Unit = {},
     onOverflowAction: (EditorOverflowAction) -> Unit,
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
@@ -104,8 +100,6 @@ fun EditorHeader(
     onAdjustFontSize: ((Float) -> Unit)? = null,
     attachActions: AttachActions? = null,
     showShare: Boolean = true,
-    isEditing: Boolean = false,
-    onDoneEditing: (() -> Unit)? = null,
     hasOutline: Boolean = false,
     onOpenOutline: (() -> Unit)? = null,
 ) {
@@ -126,8 +120,7 @@ fun EditorHeader(
                 onToggleLock = onToggleLock,
                 onCycleMode = {
                     val next = when (mode) {
-                        EditorMode.Preview -> EditorMode.Live
-                        EditorMode.Live -> EditorMode.Raw
+                        EditorMode.Preview -> EditorMode.Raw
                         EditorMode.Raw -> EditorMode.Preview
                     }
                     onModeChange(next)
@@ -157,20 +150,16 @@ fun EditorHeader(
                 onModeChange = onModeChange,
                 onToggleFavorite = onToggleFavorite,
                 onToggleLock = onToggleLock,
-                canUndo = canUndo,
-                canRedo = canRedo,
-                onUndo = onUndo,
-                onRedo = onRedo,
                 onOpenSettings = onOpenSettings,
                 onVoiceInput = onVoiceInput,
                 onOverflowAction = onOverflowAction,
                 fontSize = fontSize,
                 onAdjustFontSize = onAdjustFontSize,
                 showShare = showShare,
-                isEditing = isEditing,
-                onDoneEditing = onDoneEditing,
                 hasOutline = hasOutline,
                 onOpenOutline = onOpenOutline,
+                isDarkTheme = isDarkTheme,
+                onToggleTheme = onToggleTheme,
             )
         } else {
             attachActions?.let { actions ->
@@ -309,14 +298,6 @@ private fun EditorModePill(
             onClick = { onModeChange(EditorMode.Preview) },
         )
         ModePillButton(
-            icon = VerseIcons.Pencil,
-            contentDescription = "Live editing mode",
-            tooltip = "Live mode",
-            shortcut = "Ctrl+E",
-            selected = mode == EditorMode.Live,
-            onClick = { onModeChange(EditorMode.Live) },
-        )
-        ModePillButton(
             icon = VerseIcons.Code,
             contentDescription = "Raw markdown mode",
             tooltip = "Raw mode",
@@ -389,16 +370,8 @@ private fun CompactStatusChip(
         },
         animationSpec = tween(VerseTheme.motion.fastMillis),
     )
-    val icon = when {
-        isLocked -> VerseIcons.Lock
-        mode == EditorMode.Live -> VerseIcons.Pencil
-        else -> VerseIcons.Code
-    }
-    val label = when {
-        isLocked -> "Locked"
-        mode == EditorMode.Live -> "Live"
-        else -> "Raw"
-    }
+    val icon = if (isLocked) VerseIcons.Lock else VerseIcons.Code
+    val label = if (isLocked) "Locked" else "Raw"
     val contentTint = if (isLocked) colors.accent else colors.textSecondary
     Row(
         modifier = Modifier
@@ -437,20 +410,16 @@ private fun CompactHeaderActions(
     onModeChange: (EditorMode) -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleLock: () -> Unit,
-    canUndo: Boolean,
-    canRedo: Boolean,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
     onOpenSettings: (() -> Unit)?,
     onVoiceInput: (() -> Unit)?,
     onOverflowAction: (EditorOverflowAction) -> Unit,
     fontSize: Float?,
     onAdjustFontSize: ((Float) -> Unit)?,
     showShare: Boolean = true,
-    isEditing: Boolean = false,
-    onDoneEditing: (() -> Unit)? = null,
     hasOutline: Boolean = false,
     onOpenOutline: (() -> Unit)? = null,
+    isDarkTheme: Boolean = false,
+    onToggleTheme: (() -> Unit)? = null,
 ) {
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
     val isRaw = mode == EditorMode.Raw
@@ -463,72 +432,44 @@ private fun CompactHeaderActions(
                     onClick = { onModeChange(if (isRaw) EditorMode.Preview else EditorMode.Raw) },
                 ),
             )
-            add(
-                MenuEntry.Action(
-                    label = if (mode == EditorMode.Live) "Hide markup on every line" else "Show markup on caret line",
-                    icon = VerseIcons.Pencil,
-                    onClick = {
-                        onModeChange(if (mode == EditorMode.Live) EditorMode.Preview else EditorMode.Live)
-                    },
-                ),
-            )
         }
         onVoiceInput?.let {
             add(MenuEntry.Action(label = "Dictate text", icon = VerseIcons.Mic, onClick = it))
         }
     }
     VerseFloatingBar {
-        if (isEditing) {
+        if (hasOutline && onOpenOutline != null) {
             VerseIconButton(
-                icon = VerseIcons.Undo,
-                contentDescription = "Undo",
-                onClick = onUndo,
-                enabled = canUndo,
-            )
-            VerseIconButton(
-                icon = VerseIcons.Redo,
-                contentDescription = "Redo",
-                onClick = onRedo,
-                enabled = canRedo,
-            )
-            VerseIconButton(
-                icon = VerseIcons.Check,
-                contentDescription = "Done editing",
-                onClick = { onDoneEditing?.invoke() },
-                selected = true,
-            )
-        } else {
-            if (hasOutline && onOpenOutline != null) {
-                VerseIconButton(
-                    icon = VerseIcons.Outline,
-                    contentDescription = "Document overview",
-                    onClick = onOpenOutline,
-                )
-            }
-            VerseIconButton(
-                icon = VerseIcons.LockOpen,
-                contentDescription = if (isLocked) "Unlock document" else "Lock document (read only)",
-                onClick = onToggleLock,
-                selected = isLocked,
-                selectedIcon = VerseIcons.Lock,
-            )
-            VerseIconButton(
-                icon = VerseIcons.Heart,
-                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                onClick = onToggleFavorite,
-                selected = isFavorite,
-                selectedIcon = VerseIcons.HeartFilled,
-            )
-            EditorOverflowButton(
-                onAction = onOverflowAction,
-                leadingEntries = extraEntries,
-                fontSize = fontSize,
-                onAdjustFontSize = onAdjustFontSize,
-                showShare = showShare,
-                mode = mode,
-                onModeChange = onModeChange,
+                icon = VerseIcons.Outline,
+                contentDescription = "Document overview",
+                onClick = onOpenOutline,
             )
         }
+        VerseIconButton(
+            icon = VerseIcons.LockOpen,
+            contentDescription = if (isLocked) "Unlock document" else "Lock document (read only)",
+            onClick = onToggleLock,
+            selected = isLocked,
+            selectedIcon = VerseIcons.Lock,
+        )
+        VerseIconButton(
+            icon = VerseIcons.Heart,
+            contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+            onClick = onToggleFavorite,
+            selected = isFavorite,
+            selectedIcon = VerseIcons.HeartFilled,
+        )
+        EditorOverflowButton(
+            onAction = onOverflowAction,
+            leadingEntries = extraEntries,
+            fontSize = fontSize,
+            onAdjustFontSize = onAdjustFontSize,
+            showShare = showShare,
+            mode = mode,
+            onModeChange = onModeChange,
+            isDarkTheme = isDarkTheme,
+            onToggleTheme = onToggleTheme,
+        )
     }
 }
 
@@ -564,7 +505,6 @@ private fun Breadcrumb(
 @Composable
 fun EditorTitleBar(
     title: String,
-    isDirty: Boolean,
     onRename: (String) -> Unit,
     horizontalPadding: Dp,
     modifier: Modifier = Modifier,
@@ -583,10 +523,6 @@ fun EditorTitleBar(
     val titleHoverSource = remember { MutableInteractionSource() }
     val isTitleHovered by titleHoverSource.collectIsHoveredAsState()
     val isDesktop = currentPlatformKind() != PlatformKind.Mobile
-    val dirtyAlpha by animateFloatAsState(
-        targetValue = if (isDirty) 1f else 0f,
-        animationSpec = tween(VerseTheme.motion.fastMillis),
-    )
 
     Box(
         modifier = modifier
@@ -694,14 +630,6 @@ fun EditorTitleBar(
                 readOnly = readOnly,
                 style = VerseTheme.typography.noteTitle,
                 modifier = Modifier.fillMaxWidth(),
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = spacing.xs, y = spacing.xs)
-                    .size(sizes.dirtyDotSize)
-                    .graphicsLayer { alpha = dirtyAlpha }
-                    .background(colors.accent, shapes.round),
             )
         }
     }

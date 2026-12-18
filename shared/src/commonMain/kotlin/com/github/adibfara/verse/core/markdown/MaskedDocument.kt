@@ -80,7 +80,6 @@ fun maskDocument(
     document: MdDocument,
     edits: List<MaskEdit>,
     text: String,
-    revealedLine: MdRange?,
 ): MaskedDocument {
     val revision = textRevisionBetween(document.text, text)
     val shiftedEdits = if (revision == null) {
@@ -89,7 +88,7 @@ fun maskDocument(
         edits.mapNotNull { edit -> revision.shift(edit.range)?.let { edit.copy(range = it) } }
     }
     return MaskedDocument(
-        mask = buildMaskedText(text, shiftedEdits, revealedLine),
+        mask = buildMaskedText(text, shiftedEdits),
         styles = if (revision == null) {
             document.styles
         } else {

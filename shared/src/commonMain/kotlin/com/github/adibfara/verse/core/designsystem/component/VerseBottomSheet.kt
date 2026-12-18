@@ -5,7 +5,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,11 +20,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -30,6 +35,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.platform.ClearFocusOnImeDismissed
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+val LocalBottomSheetDismiss = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
 fun VerseBottomSheet(
@@ -43,14 +52,26 @@ fun VerseBottomSheet(
     val sizes = VerseTheme.sizes
     val spacing = VerseTheme.spacing
     val motion = VerseTheme.motion
+    val scope = rememberCoroutineScope()
     var visible by remember { mutableStateOf(false) }
+    var dismissing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
+    val animateDismiss: () -> Unit = {
+        if (!dismissing) {
+            dismissing = true
+            visible = false
+            scope.launch {
+                delay(motion.standardMillis.toLong())
+                onDismiss()
+            }
+        }
+    }
     val scrimFraction by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(motion.standardMillis),
     )
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = animateDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         ClearFocusOnImeDismissed()
         Box(
             modifier = Modifier
@@ -59,7 +80,7 @@ fun VerseBottomSheet(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss,
+                    onClick = animateDismiss,
                 ),
             contentAlignment = Alignment.BottomCenter,
         ) {
@@ -70,45 +91,54 @@ fun VerseBottomSheet(
                         durationMillis = motion.emphasizedMillis,
                         easing = FastOutSlowInEasing,
                     ),
-                    initialOffsetY = { it / 2 },
+                    initialOffsetY = { it },
                 ) + fadeIn(tween(motion.standardMillis)),
+                exit = slideOutVertically(
+                    animationSpec = tween(
+                        durationMillis = motion.standardMillis,
+                        easing = FastOutSlowInEasing,
+                    ),
+                    targetOffsetY = { it },
+                ) + fadeOut(tween(motion.standardMillis)),
             ) {
-                Column(
-                    modifier = modifier
-                        .fillMaxWidth()
-                        .shadow(
-                            elevation = VerseTheme.elevation.overlay,
-                            shape = shapes.bottomSheet,
-                            ambientColor = colors.shadow,
-                            spotColor = colors.shadow,
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
-                        .background(colors.surfaceRaised, shapes.bottomSheet)
-                        .border(sizes.borderWidth, colors.border, shapes.bottomSheet)
-                        .navigationBarsPadding()
-                        .padding(bottom = spacing.md),
-                ) {
-                    Box(
-                        modifier = Modifier
+                CompositionLocalProvider(LocalBottomSheetDismiss provides animateDismiss) {
+                    Column(
+                        modifier = modifier
                             .fillMaxWidth()
-                            .padding(top = spacing.sm, bottom = spacing.sm),
-                        contentAlignment = Alignment.Center,
+                            .shadow(
+                                elevation = VerseTheme.elevation.overlay,
+                                shape = shapes.bottomSheet,
+                                ambientColor = colors.shadow,
+                                spotColor = colors.shadow,
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                            )
+                            .background(colors.surfaceRaised, shapes.bottomSheet)
+                            .border(sizes.borderWidth, colors.border, shapes.bottomSheet)
+                            .navigationBarsPadding()
+                            .padding(bottom = spacing.md),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(width = sizes.sheetHandleWidth, height = sizes.sheetHandleHeight)
-                                .background(colors.borderStrong, shapes.round),
-                        )
+                                .fillMaxWidth()
+                                .padding(top = spacing.sm, bottom = spacing.sm),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = sizes.sheetHandleWidth, height = sizes.sheetHandleHeight)
+                                    .background(colors.borderStrong, shapes.round),
+                            )
+                        }
+                        if (header != null) {
+                            header()
+                            VerseDivider()
+                        }
+                        content()
                     }
-                    if (header != null) {
-                        header()
-                        VerseDivider()
-                    }
-                    content()
                 }
             }
         }
@@ -120,10 +150,12 @@ fun VerseMenuSheetList(
     entries: List<MenuEntry>,
     onEntryClicked: () -> Unit,
 ) {
+    val sheetDismiss = LocalBottomSheetDismiss.current
+    val dismiss = { sheetDismiss?.invoke() ?: onEntryClicked() }
     entries.forEach { entry ->
         when (entry) {
             is MenuEntry.Separator -> MenuSeparator()
-            is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = onEntryClicked)
+            is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = dismiss)
             is MenuEntry.Stepper -> MenuStepperRow(entry = entry)
         }
     }

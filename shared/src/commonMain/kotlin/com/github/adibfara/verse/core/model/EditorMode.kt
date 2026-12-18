@@ -5,6 +5,5 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class EditorMode {
     Preview,
-    Live,
     Raw,
 }

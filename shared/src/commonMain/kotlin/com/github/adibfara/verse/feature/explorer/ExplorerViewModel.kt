@@ -214,9 +214,7 @@ class ExplorerViewModel(
                 ),
             )
 
-            is ExplorerEvent.RequestNewFolder -> openDialog(
-                ExplorerDialog.NewFolder(parent = resolveParent(event.parent), name = "New folder"),
-            )
+            is ExplorerEvent.RequestNewFolder -> requestNewFolder(event.parent)
 
             is ExplorerEvent.RequestRename -> openDialog(
                 ExplorerDialog.Rename(
@@ -237,6 +235,9 @@ class ExplorerViewModel(
             is ExplorerEvent.DialogNameChanged -> updateDialogName(event.name)
             is ExplorerEvent.MoveQueryChanged -> updateMoveQuery(event.query)
             is ExplorerEvent.MoveDestinationSelected -> updateMoveDestination(event.path)
+            ExplorerEvent.ToggleNewFolderParentPicker -> toggleNewFolderParentPicker()
+            is ExplorerEvent.NewFolderParentQueryChanged -> updateNewFolderParentQuery(event.query)
+            is ExplorerEvent.NewFolderParentSelected -> selectNewFolderParent(event.path)
             ExplorerEvent.ConfirmDialog -> confirmDialog()
             ExplorerEvent.DismissDialog -> mutableState.value = mutableState.value.copy(dialog = null)
             ExplorerEvent.DismissError -> mutableState.value =
@@ -665,19 +666,70 @@ class ExplorerViewModel(
         )
     }
 
+    private fun requestNewFolder(requestedParent: FilePath?) {
+        val initialParent = resolveParent(requestedParent)
+        openDialog(
+            ExplorerDialog.NewFolder(
+                parent = initialParent,
+                name = "New folder",
+            ),
+        )
+        viewModelScope.launch {
+            val parents = listAllFoldersWithRoot()
+            val current = mutableState.value.dialog as? ExplorerDialog.NewFolder ?: return@launch
+            mutableState.value = mutableState.value.copy(
+                dialog = current.copy(availableParents = parents),
+            )
+        }
+    }
+
+    private fun toggleNewFolderParentPicker() {
+        val current = mutableState.value.dialog as? ExplorerDialog.NewFolder ?: return
+        val nextPicking = !current.pickingParent
+        mutableState.value = mutableState.value.copy(
+            dialog = current.copy(
+                pickingParent = nextPicking,
+                parentQuery = if (nextPicking) current.parentQuery else "",
+            ),
+        )
+    }
+
+    private fun updateNewFolderParentQuery(query: String) {
+        val current = mutableState.value.dialog as? ExplorerDialog.NewFolder ?: return
+        mutableState.value = mutableState.value.copy(
+            dialog = current.copy(parentQuery = query),
+        )
+    }
+
+    private fun selectNewFolderParent(path: FilePath) {
+        val current = mutableState.value.dialog as? ExplorerDialog.NewFolder ?: return
+        mutableState.value = mutableState.value.copy(
+            dialog = current.copy(
+                parent = path,
+                pickingParent = false,
+                parentQuery = "",
+                errorMessage = null,
+            ),
+        )
+    }
+
+    private suspend fun listAllFoldersWithRoot(): List<FileNode> {
+        val target = fileSystem ?: return emptyList()
+        val folders = runCatching { target.listDirectoriesRecursively() }.getOrElse { emptyList() }
+        val root = FileNode(
+            path = FilePath.Root,
+            name = spaceRepository.current.value?.space?.name ?: "Space",
+            isDirectory = true,
+            kind = FileKind.Other,
+            lastModified = 0,
+            size = 0,
+        )
+        return listOf(root) + folders
+    }
+
     private fun requestMove(node: FileNode) {
         viewModelScope.launch {
-            val target = fileSystem ?: return@launch
-            val folders = runCatching { target.listDirectoriesRecursively() }.getOrElse { emptyList() }
-            val root = FileNode(
-                path = FilePath.Root,
-                name = spaceRepository.current.value?.space?.name ?: "Space",
-                isDirectory = true,
-                kind = FileKind.Other,
-                lastModified = 0,
-                size = 0,
-            )
-            val destinations = (listOf(root) + folders)
+            val destinations = listAllFoldersWithRoot()
                 .filterNot { it.path == node.path || it.path.isDescendantOf(node.path) }
             openDialog(
                 ExplorerDialog.Move(

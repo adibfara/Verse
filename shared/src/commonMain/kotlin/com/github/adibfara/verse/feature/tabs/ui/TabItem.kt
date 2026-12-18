@@ -124,12 +124,7 @@ fun TabItem(
     )
 
     val anyHovered = hovered || closeHovered
-    val showDirtyDot = tab.isDirty && !anyHovered
-    val showCloseIcon = !showDirtyDot && (isActive || anyHovered)
-    val dirtyDotAlpha by animateFloatAsState(
-        targetValue = if (showDirtyDot) 1f else 0f,
-        animationSpec = tween(motion.fastMillis),
-    )
+    val showCloseIcon = isActive || anyHovered
     val closeIconAlpha by animateFloatAsState(
         targetValue = if (showCloseIcon) 1f else 0f,
         animationSpec = tween(motion.fastMillis),
@@ -241,14 +236,6 @@ fun TabItem(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (dirtyDotAlpha > 0.01f) {
-                        Box(
-                            modifier = Modifier
-                                .graphicsLayer { alpha = dirtyDotAlpha }
-                                .size(spacing.xs + spacing.xxs)
-                                .background(colors.accent, shapes.round),
-                        )
-                    }
                     if (closeIconAlpha > 0.01f) {
                         VerseIcon(
                             icon = VerseIcons.Close,

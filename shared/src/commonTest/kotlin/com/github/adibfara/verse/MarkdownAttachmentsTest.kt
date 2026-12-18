@@ -206,7 +206,6 @@ class MarkdownAttachmentsTest {
             document = state.document,
             edits = maskEditsFor(state.document),
             text = state.value.text,
-            revealedLine = null,
         ).mask.transformedText
         assertEquals("See Roadmap and photo", rendered)
         assertEquals(listOf("Projects/Roadmap"), state.document.links.map { it.target })

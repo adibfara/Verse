@@ -269,7 +269,6 @@ class EditorViewModel(
             is EditorEvent.ReplaceRange -> replaceRange(event.range, event.replacement)
             is EditorEvent.SetIcon -> setIcon(event.icon)
             is EditorEvent.SetMode -> setMode(event.mode)
-            EditorEvent.ToggleLivePreview -> toggleLivePreview()
             EditorEvent.ToggleRawMode -> toggleRawMode()
             EditorEvent.Save -> viewModelScope.launch { flushAll() }
             is EditorEvent.ToggleTask -> toggleTask(event.range, event.checked)
@@ -1029,15 +1028,9 @@ class EditorViewModel(
         publish(session)
     }
 
-    private fun toggleLivePreview() {
-        val session = activeSession() ?: return
-        session.mode = if (session.mode == EditorMode.Preview) EditorMode.Live else EditorMode.Preview
-        publish(session)
-    }
-
     private fun toggleRawMode() {
         val session = activeSession() ?: return
-        session.mode = if (session.mode == EditorMode.Raw) EditorMode.Live else EditorMode.Raw
+        session.mode = if (session.mode == EditorMode.Raw) EditorMode.Preview else EditorMode.Raw
         publish(session)
     }
 

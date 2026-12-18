@@ -163,7 +163,7 @@ class TaskAndLinkTest {
             listOf("Note", "My Note", "Guide#Setup", "Guide#Setup"),
             document.links.map { it.target },
         )
-        val rendered = buildMaskedText(text, maskEditsFor(document), null).transformedText
+        val rendered = buildMaskedText(text, maskEditsFor(document)).transformedText
         assertEquals("See Note, alias, Guide#Setup, and jump.", rendered)
     }
 
@@ -185,7 +185,7 @@ class TaskAndLinkTest {
     fun wikiLinksMaintainMonotonicOffsetMapping() {
         val text = "Start [[First Note]] then [[Second Note|Display]] and [[Third#Section]] end."
         val document = parser.parse(text)
-        val mask = buildMaskedText(text, maskEditsFor(document), null)
+        val mask = buildMaskedText(text, maskEditsFor(document))
         var prev = -1
         for (offset in 0..text.length) {
             val mapped = mask.originalToTransformed(offset)

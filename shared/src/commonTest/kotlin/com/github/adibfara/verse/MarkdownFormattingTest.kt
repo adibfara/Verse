@@ -995,4 +995,56 @@ class MarkdownFormattingTest {
         assertNull(extractHtmlTitle("<html><head><title>   </title></head></html>"))
         assertNull(extractHtmlTitle("<html><body>No title</body></html>"))
     }
+
+    @Test
+    fun deletePreviousWordInBulletsRemovesOnlyOneWordAtATime() {
+        val text = "- one\n- two\n- hello world"
+        val step1 = applyFormatAction(
+            text = text,
+            selection = MdRange(text.length, text.length),
+            action = FormatAction.DeletePreviousWord,
+        )
+        assertEquals("- one\n- two\n- hello ", step1.text)
+        assertEquals(MdRange(20, 20), step1.selection)
+
+        val step2 = applyFormatAction(
+            text = step1.text,
+            selection = step1.selection,
+            action = FormatAction.DeletePreviousWord,
+        )
+        assertEquals("- one\n- two\n- ", step2.text)
+        assertEquals(MdRange(14, 14), step2.selection)
+
+        val step3 = applyFormatAction(
+            text = step2.text,
+            selection = step2.selection,
+            action = FormatAction.DeletePreviousWord,
+        )
+        assertEquals("- one\n- two\n", step3.text)
+        assertEquals(MdRange(12, 12), step3.selection)
+
+        val taskStep = applyFormatAction(
+            text = "  - [ ] alpha beta",
+            selection = MdRange(18, 18),
+            action = FormatAction.DeletePreviousWord,
+        )
+        assertEquals("  - [ ] alpha ", taskStep.text)
+        assertEquals(MdRange(14, 14), taskStep.selection)
+
+        val taskPrefixStep = applyFormatAction(
+            text = "  - [ ] ",
+            selection = MdRange(8, 8),
+            action = FormatAction.DeletePreviousWord,
+        )
+        assertEquals("  ", taskPrefixStep.text)
+        assertEquals(MdRange(2, 2), taskPrefixStep.selection)
+
+        val lineStartStep = applyFormatAction(
+            text = "first\nsecond",
+            selection = MdRange(6, 6),
+            action = FormatAction.DeletePreviousWord,
+        )
+        assertEquals("firstsecond", lineStartStep.text)
+        assertEquals(MdRange(5, 5), lineStartStep.selection)
+    }
 }

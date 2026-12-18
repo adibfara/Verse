@@ -200,13 +200,6 @@ private fun TabCard(
                 color = colors.textPrimary,
                 maxLines = 1,
             )
-            if (tab.isDirty) {
-                Box(
-                    modifier = Modifier
-                        .size(sizes.dirtyDotSize)
-                        .background(colors.accent, shapes.round),
-                )
-            }
             VerseIconButton(
                 icon = VerseIcons.Close,
                 contentDescription = "Close tab",

@@ -108,7 +108,6 @@ private val ThemeModesOrder = listOf(
 
 private val EditorModesOrder = listOf(
     EditorMode.Preview to "Preview",
-    EditorMode.Live to "Live",
     EditorMode.Raw to "Raw",
 )
 

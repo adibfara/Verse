@@ -250,7 +250,7 @@ class MarkdownParser {
     }
 }
 
-private val TaskBoxReplacement = " $TaskBoxPlaceholder "
+private val TaskBoxReplacement = "\u00A0$TaskBoxPlaceholder\u00A0"
 private val CodeIndent = " ".repeat(CodeIndentSpaces)
 
 private data class WikiLinkResult(
@@ -1148,7 +1148,7 @@ private fun isHorizontalBlank(text: String, start: Int, end: Int): Boolean {
 }
 
 private val QuoteIndent = " ".repeat(QuoteIndentSpaces)
-private val ListContinuationIndent = " $TaskBoxPlaceholder  "
+private val ListContinuationIndent = "\u00A0$TaskBoxPlaceholder\u00A0 "
 
 private fun buildDecorations(
     text: String,

@@ -46,7 +46,7 @@ class RenderedMaskTest {
 
     private fun rendered(text: String, reflowSoftBreaks: Boolean = false): String {
         val document = parser.parse(text)
-        return buildMaskedText(text, maskEditsFor(document, reflowSoftBreaks = reflowSoftBreaks), null).transformedText
+        return buildMaskedText(text, maskEditsFor(document, reflowSoftBreaks = reflowSoftBreaks)).transformedText
     }
 
     @Test
@@ -97,7 +97,7 @@ class RenderedMaskTest {
     fun mappingStaysMonotonicAndInBoundsAcrossCorpus() {
         corpus.forEach { text ->
             val document = parser.parse(text)
-            val mask = buildMaskedText(text, maskEditsFor(document, reflowSoftBreaks = true), null)
+            val mask = buildMaskedText(text, maskEditsFor(document, reflowSoftBreaks = true))
             val transformedLength = mask.transformedText.length
             var previous = -1
             for (offset in 0..text.length) {
@@ -122,13 +122,5 @@ class RenderedMaskTest {
         steps.forEach { (source, expected) ->
             assertEquals(expected, rendered(source), "unexpected rendering of \"$source\"")
         }
-    }
-
-    @Test
-    fun revealedLineStillWinsOverHiding() {
-        val text = "# Hi\n\nbody"
-        val document = parser.parse(text)
-        val mask = buildMaskedText(text, maskEditsFor(document), MdRange(0, 4))
-        assertTrue(mask.transformedText.startsWith("# Hi"))
     }
 }

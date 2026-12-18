@@ -19,7 +19,7 @@ class BlockRenderingTest {
 
     private fun rendered(text: String): String {
         val document = parser.parse(text)
-        return buildMaskedText(text, maskEditsFor(document), null).transformedText
+        return buildMaskedText(text, maskEditsFor(document)).transformedText
     }
 
     private val quoteIndent = " ".repeat(QuoteIndentSpaces)

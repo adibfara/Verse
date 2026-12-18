@@ -28,7 +28,7 @@ class ExtendedMarkdownTest {
 
     private fun rendered(text: String): String {
         val doc = parser.parse(text)
-        return buildMaskedText(text, maskEditsFor(doc), null).transformedText
+        return buildMaskedText(text, maskEditsFor(doc)).transformedText
     }
 
     @Test
@@ -397,16 +397,11 @@ class ExtendedMarkdownTest {
     }
 
     @Test
-    fun linkReferenceDefinitionsHideInPreviewAndRevealInLiveMode() {
+    fun linkReferenceDefinitionsHideInPreview() {
         val text = "See [Full Ref][r1] and [Shortcut]\n\n[r1]: https://example.com/ref1 \"Title\"\n[Shortcut]: https://example.com/shortcut"
         val doc = parser.parse(text)
         assertEquals(2, doc.links.size)
         assertEquals("See Full Ref and Shortcut\n\n", rendered(text))
-
-        val defLineStart = text.indexOf("[r1]:")
-        val revealed = buildMaskedText(text, maskEditsFor(doc), MdRange(defLineStart, text.indexOf('\n', defLineStart))).transformedText
-        assertTrue(revealed.contains("[r1]: https://example.com/ref1"))
-        assertFalse(revealed.contains("[Shortcut]:"))
     }
 
     @Test
@@ -423,7 +418,7 @@ class ExtendedMarkdownTest {
     fun softLineBreaksReflowInPreviewWhileHardBreaksStay() {
         val text = "Soft line 1\ncontinues paragraph.\n\nHard two spaces  \nnext line.\n\nHard slash\\\nnext line.\n\n[^1]: First\n[^2]: Second"
         val doc = parser.parse(text)
-        val reflowed = buildMaskedText(text, maskEditsFor(doc, reflowSoftBreaks = true), null).transformedText
+        val reflowed = buildMaskedText(text, maskEditsFor(doc, reflowSoftBreaks = true)).transformedText
         assertEquals(
             "Soft line 1 continues paragraph.\n\nHard two spaces  \nnext line.\n\nHard slash\nnext line.\n\n[^1]: First\n[^2]: Second",
             reflowed,

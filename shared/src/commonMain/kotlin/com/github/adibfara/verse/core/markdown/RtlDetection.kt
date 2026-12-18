@@ -45,7 +45,7 @@ fun isRtlLine(text: CharSequence, start: Int = 0, end: Int = text.length): Boole
 private fun skipMarkdownLinePrefixes(text: CharSequence, start: Int, end: Int): Int {
     var index = start
     while (index < end) {
-        while (index < end && (text[index] == ' ' || text[index] == '\t')) index++
+        while (index < end && (text[index] == ' ' || text[index] == '\t' || text[index] == '\u00A0')) index++
         if (index >= end) break
         val ch = text[index]
         when {

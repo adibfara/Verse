@@ -831,8 +831,7 @@ private fun WorkspaceScreen(
                     )
                 )
 
-            Commands.InsertLink.id ->
-                editorViewModel.onEvent(EditorEvent.ApplyFormat(FormatAction.ToggleLink(selectionRange)))
+            Commands.InsertLink.id -> onOpenLinkPicker()
 
             Commands.LinkNote.id -> onOpenLinkPicker()
             Commands.InsertImage.id -> importAndAttachImage(fromCamera = false)
@@ -857,7 +856,6 @@ private fun WorkspaceScreen(
             Commands.CloseAllTabs.id -> tabsViewModel.onEvent(TabsEvent.CloseAll)
             Commands.NextTab.id -> tabsViewModel.onEvent(TabsEvent.Next)
             Commands.PreviousTab.id -> tabsViewModel.onEvent(TabsEvent.Previous)
-            Commands.ToggleLivePreview.id -> editorViewModel.onEvent(EditorEvent.ToggleLivePreview)
             Commands.ToggleRawMode.id -> editorViewModel.onEvent(EditorEvent.ToggleRawMode)
             Commands.ToggleSidebar.id -> workspaceViewModel.toggleSidebar()
             Commands.ToggleTheme.id -> workspaceViewModel.toggleTheme(isDarkTheme)

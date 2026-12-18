@@ -69,7 +69,8 @@ private class JvmSystemOpener : SystemOpener {
                 val osName = System.getProperty("os.name").orEmpty().lowercase()
                 when {
                     osName.contains("win") -> {
-                        ProcessBuilder("explorer.exe", "/select,${file.absolutePath}").start()
+                        val normalizedPath = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+                        ProcessBuilder(windowsRevealCommand(normalizedPath)).start()
                         true
                     }
 
@@ -405,3 +406,6 @@ actual fun PlatformStatusBarStyle(isDarkTheme: Boolean) = Unit
 
 @Composable
 actual fun PlatformFolderPickerOverlay() = Unit
+
+internal fun windowsRevealCommand(absolutePath: String): List<String> =
+    listOf("explorer.exe", "/select,", "\"$absolutePath\"")
