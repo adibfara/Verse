@@ -125,7 +125,7 @@ Editor modes (all three are editable):
 - `Live` — same, except markers on the caret's current line are revealed (Obsidian behaviour), so the transformation is a pure function of `(document, caretLine)` and is cached on that key.
 - `Raw` — plain monospace, no styling at all, by explicit user requirement.
 
-Typography lives in `core/designsystem/theme/VerseTypography.kt` and every editor style is derived from the one `editorFontSize` setting (default 16.5, `Ctrl`+`=` / `Ctrl`+`-`, and the font-size stepper at the top of the editor overflow menu). Because the editor is a single text field it has exactly **one** line height (`editorBody`), used for every line: a `SpanStyle` cannot carry a line height, and giving a heading line a `ParagraphStyle` splits the text into paragraphs, which inserts blank lines. So the `lineHeight` fields on `editorHeading1..6` are not used by the editor, and a big heading simply overflows its shared line box — spacing around headings comes from the line height and nothing else.
+Typography lives in `core/designsystem/theme/VerseTypography.kt` and every editor style is derived from the one `editorFontSize` setting (default 13.5, `Ctrl`+`=` / `Ctrl`+`-`, and the font-size stepper at the top of the editor overflow menu). Because the editor is a single text field it has exactly **one** line height (`editorBody`), used for every line: a `SpanStyle` cannot carry a line height, and giving a heading line a `ParagraphStyle` splits the text into paragraphs, which inserts blank lines. So the `lineHeight` fields on `editorHeading1..6` are not used by the editor, and a big heading simply overflows its shared line box — spacing around headings comes from the line height and nothing else.
 
 Parsing is debounced 80 ms, so the document usually lags the text field by a keystroke or two. `MarkdownVisualTransformation` therefore projects the stale document forward through `textRevisionBetween(before, after)` (`TextRevision.kt`): marker edits `shift` (dropped when the edit touches them) and styles `stretch` (grown when the edit lands inside). Without this the whole document's markers flash back on every keystroke. Do not replace it with an identity fallback.
 
@@ -165,7 +165,7 @@ Task markers are detected by **scanning the source line** (`findTaskMarkerInLine
 
 ### Persistence
 
-- `%APPDATA%/Verse/settings.json` — theme, recent spaces, startup behaviour, font size, sort order.
+- `%APPDATA%/Verse/config/settings.json` — theme, recent spaces, startup behaviour, font size, sort order.
 - `<space>/.verse/workspace.json` — tabs, active tab, expanded folders, sidebar width. Living inside the space means the session travels with the folder. Ephemeral/in-memory spaces fall back to the app data dir.
 
 Both readers strip a leading BOM before decoding; a hand-edited file saved by a Windows editor would otherwise silently reset to defaults. Writes are atomic and debounced off the main thread.

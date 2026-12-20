@@ -13,10 +13,11 @@ internal fun computeCaretScrollTarget(
     isPointerTap: Boolean,
     isMobile: Boolean,
     marginPx: Float,
+    hasSelection: Boolean = false,
 ): Int? {
     if (viewportPx <= 0f || maxScroll <= 0) return null
     val lookaheadLines = if (isMobile) 3 else 5
-    val lookaheadPx = lookaheadLines * lineHeightPx.coerceAtLeast(1f)
+    val lookaheadPx = if (hasSelection) 0f else lookaheadLines * lineHeightPx.coerceAtLeast(1f)
     if (caretBottomPx > currentScroll + viewportPx) {
         val target = (caretBottomPx + lookaheadPx - viewportPx).roundToInt().coerceIn(0, maxScroll)
         return target.takeIf { it != currentScroll }
@@ -25,7 +26,7 @@ internal fun computeCaretScrollTarget(
         val target = (caretTopPx - marginPx).roundToInt().coerceIn(0, maxScroll)
         return target.takeIf { it != currentScroll }
     }
-    if (previousCaretTopPx != null && !isPointerTap && caretTopPx != previousCaretTopPx) {
+    if (!hasSelection && previousCaretTopPx != null && !isPointerTap && caretTopPx != previousCaretTopPx) {
         val prevScreenY = previousCaretTopPx - currentScroll
         if (prevScreenY in 0f..viewportPx) {
             val delta = caretTopPx - previousCaretTopPx

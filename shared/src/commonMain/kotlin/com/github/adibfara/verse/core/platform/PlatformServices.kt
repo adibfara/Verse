@@ -45,12 +45,26 @@ interface ImagePicker {
 
 sealed interface ClipboardContent {
     class Image(val bytes: ByteArray, val fileName: String) : ClipboardContent
-    data class Text(val text: String) : ClipboardContent
+    data class Text(
+        val text: String,
+        val html: String? = null,
+        val markdown: String? = null,
+    ) : ClipboardContent
     data object Empty : ClipboardContent
 }
 
+data class RichClipboardContent(
+    val text: String,
+    val html: String? = null,
+    val markdown: String? = null,
+)
+
 interface PlatformClipboard {
     suspend fun read(): ClipboardContent
+    suspend fun write(content: RichClipboardContent) {}
+    suspend fun writeText(text: String) {
+        write(RichClipboardContent(text = text))
+    }
 }
 
 enum class PlatformKind {

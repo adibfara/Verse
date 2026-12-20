@@ -43,6 +43,7 @@ fun MarkdownFrontmatterBlock(
     readOnly: Boolean,
     onReplaceMarkdown: (String) -> Unit,
     modifier: Modifier = Modifier,
+    isSelected: Boolean = false,
 ) {
     val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
@@ -64,8 +65,8 @@ fun MarkdownFrontmatterBlock(
             .fillMaxWidth()
             .hoverable(interactionSource)
             .clip(shapes.medium)
-            .background(colors.surfaceRaised, shapes.medium)
-            .border(sizes.borderWidth, colors.border, shapes.medium),
+            .background(if (isSelected) colors.selectionBackground else colors.surfaceRaised, shapes.medium)
+            .border(sizes.borderWidth, if (isSelected) colors.accent else colors.border, shapes.medium),
     ) {
         Row(
             modifier = Modifier

@@ -33,6 +33,7 @@ import com.github.adibfara.verse.core.platform.LocationPicker
 import com.github.adibfara.verse.core.platform.LocationResolver
 import com.github.adibfara.verse.core.platform.PickedImage
 import com.github.adibfara.verse.core.platform.PlatformClipboard
+import com.github.adibfara.verse.core.platform.RichClipboardContent
 import com.github.adibfara.verse.core.platform.SpeechRecognition
 import com.github.adibfara.verse.core.platform.StoragePermission
 import com.github.adibfara.verse.core.platform.SystemOpener
@@ -150,7 +151,19 @@ class StubImagePicker(
 class StubPlatformClipboard(
     var nextContent: ClipboardContent = ClipboardContent.Empty,
 ) : PlatformClipboard {
+    var written: RichClipboardContent? = null
+
     override suspend fun read(): ClipboardContent = nextContent
+
+    override suspend fun write(content: RichClipboardContent) {
+        written = content
+        val preferred = content.markdown?.takeIf { it.isNotBlank() } ?: content.text
+        nextContent = ClipboardContent.Text(
+            text = preferred,
+            html = content.html,
+            markdown = content.markdown,
+        )
+    }
 }
 
 class UiTestLocationResolver(

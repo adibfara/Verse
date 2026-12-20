@@ -62,6 +62,7 @@ fun MarkdownImageBlock(
     onReplaceMarkdown: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenImageInNewTab: (String) -> Unit = onOpenLink,
+    isSelected: Boolean = false,
 ) {
     val loader = LocalSpaceImageLoader.current
     val colors = VerseTheme.colors
@@ -95,6 +96,16 @@ fun MarkdownImageBlock(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isSelected) {
+                    Modifier
+                        .background(colors.selectionBackground, shapes.medium)
+                        .border(sizes.borderWidth, colors.accent, shapes.medium)
+                        .padding(spacing.xs)
+                } else {
+                    Modifier
+                },
+            )
             .hoverable(interactionSource),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {

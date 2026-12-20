@@ -121,6 +121,42 @@ class CaretScrollTest {
     }
 
     @Test
+    fun draggingSelectionDownWithinViewportDoesNotScroll() {
+        val target = computeCaretScrollTarget(
+            currentScroll = 100,
+            maxScroll = 2000,
+            viewportPx = 500f,
+            caretTopPx = 350f,
+            caretBottomPx = 374f,
+            lineHeightPx = 24f,
+            previousCaretTopPx = 250f,
+            isPointerTap = false,
+            isMobile = false,
+            marginPx = 24f,
+            hasSelection = true,
+        )
+        assertNull(target)
+    }
+
+    @Test
+    fun draggingSelectionBelowViewportScrollsWithoutLookahead() {
+        val target = computeCaretScrollTarget(
+            currentScroll = 0,
+            maxScroll = 2000,
+            viewportPx = 500f,
+            caretTopPx = 600f,
+            caretBottomPx = 624f,
+            lineHeightPx = 24f,
+            previousCaretTopPx = 600f,
+            isPointerTap = false,
+            isMobile = false,
+            marginPx = 24f,
+            hasSelection = true,
+        )
+        assertEquals(124, target)
+    }
+
+    @Test
     fun scrollTargetsClampToZeroAndMaxScroll() {
         val topClamped = computeCaretScrollTarget(
             currentScroll = 10,

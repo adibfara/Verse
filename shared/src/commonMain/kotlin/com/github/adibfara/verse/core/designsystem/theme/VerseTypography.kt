@@ -40,7 +40,7 @@ data class VerseTypography(
     }
 }
 
-fun VerseTypography(editorFontSize: Float = 16.5f, uiScale: Float = 1f): VerseTypography {
+fun VerseTypography(editorFontSize: Float = 13.5f, uiScale: Float = 1f): VerseTypography {
     val body = editorFontSize.sp
     return VerseTypography(
         brandTitle = TextStyle(

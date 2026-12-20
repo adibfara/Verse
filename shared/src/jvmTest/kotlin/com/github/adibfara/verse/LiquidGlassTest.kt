@@ -16,7 +16,7 @@ class LiquidGlassTest {
         assertEquals(
             LiquidGlassSupport(
                 isSupported = true,
-                defaultEnabled = true,
+                defaultEnabled = false,
                 usesNativeLiquidGlass = true,
                 kind = GlassBackdropKind.MacOsLiquidGlass,
             ),
@@ -25,7 +25,7 @@ class LiquidGlassTest {
         assertEquals(
             LiquidGlassSupport(
                 isSupported = true,
-                defaultEnabled = true,
+                defaultEnabled = false,
                 usesNativeLiquidGlass = true,
                 kind = GlassBackdropKind.MacOsLiquidGlass,
             ),
@@ -34,7 +34,7 @@ class LiquidGlassTest {
         assertEquals(
             LiquidGlassSupport(
                 isSupported = true,
-                defaultEnabled = true,
+                defaultEnabled = false,
                 usesNativeLiquidGlass = false,
                 kind = GlassBackdropKind.MacOsVibrancy,
             ),
@@ -43,7 +43,7 @@ class LiquidGlassTest {
         assertEquals(
             LiquidGlassSupport(
                 isSupported = true,
-                defaultEnabled = true,
+                defaultEnabled = false,
                 usesNativeLiquidGlass = false,
                 kind = GlassBackdropKind.WindowsAcrylic,
             ),

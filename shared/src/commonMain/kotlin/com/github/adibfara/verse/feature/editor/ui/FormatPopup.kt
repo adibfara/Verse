@@ -53,7 +53,6 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseTextField
-import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.InlineFormat
@@ -90,9 +89,11 @@ internal fun FormatPopup(
     onAction: (FormatAction) -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
     onInsertLink: (() -> Unit)? = null,
+    onCopyRich: (() -> Boolean)? = null,
 ) {
     val gap = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
-    val provider = remember(state.anchor, gap) { AnchorPositionProvider(state.anchor, gap) }
+    val avoidance = LocalEditorPopupAvoidance.current
+    val provider = remember(state.anchor, gap, avoidance) { AnchorPositionProvider(state.anchor, gap, avoidance) }
     val interactionSource = remember { MutableInteractionSource() }
     val appearance = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -103,16 +104,20 @@ internal fun FormatPopup(
         popupPositionProvider = provider,
         properties = PopupProperties(focusable = false, clippingEnabled = false),
     ) {
+        val colors = VerseTheme.colors
         val shape = VerseTheme.shapes.pill
         Row(
             modifier = Modifier
                 .testTag(VerseTestTags.FormatPopup)
                 .graphicsLayer { alpha = appearance.value }
-                .verseGlassSurface(
-                    shape = shape,
-                    elevated = true,
+                .shadow(
                     elevation = VerseTheme.elevation.popup,
+                    shape = shape,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
                 )
+                .background(colors.surfaceRaised, shape)
+                .border(VerseTheme.sizes.borderWidth, colors.border, shape)
                 .hoverable(interactionSource)
                 .padding(horizontal = VerseTheme.spacing.xs, vertical = VerseTheme.spacing.xxs),
             verticalAlignment = Alignment.CenterVertically,
@@ -124,6 +129,7 @@ internal fun FormatPopup(
                     onAction = onAction,
                     onOpenLink = onOpenLink,
                     onInsertLink = onInsertLink,
+                    onCopyRich = onCopyRich,
                 )
                 FormatPopupKind.LineMarker -> LineMarkerButtons(state = state, onAction = onAction)
             }
@@ -137,6 +143,7 @@ internal fun InlineFormatButtons(
     onAction: (FormatAction) -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
     onInsertLink: (() -> Unit)? = null,
+    onCopyRich: (() -> Boolean)? = null,
 ) {
     val typography = VerseTheme.typography
     val colors = VerseTheme.colors
@@ -259,7 +266,8 @@ internal fun InlineFormatButtons(
     FormatButton(
         selected = copied,
         onClick = {
-            clipboard.setText(AnnotatedString(state.sourceText))
+            val copiedRich = onCopyRich?.invoke() == true
+            if (!copiedRich) clipboard.setText(AnnotatedString(state.sourceText))
             copied = true
         },
     ) { color ->
@@ -384,6 +392,7 @@ private fun FormatButton(
 internal class AnchorPositionProvider(
     private val anchor: Rect,
     private val gap: Int,
+    private val avoidance: EditorPopupAvoidance? = null,
 ) : PopupPositionProvider {
 
     override fun calculatePosition(
@@ -395,14 +404,41 @@ internal class AnchorPositionProvider(
         val centerX = anchorBounds.left + anchor.center.x.roundToInt()
         val x = (centerX - popupContentSize.width / 2)
             .coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
+        val safeArea = avoidance?.safeArea?.takeIf { it.width > 0f && it.height > 0f }
+        val minTop = safeArea?.top?.roundToInt()?.coerceAtLeast(0) ?: 0
+        val maxBottom = safeArea?.bottom?.roundToInt()?.coerceAtMost(windowSize.height) ?: windowSize.height
+        val maxTop = maxOf(minTop, maxBottom - popupContentSize.height)
+        val obstacles = avoidance?.obstacles.orEmpty().filter { it.width > 0f && it.height > 0f }
         val above = anchorBounds.top + anchor.top.roundToInt() - popupContentSize.height - gap
         val below = anchorBounds.top + anchor.bottom.roundToInt() + gap
-        val minTop = anchorBounds.top.coerceAtLeast(0)
-        val y = if (above >= minTop) {
-            above
-        } else {
-            below.coerceAtMost(maxOf(0, windowSize.height - popupContentSize.height))
+
+        fun overlapAt(y: Int): Rect? {
+            val left = x.toFloat()
+            val right = (x + popupContentSize.width).toFloat()
+            val top = y.toFloat()
+            val bottom = (y + popupContentSize.height).toFloat()
+            return obstacles.firstOrNull { obstacle ->
+                left < obstacle.right && right > obstacle.left && top < obstacle.bottom && bottom > obstacle.top
+            }
         }
+
+        fun placed(rawY: Int, pushUp: Boolean): Int? {
+            var y = rawY
+            repeat(obstacles.size + 1) {
+                if (y < minTop || y > maxTop) return null
+                val obstacle = overlapAt(y) ?: return y
+                y = if (pushUp) {
+                    obstacle.top.roundToInt() - popupContentSize.height - gap
+                } else {
+                    obstacle.bottom.roundToInt() + gap
+                }
+            }
+            return null
+        }
+
+        val y = placed(above, pushUp = true)
+            ?: placed(below, pushUp = false)
+            ?: if (above >= minTop) above.coerceIn(minTop, maxTop) else below.coerceIn(minTop, maxTop)
         return IntOffset(x, y)
     }
 }
@@ -444,7 +480,8 @@ private fun EditLinkPopup(
     val spacing = VerseTheme.spacing
     val shape = VerseTheme.shapes.medium
     val gap = with(LocalDensity.current) { spacing.xs.roundToPx() }
-    val provider = remember(anchor, gap) { AnchorPositionProvider(anchor, gap) }
+    val avoidance = LocalEditorPopupAvoidance.current
+    val provider = remember(anchor, gap, avoidance) { AnchorPositionProvider(anchor, gap, avoidance) }
 
     Popup(
         popupPositionProvider = provider,

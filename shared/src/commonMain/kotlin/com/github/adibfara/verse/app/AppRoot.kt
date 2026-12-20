@@ -70,7 +70,9 @@ import com.github.adibfara.verse.core.persistence.FileOpenBehavior
 import com.github.adibfara.verse.core.persistence.isLiquidGlassActive
 import com.github.adibfara.verse.core.persistence.withAdjustedEditorFontSize
 import com.github.adibfara.verse.core.platform.ClearFocusOnImeDismissed
+import com.github.adibfara.verse.core.markdown.markdownToHtml
 import com.github.adibfara.verse.core.platform.ClipboardContent
+import com.github.adibfara.verse.core.platform.RichClipboardContent
 import com.github.adibfara.verse.core.platform.GlassBackdropKind
 import com.github.adibfara.verse.core.platform.ImagePicker
 import com.github.adibfara.verse.core.platform.LiquidGlassSupport
@@ -516,7 +518,12 @@ private fun WorkspaceScreen(
         }
     }
     val onCopyMarkdown: () -> Unit = {
-        clipboard.setText(AnnotatedString(editorViewModel.state.value.value.text))
+        val raw = editorViewModel.state.value.value.text
+        actionScope.launch {
+            platformClipboard.write(
+                RichClipboardContent(text = raw, html = markdownToHtml(raw), markdown = raw),
+            )
+        }
         shareSheetVisible = false
     }
     val onOpenDailyNote: () -> Unit = {
@@ -1063,6 +1070,7 @@ private fun WorkspaceScreen(
                 onAddSpace = workspaceViewModel::chooseFolder,
                 onEditorPaste = handleEditorPaste,
                 tableCellPasteSupport = tableCellPasteSupport,
+                platformClipboard = platformClipboard,
             )
             } else {
             MobileShell(
@@ -1112,6 +1120,7 @@ private fun WorkspaceScreen(
                 onPickEditorIcon = { editorIconPickerVisible = true },
                 onEditorPaste = handleEditorPaste,
                 tableCellPasteSupport = tableCellPasteSupport,
+                platformClipboard = platformClipboard,
             )
             }
         }

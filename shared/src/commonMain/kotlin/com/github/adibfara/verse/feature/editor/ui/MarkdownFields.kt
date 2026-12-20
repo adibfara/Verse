@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -89,8 +90,12 @@ import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.markdown.DocPosition
+import com.github.adibfara.verse.core.markdown.DocumentSegment
+import com.github.adibfara.verse.core.markdown.DocumentSelection
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.LineMarkerKind
+import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.MaskedDocument
 import com.github.adibfara.verse.core.markdown.MdCodeBlock
 import com.github.adibfara.verse.core.markdown.MdDocument
@@ -106,6 +111,7 @@ import com.github.adibfara.verse.core.markdown.TaskBoxPlaceholder
 import com.github.adibfara.verse.core.markdown.caretAfterTaskMarker
 import com.github.adibfara.verse.core.markdown.caretTargetForTaskRange
 import com.github.adibfara.verse.core.markdown.headingLevelAt
+import com.github.adibfara.verse.core.markdown.htmlToMarkdown
 import com.github.adibfara.verse.core.markdown.inlineFormatsCovering
 import com.github.adibfara.verse.core.markdown.inlineLinkAt
 import com.github.adibfara.verse.core.markdown.isRtlLine
@@ -115,6 +121,8 @@ import com.github.adibfara.verse.core.markdown.listMarkerCaretRange
 import com.github.adibfara.verse.core.markdown.maskDocument
 import com.github.adibfara.verse.core.markdown.maskEditsFor
 import com.github.adibfara.verse.core.markdown.parseLinkParts
+import com.github.adibfara.verse.core.markdown.selectionToHtml
+import com.github.adibfara.verse.core.markdown.selectionToMarkdown
 import com.github.adibfara.verse.core.markdown.specialSpanAt
 import com.github.adibfara.verse.core.persistence.LinkPasteStyle
 import com.github.adibfara.verse.core.platform.ImeBufferMirror
@@ -138,6 +146,44 @@ private const val CopiedFeedbackMillis = 1200L
 private const val ViewportOverscanPx = 48f
 private const val ActiveMatchHighlightAlpha = 0.35f
 private const val SearchMatchCornerPx = 3f
+
+private fun handleRichSelectionKey(
+    event: KeyEvent,
+    text: String,
+    selection: TextRange,
+    readOnly: Boolean,
+    parser: MarkdownParser,
+    onWriteRichClipboard: ((String, String?, String?) -> Unit)?,
+    onFormat: (FormatAction) -> Unit,
+): Boolean {
+    if (onWriteRichClipboard == null || event.type != KeyEventType.KeyDown) return false
+    if (!(event.isCtrlPressed || event.isMetaPressed) || event.isAltPressed || event.isShiftPressed) return false
+    val isCopy = event.key == Key.C
+    val isCut = event.key == Key.X && !readOnly
+    if (!isCopy && !isCut) return false
+    if (!writeRichSelection(text, selection, parser, onWriteRichClipboard)) return false
+    if (isCut) onFormat(FormatAction.InsertText(""))
+    return true
+}
+
+private fun writeRichSelection(
+    text: String,
+    selection: TextRange,
+    parser: MarkdownParser,
+    onWriteRichClipboard: ((String, String?, String?) -> Unit)?,
+): Boolean {
+    val writer = onWriteRichClipboard ?: return false
+    val start = selection.min.coerceIn(0, text.length)
+    val end = selection.max.coerceIn(start, text.length)
+    if (end <= start) return false
+    val segments = listOf(DocumentSegment.Text(MdRange(0, text.length), null, null))
+    val documentSelection = DocumentSelection(DocPosition.Text(0, start), DocPosition.Text(0, end))
+    val html = selectionToHtml(text, segments, documentSelection, parser)
+    val markdown = selectionToMarkdown(text, segments, documentSelection)
+    val plain = htmlToMarkdown(html).ifBlank { markdown.ifBlank { text.substring(start, end) } }
+    writer(plain, html, markdown)
+    return true
+}
 
 @Composable
 fun RenderedMarkdownField(
@@ -171,6 +217,10 @@ fun RenderedMarkdownField(
     fieldTopPx: () -> Float = { 0f },
     onInsertLink: (() -> Unit)? = null,
     onLongPressLink: ((String) -> Unit)? = null,
+    externalSelection: MdRange? = null,
+    onSelectionLayoutReady: ((LayoutCoordinates?, TextLayoutResult?, MaskedDocument, Int) -> Unit)? = null,
+    onFocusedCaretChanged: ((Int) -> Unit)? = null,
+    onWriteRichClipboard: ((String, String?, String?) -> Unit)? = null,
 ) {
     MaskedMarkdownField(
         value = value,
@@ -203,6 +253,10 @@ fun RenderedMarkdownField(
         fieldTopPx = fieldTopPx,
         onInsertLink = onInsertLink,
         onLongPressLink = onLongPressLink,
+        externalSelection = externalSelection,
+        onSelectionLayoutReady = onSelectionLayoutReady,
+        onFocusedCaretChanged = onFocusedCaretChanged,
+        onWriteRichClipboard = onWriteRichClipboard,
     )
 }
 
@@ -239,8 +293,13 @@ private fun MaskedMarkdownField(
     fieldTopPx: () -> Float = { 0f },
     onInsertLink: (() -> Unit)? = null,
     onLongPressLink: ((String) -> Unit)? = null,
+    externalSelection: MdRange? = null,
+    onSelectionLayoutReady: ((LayoutCoordinates?, TextLayoutResult?, MaskedDocument, Int) -> Unit)? = null,
+    onFocusedCaretChanged: ((Int) -> Unit)? = null,
+    onWriteRichClipboard: ((String, String?, String?) -> Unit)? = null,
 ) {
     val styles = rememberMarkdownStyles()
+    val copyParser = remember { MarkdownParser() }
     val colors = VerseTheme.colors
     val editorBody = VerseTheme.typography.editorBody
     val codeBlockCornerRadius = VerseTheme.sizes.codeBlockCornerRadius
@@ -415,6 +474,18 @@ private fun MaskedMarkdownField(
             activeMatchColor = colors.accent.copy(alpha = ActiveMatchHighlightAlpha),
         )
     }
+    val externalSelectionModifier = remember(externalSelection, colors.selectionBackground) {
+        if (externalSelection != null) {
+            Modifier.drawExternalSelection(
+                rangeOf = { externalSelection },
+                layoutOf = { layout.value },
+                maskedOf = { currentMasked.value },
+                color = colors.selectionBackground,
+            )
+        } else {
+            Modifier
+        }
+    }
     val caretKeys = remember(column) {
         Modifier.verticalCaretKeys(
             valueOf = { currentValue.value },
@@ -500,6 +571,7 @@ private fun MaskedMarkdownField(
         }
     }
     val activeCaret = value.selection.end
+    val hasSelection = value.selection.start != value.selection.end
     CaretScrollTracker(
         activeCaret = activeCaret,
         transformedCaret = masked.mask.originalToTransformed(activeCaret),
@@ -519,10 +591,27 @@ private fun MaskedMarkdownField(
         bringCaretIntoView = bringCaretIntoView,
         highlight = highlight,
         highlightScope = highlightScope,
+        hasSelection = hasSelection,
     )
 
     val imeMirror = remember { ImeBufferMirror() }
     SideEffect { imeMirror.update(value.text, value.selection.start, value.selection.end) }
+
+    var fieldCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val currentExternalSelection = rememberUpdatedState(externalSelection)
+    val currentSelectionLayoutReady = rememberUpdatedState(onSelectionLayoutReady)
+    val currentFocusedCaretChanged = rememberUpdatedState(onFocusedCaretChanged)
+    SideEffect {
+        currentSelectionLayoutReady.value?.invoke(fieldCoords, layout.value, masked, value.text.length)
+        if (isFocused) {
+            currentFocusedCaretChanged.value?.invoke(value.selection.start)
+        }
+    }
+    val displayedValue = if (externalSelection != null) {
+        value.copy(selection = TextRange(value.selection.start.coerceIn(0, value.text.length)))
+    } else {
+        value
+    }
 
     var fieldOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     val dropCursorTransformedOffset = remember(dragPointerInRoot, fieldOriginInRoot, layout.value) {
@@ -546,7 +635,7 @@ private fun MaskedMarkdownField(
     Box(modifier = modifier) {
         ListAwareImeInput(mirror = imeMirror, enabled = continueLists && !readOnly) {
             BasicTextField(
-                value = value,
+                value = displayedValue,
                 onValueChange = { next ->
                     imeMirror.update(next.text, next.selection.start, next.selection.end)
                     if (next.text != value.text) {
@@ -566,7 +655,11 @@ private fun MaskedMarkdownField(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onGloballyPositioned { fieldOriginInRoot = it.positionInRoot() }
+                    .onGloballyPositioned {
+                        fieldOriginInRoot = it.positionInRoot()
+                        fieldCoords = it
+                        currentSelectionLayoutReady.value?.invoke(it, layout.value, masked, value.text.length)
+                    }
                     .drawWithContent {
                         drawContent()
                         val tOffset = dropCursorTransformedOffset
@@ -586,6 +679,17 @@ private fun MaskedMarkdownField(
                     .bringIntoViewRequester(bringCaretIntoView)
                     .swallowChildBringIntoView()
                     .onFocusChanged { isFocused = it.isFocused }
+                    .onPreviewKeyEvent { event ->
+                        handleRichSelectionKey(
+                            event = event,
+                            text = value.text,
+                            selection = value.selection,
+                            readOnly = readOnly,
+                            parser = copyParser,
+                            onWriteRichClipboard = onWriteRichClipboard,
+                            onFormat = onFormat,
+                        )
+                    }
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                     .then(taps)
                     .pointerHoverIcon(
@@ -594,6 +698,7 @@ private fun MaskedMarkdownField(
                     )
                     .then(decorations)
                     .then(searchHighlights)
+                    .then(externalSelectionModifier)
                     .drawRevealHighlight(
                         highlight = highlight,
                         layoutOf = { layout.value },
@@ -616,6 +721,7 @@ private fun MaskedMarkdownField(
                 visualTransformation = transformation,
                 onTextLayout = { result ->
                     layout.value = result
+                    currentSelectionLayoutReady.value?.invoke(fieldCoords, result, masked, value.text.length)
                     val latestValue = currentValue.value
                     val latestMasked = currentMaskedForScroll.value
                     val caret = latestValue.selection.end
@@ -634,6 +740,7 @@ private fun MaskedMarkdownField(
                         bodyLineHeightPx = bodyLineHeightPx,
                         lastPointerTap = lastPointerTap,
                         caretScrollState = caretScrollState,
+                        hasSelection = latestValue.selection.start != latestValue.selection.end,
                     )
                 },
                 readOnly = readOnly,
@@ -644,13 +751,23 @@ private fun MaskedMarkdownField(
             masked = masked,
             value = value,
             layout = layout,
-            showFormatPopup = showFormatPopup,
+            showFormatPopup = showFormatPopup && externalSelection == null,
             onFormat = onFormat,
             onOpenLink = onOpenLink,
             onInsertLink = onInsertLink,
             pastedLinkPrompt = pastedLinkPrompt,
             onChangePastedLinkStyle = onChangePastedLinkStyle,
             onDismissPastedLinkPrompt = onDismissPastedLinkPrompt,
+            onCopyRich = onWriteRichClipboard?.let { writer ->
+                {
+                    writeRichSelection(
+                        text = value.text,
+                        selection = value.selection,
+                        parser = copyParser,
+                        onWriteRichClipboard = writer,
+                    )
+                }
+            },
         )
     }
 }
@@ -667,6 +784,7 @@ private fun MarkdownOverlays(
     pastedLinkPrompt: PastedLinkPrompt? = null,
     onChangePastedLinkStyle: ((LinkPasteStyle) -> Unit)? = null,
     onDismissPastedLinkPrompt: (() -> Unit)? = null,
+    onCopyRich: (() -> Boolean)? = null,
 ) {
     val result = layout.value
     if (pastedLinkPrompt != null && result != null && onChangePastedLinkStyle != null && onDismissPastedLinkPrompt != null) {
@@ -714,6 +832,7 @@ private fun MarkdownOverlays(
             onAction = onFormat,
             onOpenLink = onOpenLink,
             onInsertLink = onInsertLink,
+            onCopyRich = onCopyRich,
         )
     }
 }
@@ -841,8 +960,10 @@ fun RawMarkdownField(
     onUpdateDropOffset: ((Int?) -> Unit)? = null,
     scrollState: ScrollState? = null,
     fieldTopPx: () -> Float = { 0f },
+    onWriteRichClipboard: ((String, String?, String?) -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
+    val copyParser = remember { MarkdownParser() }
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
     val density = LocalDensity.current
     val caretMargin = with(density) { VerseTheme.spacing.xl.toPx() }
@@ -939,6 +1060,7 @@ fun RawMarkdownField(
         }
     }
     val activeCaret = value.selection.end
+    val hasSelection = value.selection.start != value.selection.end
     CaretScrollTracker(
         activeCaret = activeCaret,
         transformedCaret = activeCaret,
@@ -958,6 +1080,7 @@ fun RawMarkdownField(
         bringCaretIntoView = bringCaretIntoView,
         highlight = highlight,
         highlightScope = highlightScope,
+        hasSelection = hasSelection,
     )
     val imeMirror = remember { ImeBufferMirror() }
     SideEffect { imeMirror.update(value.text, value.selection.start, value.selection.end) }
@@ -1023,6 +1146,17 @@ fun RawMarkdownField(
                     toTransformed = { it },
                     color = colors.accent,
                 )
+                .onPreviewKeyEvent { event ->
+                    handleRichSelectionKey(
+                        event = event,
+                        text = value.text,
+                        selection = value.selection,
+                        readOnly = readOnly,
+                        parser = copyParser,
+                        onWriteRichClipboard = onWriteRichClipboard,
+                        onFormat = onFormat,
+                    )
+                }
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .then(editingKeys)
                 .then(listKeys)
@@ -1056,6 +1190,7 @@ fun RawMarkdownField(
                     bodyLineHeightPx = bodyLineHeightPx,
                     lastPointerTap = lastPointerTap,
                     caretScrollState = caretScrollState,
+                    hasSelection = latestValue.selection.start != latestValue.selection.end,
                 )
             },
             readOnly = readOnly,
@@ -1478,6 +1613,47 @@ private fun Modifier.drawSearchMatches(
                         )
                     }
                 }
+            }
+        }
+    }
+    drawContent()
+}
+
+private fun Modifier.drawExternalSelection(
+    rangeOf: () -> MdRange?,
+    layoutOf: () -> TextLayoutResult?,
+    maskedOf: () -> MaskedDocument,
+    color: Color,
+): Modifier = drawWithContent {
+    val range = rangeOf()
+    val layout = layoutOf()
+    if (range != null && layout != null) {
+        val length = layout.layoutInput.text.length
+        val masked = maskedOf()
+        val start = masked.mask.originalToTransformed(range.start.coerceIn(0, masked.mask.originalText.length))
+            .coerceIn(0, length)
+        val end = masked.mask.originalToTransformed(range.end.coerceIn(range.start, masked.mask.originalText.length))
+            .coerceIn(start, length)
+        if (end > start) {
+            val corner = CornerRadius(SearchMatchCornerPx, SearchMatchCornerPx)
+            val firstLine = layout.getLineForOffset(start)
+            val lastLine = layout.getLineForOffset(end - 1)
+            for (line in firstLine..lastLine) {
+                val lineStart = maxOf(start, layout.getLineStart(line))
+                val lineEnd = minOf(end, layout.getLineEnd(line, visibleEnd = true))
+                if (lineEnd <= lineStart) continue
+                val startBox = layout.getBoundingBox(lineStart)
+                val endBox = layout.getBoundingBox(lineEnd - 1)
+                val left = minOf(startBox.left, endBox.left)
+                val right = maxOf(startBox.right, endBox.right)
+                val top = layout.getLineTop(line)
+                val bottom = layout.getLineBottom(line)
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(left, top),
+                    size = Size((right - left).coerceAtLeast(1f), bottom - top),
+                    cornerRadius = corner,
+                )
             }
         }
     }
@@ -2419,6 +2595,7 @@ private data class CaretScrollKey(
     val keyboardInset: Int,
     val isFocused: Boolean,
     val caretTopInScroll: Float,
+    val hasSelection: Boolean,
 )
 
 private class CaretScrollState {
@@ -2442,6 +2619,7 @@ private fun applyCaretScrollSync(
     bodyLineHeightPx: Float,
     lastPointerTap: MutableState<Boolean>,
     caretScrollState: CaretScrollState,
+    hasSelection: Boolean,
 ) {
     if (scrollState == null) return
     if (result.layoutInput.text.text != expectedText) return
@@ -2469,6 +2647,7 @@ private fun applyCaretScrollSync(
         keyboardInset = keyboardInset,
         isFocused = isFocused,
         caretTopInScroll = caretTopInScroll,
+        hasSelection = hasSelection,
     )
     if (caretScrollState.lastStateKey == key) return
 
@@ -2484,9 +2663,10 @@ private fun applyCaretScrollSync(
         isPointerTap = lastPointerTap.value,
         isMobile = isMobile,
         marginPx = caretMargin,
+        hasSelection = hasSelection,
     )
     if (target == null) {
-        caretScrollState.previousCaretTopPx = caretTopInScroll
+        caretScrollState.previousCaretTopPx = if (hasSelection) null else caretTopInScroll
         lastPointerTap.value = false
         caretScrollState.lastStateKey = key
         return
@@ -2496,10 +2676,14 @@ private fun applyCaretScrollSync(
     val applied = scrollState.value - before
     lastPointerTap.value = false
     if (scrollState.value == target) {
-        caretScrollState.previousCaretTopPx = caretTopInScroll
+        caretScrollState.previousCaretTopPx = if (hasSelection) null else caretTopInScroll
         caretScrollState.lastStateKey = key
     } else {
-        caretScrollState.previousCaretTopPx = (caretScrollState.previousCaretTopPx ?: caretTopInScroll) + applied
+        caretScrollState.previousCaretTopPx = if (hasSelection) {
+            null
+        } else {
+            (caretScrollState.previousCaretTopPx ?: caretTopInScroll) + applied
+        }
     }
 }
 
@@ -2523,10 +2707,11 @@ private fun CaretScrollTracker(
     bringCaretIntoView: BringIntoViewRequester,
     highlight: RevealHighlight,
     highlightScope: CoroutineScope,
+    hasSelection: Boolean,
 ) {
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
 
-    LaunchedEffect(activeCaret, expectedText, layout, viewportPx, keyboardInset, revealRequest, isFocused) {
+    LaunchedEffect(activeCaret, expectedText, layout, viewportPx, keyboardInset, revealRequest, isFocused, hasSelection) {
         val result = layout ?: return@LaunchedEffect
         if (result.layoutInput.text.text != expectedText) return@LaunchedEffect
         val offset = transformedCaret.coerceIn(0, result.layoutInput.text.length)
@@ -2552,7 +2737,7 @@ private fun CaretScrollTracker(
                 bringCaretIntoView.bringIntoView(caret.copy(bottom = caret.top + viewportPx))
             }
             caretScrollState.lastRevealId = reveal.id
-            caretScrollState.previousCaretTopPx = caretTopInScroll
+            caretScrollState.previousCaretTopPx = if (hasSelection) null else caretTopInScroll
             lastPointerTap.value = false
             caretScrollState.lastStateKey = CaretScrollKey(
                 activeCaret = activeCaret,
@@ -2561,6 +2746,7 @@ private fun CaretScrollTracker(
                 keyboardInset = keyboardInset,
                 isFocused = isFocused,
                 caretTopInScroll = caretTopInScroll,
+                hasSelection = hasSelection,
             )
             return@LaunchedEffect
         }
@@ -2578,6 +2764,7 @@ private fun CaretScrollTracker(
             keyboardInset = keyboardInset,
             isFocused = isFocused,
             caretTopInScroll = caretTopInScroll,
+            hasSelection = hasSelection,
         )
         if (caretScrollState.lastStateKey == key) return@LaunchedEffect
         caretScrollState.lastStateKey = key
@@ -2594,14 +2781,15 @@ private fun CaretScrollTracker(
                 isPointerTap = lastPointerTap.value,
                 isMobile = isMobile,
                 marginPx = caretMargin,
+                hasSelection = hasSelection,
             )
-            caretScrollState.previousCaretTopPx = caretTopInScroll
+            caretScrollState.previousCaretTopPx = if (hasSelection) null else caretTopInScroll
             lastPointerTap.value = false
             if (target != null) {
                 scrollState.scrollTo(target)
             }
         } else {
-            caretScrollState.previousCaretTopPx = caretTopInScroll
+            caretScrollState.previousCaretTopPx = if (hasSelection) null else caretTopInScroll
             lastPointerTap.value = false
             bringCaretIntoView.bringIntoView(plainCaretBoundsOf(result, offset, caretMargin))
         }

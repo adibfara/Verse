@@ -65,6 +65,7 @@ import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.persistence.ExplorerLayoutMode
+import com.github.adibfara.verse.core.platform.PlatformClipboard
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
 import com.github.adibfara.verse.feature.editor.ui.AttachActions
@@ -129,6 +130,7 @@ fun DesktopShell(
     onAddSpace: () -> Unit = {},
     onEditorPaste: (() -> Unit)? = null,
     tableCellPasteSupport: TableCellPasteSupport? = null,
+    platformClipboard: PlatformClipboard? = null,
 ) {
     val colors = VerseTheme.colors
     val motion = VerseTheme.motion
@@ -332,6 +334,7 @@ fun DesktopShell(
                         tableCellPasteSupport = tableCellPasteSupport,
                         dragPointerInRoot = if (dropHighlighted) dragPointerInRoot else null,
                         onUpdateDropOffset = { dropOffset = it },
+                        platformClipboard = platformClipboard,
                     )
                     if (!editorState.hasFile) {
                         Box(

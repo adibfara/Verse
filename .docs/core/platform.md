@@ -17,6 +17,8 @@
 - Desktop entry ([../desktop.md](../desktop.md)) owns the undecorated window, `WindowChrome`, the AWT `DropTarget`, `args[0]`, and exit flush via `flushApplicationState()`.
 - Android entry ([../android.md](../android.md)) must call `AndroidPlatform.install(context)` / `installActivity(...)` and register the bridges *before* `initializeDependencies()`, flush on `onStop()`, and clear bridge lambdas on `onDestroy()`.
 - `PlatformFolderPickerOverlay()` must be composed exactly once — it is, in `AppRoot`.
+- `PlatformClipboard` has both `read()` and rich `write(RichClipboardContent)`: plain text plus optional `text/html` and `application/x-verse-markdown` flavors. Android uses `ClipData.newHtmlText`. `read()` returns `ClipboardContent.Text` whose `text` is markdown when a rich flavor was present (or converted from HTML), so existing paste paths keep working.
+- Desktop rich clipboard must advertise **only** `text/html;class=java.lang.String` for the HTML flavor, and `isDataFlavorSupported` must match only the exact advertised flavors. On Windows the JDK writes the native `HTML Format` with the required `CF_HTML` header only when the transferable does not claim `DataFlavor.allHtmlFlavor`/`selectionHtmlFlavor` or InputStream/Reader HTML flavors; claiming those makes it write raw HTML without the header, so Word/browsers fall back to plain text. `read()` still tolerates String/Reader/InputStream HTML flavors from other apps.
 
 ## Gotchas
 

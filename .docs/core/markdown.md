@@ -15,6 +15,8 @@ Pure Kotlin markdown parsing, masking, formatting, outline and IME logic. Zero C
 - `TableLayout.kt` — monospace column alignment edits and column positions for GFM tables.
 - `Anchors.kt` — GitHub-style heading slugging (`slugifyHeading`, `findHeadingByAnchor`) using binary search over sorted markers.
 - `Outline.kt` — `OutlineEntry`, `outlineOf(document)` extracting visible heading text (stripping markers via binary search).
+- `DocumentSelection.kt` / `DocumentSelectionOps.kt` — cross-block selection model (`DocPosition`, `DocumentSelection`, `TableCellSelection`), visible-text/TSV extraction, and structure-preserving replacement for prose/table/embedded spans.
+- `MarkdownClipboard.kt` — rich clipboard conversion: `selectionToHtml` / `markdownToHtml` (headings, inline styles, links, lists, tasks, tables, code, quotes), `selectionToMarkdown`, and `htmlToMarkdown` (used when pasting rich HTML or reading Verse's custom clipboard flavor).
 
 ## Pipeline & Invariants
 

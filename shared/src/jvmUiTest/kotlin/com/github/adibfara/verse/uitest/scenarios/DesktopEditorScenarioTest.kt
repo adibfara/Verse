@@ -90,6 +90,7 @@ class DesktopEditorScenarioTest {
         assertTrue(bodyBounds.right < 1180f)
 
         val initialTop = uiTest.onNodeWithTag(VerseTestTags.EditorTitle).fetchSemanticsNode().boundsInRoot.top
+        val initialBodyTop = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode().boundsInRoot.top
 
         uiTest.onRoot().performMouseInput {
             moveTo(Offset(40f, 400f))
@@ -97,7 +98,9 @@ class DesktopEditorScenarioTest {
         }
         settle()
         val titleTopAfterLeft = uiTest.onNodeWithTag(VerseTestTags.EditorTitle).fetchSemanticsNode().boundsInRoot.top
-        assertTrue(titleTopAfterLeft < initialTop)
+        val bodyTopAfterLeft = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode().boundsInRoot.top
+        assertTrue(bodyTopAfterLeft < initialBodyTop, "Expected content to scroll up: $initialBodyTop -> $bodyTopAfterLeft")
+        assertTrue(abs(titleTopAfterLeft - initialTop) < 0.5f, "Expected desktop title bar to stay pinned: $initialTop -> $titleTopAfterLeft")
 
         uiTest.onRoot().performMouseInput {
             moveTo(Offset(1220f, 400f))
@@ -105,7 +108,9 @@ class DesktopEditorScenarioTest {
         }
         settle()
         val titleTopAfterRight = uiTest.onNodeWithTag(VerseTestTags.EditorTitle).fetchSemanticsNode().boundsInRoot.top
-        assertTrue(titleTopAfterRight > titleTopAfterLeft)
+        val bodyTopAfterRight = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode().boundsInRoot.top
+        assertTrue(bodyTopAfterRight > bodyTopAfterLeft, "Expected content to scroll back down: $bodyTopAfterLeft -> $bodyTopAfterRight")
+        assertTrue(abs(titleTopAfterRight - initialTop) < 0.5f, "Expected desktop title bar to stay pinned: $initialTop -> $titleTopAfterRight")
     }
 
     @Test
@@ -356,6 +361,65 @@ class DesktopEditorScenarioTest {
         assertTrue(
             abs(cursorScreenYAfter - cursorScreenYBefore) <= 2f,
             "Expected cursor screen Y to remain steady across Enter: before=$cursorScreenYBefore after=$cursorScreenYAfter",
+        )
+    }
+
+    @Test
+    fun draggingSelectionWithinVisibleContentDoesNotScroll() = verseUiScenario(
+        name = "desktop-selection-drag-no-scroll",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Dark
+            editorMode = EditorMode.Preview
+            sidebarVisible = false
+            file(
+                "Select.md",
+                (1..8).joinToString("\n") { "Line $it content" },
+            )
+            openTabs = listOf("Select.md")
+            activeFile = "Select.md"
+        },
+    ) {
+        val bodyNode = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode()
+        val originBefore = bodyNode.positionInRoot
+        val layouts = mutableListOf<TextLayoutResult>()
+        bodyNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+        val layout = layouts.first()
+
+        val startPhrase = "Line 1 content"
+        val endPhrase = "Line 7 content"
+        val startEnd = editorText.indexOf(startPhrase) + startPhrase.length
+        val endEnd = editorText.indexOf(endPhrase) + endPhrase.length
+        val startBox = layout.getBoundingBox(originalToTransformed(startEnd))
+        val endBox = layout.getBoundingBox(originalToTransformed(endEnd - 1))
+        val startPos = Offset(
+            x = originBefore.x + startBox.left,
+            y = originBefore.y + (startBox.top + startBox.bottom) / 2f,
+        )
+        val endPos = Offset(
+            x = originBefore.x + endBox.right,
+            y = originBefore.y + (endBox.top + endBox.bottom) / 2f,
+        )
+        val midPos = Offset((startPos.x + endPos.x) / 2f, (startPos.y + endPos.y) / 2f)
+
+        uiTest.onRoot().performMouseInput {
+            moveTo(startPos)
+            press()
+            advanceEventTime(60L)
+            moveTo(midPos)
+            advanceEventTime(60L)
+            moveTo(endPos)
+            advanceEventTime(60L)
+            release()
+        }
+        settle(250L)
+
+        val originAfter = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode().positionInRoot
+        val selection = editorState.value.selection
+        assertTrue(selection.start != selection.end, "Expected a non-collapsed selection after dragging")
+        assertTrue(
+            abs(originAfter.y - originBefore.y) < 2f,
+            "Dragging a selection over visible lines should not scroll: before=${originBefore.y} after=${originAfter.y}",
         )
     }
 }

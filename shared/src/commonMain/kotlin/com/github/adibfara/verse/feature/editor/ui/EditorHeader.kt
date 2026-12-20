@@ -642,15 +642,6 @@ fun EditorTitleBar(
                     trailing?.invoke()
                 }
             }
-            if (isDesktop) {
-                Spacer(modifier = Modifier.height(spacing.sm))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(sizes.borderWidth)
-                        .background(colors.titleDivider),
-                )
-            }
         }
     }
 }
@@ -693,7 +684,7 @@ private fun EditableTitle(
             }
         },
         readOnly = readOnly,
-        singleLine = false,
+        singleLine = true,
         textStyle = style.copy(
             color = lerp(colors.textPrimary, colors.accent, highlightOf()),
             textDirection = if (isRtlLine(value.text)) TextDirection.Rtl else TextDirection.Ltr,

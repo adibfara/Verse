@@ -75,7 +75,7 @@ data class AppSettings(
     val lastSpaceId: SpaceId? = null,
     val startupBehavior: StartupBehavior = StartupBehavior.RestoreSession,
     val startupFilePath: String? = null,
-    val editorFontSize: Float = 16.5f,
+    val editorFontSize: Float = 13.5f,
     val defaultEditorMode: EditorMode = EditorMode.Preview,
     val sortOrder: SortOrder = SortOrder.NameAscending,
     val autoSaveDelayMillis: Long = 5000L,

@@ -59,6 +59,7 @@ import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.platform.PlatformBackHandler
+import com.github.adibfara.verse.core.platform.PlatformClipboard
 import com.github.adibfara.verse.core.platform.rememberImeBottomPx
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
@@ -130,6 +131,7 @@ fun MobileShell(
     onPickEditorIcon: (() -> Unit)? = null,
     onEditorPaste: (() -> Unit)? = null,
     tableCellPasteSupport: TableCellPasteSupport? = null,
+    platformClipboard: PlatformClipboard? = null,
 ) {
     var screen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
     var previousScreen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
@@ -309,6 +311,7 @@ fun MobileShell(
                                             attachSheetOpen = true
                                         }
                                     },
+                                    platformClipboard = platformClipboard,
                                 )
                             }
 

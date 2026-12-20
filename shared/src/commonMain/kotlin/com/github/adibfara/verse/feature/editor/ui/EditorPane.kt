@@ -4,6 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,15 +38,30 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -58,34 +74,49 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseVerticalScrollbar
-import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
 import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import com.github.adibfara.verse.core.markdown.CaretTarget
+import com.github.adibfara.verse.core.markdown.DocPosition
 import com.github.adibfara.verse.core.markdown.DocumentSegment
+import com.github.adibfara.verse.core.markdown.DocumentSelection
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.LineMarkerKind
 import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.markdown.OutlineEntry
 import com.github.adibfara.verse.core.markdown.SpacingBlockKind
+import com.github.adibfara.verse.core.markdown.applySelectionReplacement
+import com.github.adibfara.verse.core.markdown.cellSelectionFor
 import com.github.adibfara.verse.core.markdown.collapsedGapEm
+import com.github.adibfara.verse.core.markdown.firstDocPosition
+import com.github.adibfara.verse.core.markdown.htmlToMarkdown
+import com.github.adibfara.verse.core.markdown.isEmbeddedBlockSelected
+import com.github.adibfara.verse.core.markdown.lastDocPosition
+import com.github.adibfara.verse.core.markdown.textSelectionForSegment
 import com.github.adibfara.verse.core.markdown.headingLevelAt
 import com.github.adibfara.verse.core.markdown.inlineFormatsCovering
 import com.github.adibfara.verse.core.markdown.inlineLinkAt
 import com.github.adibfara.verse.core.markdown.isAnchorTarget
 import com.github.adibfara.verse.core.markdown.isSingleTextSegment
 import com.github.adibfara.verse.core.markdown.lineMarkerKindAt
+import com.github.adibfara.verse.core.markdown.markdownToHtml
 import com.github.adibfara.verse.core.markdown.outlineOf
 import com.github.adibfara.verse.core.markdown.parseLinkParts
 import com.github.adibfara.verse.core.markdown.projectSegments
 import com.github.adibfara.verse.core.markdown.segmentDocument
+import com.github.adibfara.verse.core.markdown.selectionToHtml
+import com.github.adibfara.verse.core.markdown.selectionToMarkdown
 import com.github.adibfara.verse.core.markdown.tableDeletionRange
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.platform.ClipboardContent
+import com.github.adibfara.verse.core.platform.PlatformClipboard
 import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.RichClipboardContent
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
@@ -145,6 +176,7 @@ fun EditorPane(
     onUpdateDropOffset: ((Int?) -> Unit)? = null,
     onInsertLink: (() -> Unit)? = null,
     onLongPressLink: ((String) -> Unit)? = null,
+    platformClipboard: PlatformClipboard? = null,
 ) {
     val colors = VerseTheme.colors
     var findState by remember(state.path) { mutableStateOf<FindReplaceUiState?>(null) }
@@ -154,6 +186,24 @@ fun EditorPane(
     val findFocusRequester = remember(state.path) { FocusRequester() }
     val scrollPositions = remember { mutableStateMapOf<FilePath, Int>() }
     val clipboard = LocalClipboardManager.current
+    val copyScope = rememberCoroutineScope()
+    val writeRichClipboard: (String, String?, String?) -> Unit = { plain, html, markdown ->
+        if (platformClipboard != null) {
+            val content = RichClipboardContent(text = plain, html = html, markdown = markdown)
+            copyScope.launch { platformClipboard.write(content) }
+        } else {
+            clipboard.setText(AnnotatedString(plain))
+        }
+    }
+    val copyDocumentRich: () -> Unit = {
+        val raw = state.value.text
+        val isMarkdown = state.kind == FileKind.Markdown
+        writeRichClipboard(
+            raw,
+            if (isMarkdown) markdownToHtml(raw) else null,
+            if (isMarkdown) raw else null,
+        )
+    }
 
     fun updateMatches(
         query: String,
@@ -291,8 +341,30 @@ fun EditorPane(
         }
     }
     val hasOutline = state.hasFile && state.kind == FileKind.Markdown && outline.size >= 2
+    val pinTitleBar = currentPlatformKind() != PlatformKind.Mobile && titleTrailing != null
+    val titleHighlight = remember(state.path) { RevealHighlight() }
+    val startPinnedNoteBody: () -> Unit = {
+        onEvent(EditorEvent.StartNoteBody)
+        runCatching { focusRequester.requestFocus() }
+    }
 
     val editorHazeState = remember { HazeState() }
+    var contentViewportBounds by remember { mutableStateOf(Rect.Zero) }
+    var formatToolbarBounds by remember { mutableStateOf(Rect.Zero) }
+    val popupAvoidance = remember(contentViewportBounds, formatToolbarBounds, compactHeader, showFormattingToolbar) {
+        if (compactHeader || contentViewportBounds.width <= 0f || contentViewportBounds.height <= 0f) {
+            null
+        } else {
+            EditorPopupAvoidance(
+                safeArea = contentViewportBounds,
+                obstacles = if (showFormattingToolbar && formatToolbarBounds.width > 0f) {
+                    listOf(formatToolbarBounds)
+                } else {
+                    emptyList()
+                },
+            )
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize().background(colors.surface)) {
         Column(modifier = Modifier.fillMaxSize().hazeSource(editorHazeState)) {
@@ -336,7 +408,7 @@ fun EditorPane(
                             EditorOverflowAction.Rename -> onRequestRename()
                             EditorOverflowAction.Move -> onRequestMove()
                             EditorOverflowAction.CopyPath -> onCopyPath()
-                            EditorOverflowAction.CopyContent -> clipboard.setText(AnnotatedString(state.value.text))
+                            EditorOverflowAction.CopyContent -> copyDocumentRich()
                             EditorOverflowAction.Share -> onShare()
                             EditorOverflowAction.Delete -> onRequestDelete()
                         }
@@ -368,57 +440,89 @@ fun EditorPane(
             }
 
             Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (state.hasFile && !state.kind.isEditable) {
-                    EditorTitleBar(
-                        title = state.breadcrumb.lastOrNull().orEmpty(),
-                        onRename = { onEvent(EditorEvent.RequestRename(it)) },
-                        horizontalPadding = contentHorizontalPadding,
-                        readOnly = state.isLocked,
-                        icon = state.icon,
-                        onPickIcon = if (state.isLocked) null else onPickIcon,
-                        trailing = titleTrailing,
-                    )
+                if (state.hasFile && (pinTitleBar || !state.kind.isEditable)) {
+                    val titleBar: @Composable () -> Unit = {
+                        EditorTitleBar(
+                            title = state.breadcrumb.lastOrNull().orEmpty(),
+                            onRename = { onEvent(EditorEvent.RequestRename(it)) },
+                            horizontalPadding = contentHorizontalPadding,
+                            onStartNoteBody = if (pinTitleBar && state.kind.isEditable && !state.isLocked) {
+                                startPinnedNoteBody
+                            } else {
+                                null
+                            },
+                            focusRequestId = if (pinTitleBar && state.kind.isEditable) state.focusTitleRequestId else null,
+                            highlightOf = { if (pinTitleBar && state.kind.isEditable) titleHighlight.strength.value else 0f },
+                            readOnly = state.isLocked,
+                            icon = state.icon,
+                            onPickIcon = if (state.isLocked) null else onPickIcon,
+                            trailing = titleTrailing,
+                            modifier = if (pinTitleBar) Modifier.padding(top = VerseTheme.spacing.sm) else Modifier,
+                        )
+                    }
+                    if (pinTitleBar) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.surface.copy(alpha = 1f)),
+                        ) {
+                            titleBar()
+                        }
+                        VerseDivider()
+                    } else {
+                        titleBar()
+                    }
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    when {
-                        !state.hasFile -> EmptyEditorPlaceholder(
-                            onNewNote = onNewNote,
-                            onQuickOpen = onQuickOpen,
-                            newNoteShortcut = newNoteShortcut,
-                            quickOpenShortcut = quickOpenShortcut,
-                        )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .onGloballyPositioned { contentViewportBounds = it.boundsInRoot() },
+                ) {
+                    CompositionLocalProvider(LocalEditorPopupAvoidance provides popupAvoidance) {
+                        when {
+                            !state.hasFile -> EmptyEditorPlaceholder(
+                                onNewNote = onNewNote,
+                                onQuickOpen = onQuickOpen,
+                                newNoteShortcut = newNoteShortcut,
+                                quickOpenShortcut = quickOpenShortcut,
+                            )
 
-                        state.kind == FileKind.Image -> ImageViewer(target = state.path?.value.orEmpty())
-                        state.kind == FileKind.Other -> UnsupportedFileCard(
-                            fileName = state.path?.name.orEmpty(),
-                            onOpenInDefaultApplication = onOpenInDefaultApplication,
-                            onRevealInFileManager = onRevealInFileManager,
-                        )
+                            state.kind == FileKind.Image -> ImageViewer(target = state.path?.value.orEmpty())
+                            state.kind == FileKind.Other -> UnsupportedFileCard(
+                                fileName = state.path?.name.orEmpty(),
+                                onOpenInDefaultApplication = onOpenInDefaultApplication,
+                                onRevealInFileManager = onRevealInFileManager,
+                            )
 
-                        else -> EditorContent(
-                            state = state,
-                            onEvent = onEvent,
-                            onOpenLink = onOpenLink,
-                            onOpenImageInNewTab = onOpenImageInNewTab,
-                            focusRequester = focusRequester,
-                            scrollPositions = scrollPositions,
-                            findMatches = activeFindMatches,
-                            activeFindMatchIndex = findState?.currentMatch ?: -1,
-                            horizontalPadding = contentHorizontalPadding,
-                            showFormatPopup = showFormatPopup,
-                            readOnly = state.isLocked,
-                            onPickIcon = if (state.isLocked) null else onPickIcon,
-                            titleTrailing = titleTrailing,
-                            topContentPadding = if (compactHeader) VerseTheme.sizes.mobileTopBarHeight else 0.dp,
-                            onVerticalScrollDelta = onVerticalScrollDelta,
-                            onPaste = onPaste,
-                            tableCellPasteSupport = tableCellPasteSupport,
-                            dragPointerInRoot = dragPointerInRoot,
-                            onUpdateDropOffset = onUpdateDropOffset,
-                            onInsertLink = attachActions?.onLinkNote,
-                            onLongPressLink = onLongPressLink,
-                        )
+                            else -> EditorContent(
+                                state = state,
+                                onEvent = onEvent,
+                                onOpenLink = onOpenLink,
+                                onOpenImageInNewTab = onOpenImageInNewTab,
+                                focusRequester = focusRequester,
+                                scrollPositions = scrollPositions,
+                                findMatches = activeFindMatches,
+                                activeFindMatchIndex = findState?.currentMatch ?: -1,
+                                horizontalPadding = contentHorizontalPadding,
+                                showFormatPopup = showFormatPopup,
+                                readOnly = state.isLocked,
+                                onPickIcon = if (state.isLocked) null else onPickIcon,
+                                titleTrailing = if (pinTitleBar) null else titleTrailing,
+                                showTitleBar = !pinTitleBar,
+                                titleHighlight = titleHighlight,
+                                topContentPadding = if (compactHeader) VerseTheme.sizes.mobileTopBarHeight else 0.dp,
+                                onVerticalScrollDelta = onVerticalScrollDelta,
+                                onPaste = onPaste,
+                                tableCellPasteSupport = tableCellPasteSupport,
+                                dragPointerInRoot = dragPointerInRoot,
+                                onUpdateDropOffset = onUpdateDropOffset,
+                                onInsertLink = attachActions?.onLinkNote,
+                                onLongPressLink = onLongPressLink,
+                                platformClipboard = platformClipboard,
+                            )
+                        }
                     }
                 }
             }
@@ -490,7 +594,7 @@ fun EditorPane(
                             EditorOverflowAction.Rename -> onRequestRename()
                             EditorOverflowAction.Move -> onRequestMove()
                             EditorOverflowAction.CopyPath -> onCopyPath()
-                            EditorOverflowAction.CopyContent -> clipboard.setText(AnnotatedString(state.value.text))
+                            EditorOverflowAction.CopyContent -> copyDocumentRich()
                             EditorOverflowAction.Share -> onShare()
                             EditorOverflowAction.Delete -> onRequestDelete()
                         }
@@ -572,7 +676,8 @@ fun EditorPane(
                     onInsertLink = attachActions?.onLinkNote,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = VerseTheme.spacing.md, bottom = VerseTheme.spacing.md + statusBarInset),
+                        .padding(end = VerseTheme.spacing.md, bottom = VerseTheme.spacing.md + statusBarInset)
+                        .onGloballyPositioned { formatToolbarBounds = it.boundsInRoot() },
                 )
             }
         }
@@ -642,6 +747,8 @@ private fun EditorContent(
     readOnly: Boolean = false,
     onPickIcon: (() -> Unit)? = null,
     titleTrailing: (@Composable () -> Unit)? = null,
+    showTitleBar: Boolean = true,
+    titleHighlight: RevealHighlight,
     topContentPadding: Dp = 0.dp,
     onVerticalScrollDelta: ((Int) -> Unit)? = null,
     onPaste: (() -> Unit)? = null,
@@ -651,6 +758,7 @@ private fun EditorContent(
     onUpdateDropOffset: ((Int?) -> Unit)? = null,
     onInsertLink: (() -> Unit)? = null,
     onLongPressLink: ((String) -> Unit)? = null,
+    platformClipboard: PlatformClipboard? = null,
 ) {
     val path = state.path
     val scrollState = remember(path) {
@@ -668,8 +776,17 @@ private fun EditorContent(
         }
     }
 
-    val titleHighlight = remember(path) { RevealHighlight() }
     val titleScope = rememberCoroutineScope()
+    val richClipboardScope = rememberCoroutineScope()
+    val fallbackClipboard = LocalClipboardManager.current
+    val writeRichClipboard: (String, String?, String?) -> Unit = { plain, html, markdown ->
+        if (platformClipboard != null) {
+            val content = RichClipboardContent(text = plain, html = html, markdown = markdown)
+            richClipboardScope.launch { platformClipboard.write(content) }
+        } else {
+            fallbackClipboard.setText(AnnotatedString(plain))
+        }
+    }
     val lastTitleReveal = remember(path) { mutableStateOf<Int?>(null) }
     LaunchedEffect(state.revealRequest) {
         val request = state.revealRequest ?: return@LaunchedEffect
@@ -733,18 +850,20 @@ private fun EditorContent(
             }
             val onFormat: (FormatAction) -> Unit = { onEvent(EditorEvent.ApplyFormat(it)) }
             val continueLists = state.kind == FileKind.Markdown && !readOnly
-            EditorTitleBar(
-                title = state.breadcrumb.lastOrNull().orEmpty(),
-                onRename = { onEvent(EditorEvent.RequestRename(it)) },
-                horizontalPadding = VerseTheme.spacing.none,
-                onStartNoteBody = if (readOnly) null else startNoteBody,
-                focusRequestId = state.focusTitleRequestId,
-                highlightOf = { titleHighlight.strength.value },
-                readOnly = readOnly,
-                icon = state.icon,
-                onPickIcon = onPickIcon,
-                trailing = titleTrailing,
-            )
+            if (showTitleBar) {
+                EditorTitleBar(
+                    title = state.breadcrumb.lastOrNull().orEmpty(),
+                    onRename = { onEvent(EditorEvent.RequestRename(it)) },
+                    horizontalPadding = VerseTheme.spacing.none,
+                    onStartNoteBody = if (readOnly) null else startNoteBody,
+                    focusRequestId = state.focusTitleRequestId,
+                    highlightOf = { titleHighlight.strength.value },
+                    readOnly = readOnly,
+                    icon = state.icon,
+                    onPickIcon = onPickIcon,
+                    trailing = titleTrailing,
+                )
+            }
             val baseSegments = remember(state.document, state.kind, state.mode) {
                 if (state.mode != EditorMode.Raw && state.kind == FileKind.Markdown) {
                     segmentDocument(state.document)
@@ -841,9 +960,184 @@ private fun EditorContent(
                             fieldTopPx = { fieldTopPx.floatValue },
                             onInsertLink = onInsertLink,
                             onLongPressLink = onLongPressLink,
+                            onWriteRichClipboard = writeRichClipboard,
                         )
                     } else {
                         val fullText = state.value.text
+                        val crossRegistry = remember(path) { DocumentSelectionRegistry() }
+                        var documentSelection by remember(path, state.mode) { mutableStateOf<DocumentSelection?>(null) }
+                        var lastAnchor by remember(path) { mutableStateOf<DocPosition?>(null) }
+                        var pendingCellFocus by remember(path) { mutableStateOf<TableCellFocusTarget?>(null) }
+                        val docHostFocusRequester = remember(path) { FocusRequester() }
+                        val crossClipboard = LocalClipboardManager.current
+                        val crossDensity = LocalDensity.current
+                        val crossViewportPx = if (viewportHeight == Dp.Unspecified) {
+                            0f
+                        } else {
+                            with(crossDensity) { viewportHeight.toPx() }
+                        }
+                        val crossEnabled = isDesktop
+                        androidx.compose.runtime.SideEffect {
+                            crossRegistry.segments = segments
+                            crossRegistry.retainOnly(segments.indices.toSet())
+                        }
+                        val currentSegmentsForCross = segments
+                        val currentTextForCross = fullText
+                        fun applyCrossReplacement(replacement: String) {
+                            val selection = documentSelection?.takeIf { it.isCrossUnit } ?: return
+                            val edit = applySelectionReplacement(currentTextForCross, currentSegmentsForCross, selection, replacement) ?: return
+                            documentSelection = null
+                            when (val target = edit.caretTarget) {
+                                is CaretTarget.DocumentOffset -> {
+                                    onEvent(
+                                        EditorEvent.ReplaceText(
+                                            edit.updatedText,
+                                            TextRange(target.offset.coerceIn(0, edit.updatedText.length)),
+                                        ),
+                                    )
+                                }
+                                is CaretTarget.TableCell -> {
+                                    val tableIndex = currentSegmentsForCross.indexOfFirst { segment ->
+                                        segment is DocumentSegment.Table && segment.range.start == target.tableRangeStart
+                                    }
+                                    onEvent(
+                                        EditorEvent.ReplaceText(
+                                            edit.updatedText,
+                                            TextRange(target.tableRangeStart.coerceIn(0, edit.updatedText.length)),
+                                        ),
+                                    )
+                                    pendingCellFocus = TableCellFocusTarget(
+                                        segmentIndex = if (tableIndex >= 0) tableIndex else selection.start.segmentIndex,
+                                        row = target.row,
+                                        col = target.col,
+                                        offset = target.offset,
+                                    )
+                                }
+                            }
+                        }
+                        fun copyCrossSelectionToClipboard() {
+                            val selection = documentSelection ?: return
+                            val html = selectionToHtml(
+                                currentTextForCross,
+                                currentSegmentsForCross,
+                                selection,
+                                segmentParser,
+                            )
+                            val markdown = selectionToMarkdown(
+                                currentTextForCross,
+                                currentSegmentsForCross,
+                                selection,
+                            )
+                            val plain = htmlToMarkdown(html).ifBlank { markdown }
+                            writeRichClipboard(plain, html, markdown)
+                        }
+                        fun handleCrossKey(event: KeyEvent): Boolean {
+                            if (event.type != KeyEventType.KeyDown) return false
+                            val crossActive = documentSelection?.isCrossUnit == true
+                            val ctrlOrMeta = event.isCtrlPressed || event.isMetaPressed
+                            if (ctrlOrMeta && !event.isAltPressed) {
+                                when (event.key) {
+                                    Key.A -> {
+                                        val first = firstDocPosition(currentSegmentsForCross) ?: return false
+                                        val last = lastDocPosition(currentSegmentsForCross) ?: return false
+                                        documentSelection = DocumentSelection(first, last)
+                                        runCatching { docHostFocusRequester.requestFocus() }
+                                        return true
+                                    }
+                                    Key.C -> if (crossActive) {
+                                        copyCrossSelectionToClipboard()
+                                        return true
+                                    }
+                                    Key.X -> if (crossActive && !readOnly) {
+                                        copyCrossSelectionToClipboard()
+                                        applyCrossReplacement("")
+                                        return true
+                                    }
+                                    Key.V -> if (crossActive && !readOnly) {
+                                        val reader = platformClipboard
+                                        if (reader != null) {
+                                            val selectionSnapshot = documentSelection
+                                            richClipboardScope.launch {
+                                                val content = reader.read()
+                                                val pasted = when (content) {
+                                                    is ClipboardContent.Text -> content.text
+                                                    else -> ""
+                                                }
+                                                if (pasted.isNotEmpty() && documentSelection == selectionSnapshot) {
+                                                    applyCrossReplacement(pasted)
+                                                }
+                                            }
+                                        } else {
+                                            val pasted = crossClipboard.getText()?.text.orEmpty()
+                                            if (pasted.isNotEmpty()) applyCrossReplacement(pasted)
+                                        }
+                                        return true
+                                    }
+                                    Key.Z -> if (crossActive) {
+                                        documentSelection = null
+                                        if (event.isShiftPressed) onRedo() else onUndo()
+                                        return true
+                                    }
+                                    Key.Y -> if (crossActive) {
+                                        documentSelection = null
+                                        onRedo()
+                                        return true
+                                    }
+                                    else -> if (crossActive) return true
+                                }
+                                return false
+                            }
+                            if (!crossActive) return false
+                            return when (event.key) {
+                                Key.Escape -> {
+                                    documentSelection = null
+                                    true
+                                }
+                                Key.Backspace, Key.Delete -> {
+                                    if (!readOnly) applyCrossReplacement("")
+                                    true
+                                }
+                                else -> {
+                                    val codePoint = event.utf16CodePoint
+                                    if (codePoint != 0 && !event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed) {
+                                        if (!readOnly) {
+                                            applyCrossReplacement(codePoint.toChar().toString())
+                                        }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                            }
+                        }
+                        LaunchedEffect(pendingCellFocus) {
+                            if (pendingCellFocus != null) {
+                                kotlinx.coroutines.delay(600L)
+                                pendingCellFocus = null
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .documentDragSelection(
+                                    registry = crossRegistry,
+                                    enabled = crossEnabled,
+                                    currentSelection = { documentSelection },
+                                    priorAnchor = { documentSelection?.anchor ?: lastAnchor },
+                                    onSelectionChange = { documentSelection = it },
+                                    hostFocusRequester = docHostFocusRequester,
+                                    scrollState = scrollState,
+                                    viewportHeightPx = crossViewportPx,
+                                )
+                                .onPreviewKeyEvent { handleCrossKey(it) }
+                                .then(
+                                    if (documentSelection?.isCrossUnit == true) {
+                                        Modifier.focusRequester(docHostFocusRequester).focusable()
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
                         segments.forEachIndexed { index, segment ->
                             if (index > 0) {
                                 val prevKind = trailingKindOf(segments[index - 1])
@@ -981,10 +1275,17 @@ private fun EditorContent(
                                             index == lastTextSegmentIndex -> bottomFocusRequester
                                             else -> segmentFocusRequesters.getOrNull(index)
                                         },
-                                        showFormatPopup = showFormatPopup && !readOnly,
+                                        showFormatPopup = showFormatPopup && !readOnly && documentSelection == null,
                                         readOnly = readOnly,
                                         continueLists = continueLists,
                                         revealRequest = localReveal,
+                                        externalSelection = textSelectionForSegment(documentSelection, index, segment),
+                                        onSelectionLayoutReady = { coords, layoutResult, maskedDocument, textLength ->
+                                            crossRegistry.registerText(index, coords, layoutResult, maskedDocument, textLength)
+                                        },
+                                        onFocusedCaretChanged = { localOffset ->
+                                            lastAnchor = DocPosition.Text(index, localOffset)
+                                        },
                                         viewportHeight = viewportHeight,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1012,6 +1313,7 @@ private fun EditorContent(
                                         fieldTopPx = { segmentTopPx.floatValue },
                                         onInsertLink = onInsertLink,
                                         onLongPressLink = onLongPressLink,
+                                        onWriteRichClipboard = writeRichClipboard,
                                     )
                                 }
 
@@ -1033,6 +1335,20 @@ private fun EditorContent(
                                                 ),
                                             )
                                         },
+                                        segmentIndex = index,
+                                        cellSelectionOf = { row, col ->
+                                            val cellLength = if (row == -1) {
+                                                segment.data.headers.getOrElse(col) { "" }.length
+                                            } else {
+                                                segment.data.rows.getOrElse(row) { emptyList() }.getOrElse(col) { "" }.length
+                                            }
+                                            cellSelectionFor(documentSelection, index, row, col, cellLength)
+                                        },
+                                        pendingFocusTarget = pendingCellFocus?.takeIf { it.segmentIndex == index },
+                                        onCellCaretAnchor = { row, col, offset ->
+                                            lastAnchor = DocPosition.TableCell(index, row, col, offset)
+                                        },
+                                        selectionRegistry = crossRegistry,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
@@ -1046,7 +1362,10 @@ private fun EditorContent(
                                         onReplaceMarkdown = { replacement ->
                                             onEvent(EditorEvent.ReplaceRange(segment.range, replacement))
                                         },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        isSelected = isEmbeddedBlockSelected(documentSelection, index),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onGloballyPositioned { crossRegistry.registerEmbedded(index, it) },
                                     )
                                 }
 
@@ -1061,7 +1380,10 @@ private fun EditorContent(
                                         onReplaceMarkdown = { replacement ->
                                             onEvent(EditorEvent.ReplaceRange(segment.range, replacement))
                                         },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        isSelected = isEmbeddedBlockSelected(documentSelection, index),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onGloballyPositioned { crossRegistry.registerEmbedded(index, it) },
                                     )
                                 }
 
@@ -1076,10 +1398,14 @@ private fun EditorContent(
                                         onReplaceMarkdown = { replacement ->
                                             onEvent(EditorEvent.ReplaceRange(segment.range, replacement))
                                         },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        isSelected = isEmbeddedBlockSelected(documentSelection, index),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onGloballyPositioned { crossRegistry.registerEmbedded(index, it) },
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -1111,6 +1437,7 @@ private fun EditorContent(
                         onUpdateDropOffset = onUpdateDropOffset,
                         scrollState = scrollState,
                         fieldTopPx = { rawFieldTopPx.floatValue },
+                        onWriteRichClipboard = if (state.kind == FileKind.Markdown) writeRichClipboard else null,
                     )
                 }
             }
@@ -1250,14 +1577,18 @@ private fun PersistentFormatToolbar(
     val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
     val sizes = VerseTheme.sizes
+    val shape = VerseTheme.shapes.pill
     Row(
         modifier = modifier
             .testTag(VerseTestTags.PersistentFormatToolbar)
-            .verseGlassSurface(
-                shape = VerseTheme.shapes.pill,
-                elevated = true,
+            .shadow(
                 elevation = VerseTheme.elevation.popup,
+                shape = shape,
+                ambientColor = colors.shadow,
+                spotColor = colors.shadow,
             )
+            .background(colors.surfaceRaised, shape)
+            .border(sizes.borderWidth, colors.border, shape)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = spacing.xs, vertical = spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,

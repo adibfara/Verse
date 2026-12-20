@@ -1,6 +1,8 @@
 package com.github.adibfara.verse.core.platform
 
 import androidx.compose.runtime.Composable
+import com.github.adibfara.verse.core.markdown.htmlToMarkdown
+import com.github.adibfara.verse.core.markdown.looksLikeWebUrl
 import com.github.adibfara.verse.core.model.FileKind
 import java.awt.Desktop
 import java.awt.Image
@@ -12,6 +14,8 @@ import java.awt.datatransfer.UnsupportedFlavorException
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.Reader
 import java.net.URI
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -167,7 +171,7 @@ private class JvmAppPaths : AppPaths {
             osName.contains("mac") -> File(homeDirectory, "Library/Application Support").path
             else -> System.getenv("XDG_CONFIG_HOME") ?: File(homeDirectory, ".config").path
         }
-        File(base, "Verse").also { it.mkdirs() }.absolutePath
+        File(base, "Verse/config").also { it.mkdirs() }.absolutePath
     }
 
     override val homeDirectory: String
@@ -273,6 +277,53 @@ private class JvmImagePicker : ImagePicker {
     override suspend fun captureFromCamera(): PickedImage? = null
 }
 
+private const val VerseMarkdownMime = "application/x-verse-markdown"
+
+private val VerseMarkdownFlavor = DataFlavor("$VerseMarkdownMime;class=java.lang.String")
+private val HtmlStringFlavor = DataFlavor("text/html;class=java.lang.String")
+
+private class RichClipboardTransferable(private val content: RichClipboardContent) : Transferable {
+    private val html: String? = content.html?.takeIf { it.isNotEmpty() }
+    private val markdown: String? = content.markdown?.takeIf { it.isNotEmpty() }
+
+    private val flavors: Array<DataFlavor> = buildList {
+        add(DataFlavor.stringFlavor)
+        if (html != null) add(HtmlStringFlavor)
+        if (markdown != null) add(VerseMarkdownFlavor)
+    }.toTypedArray()
+
+    override fun getTransferDataFlavors(): Array<DataFlavor> = flavors.clone()
+
+    override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = flavors.any { it.equals(flavor) }
+
+    override fun getTransferData(flavor: DataFlavor): Any {
+        if (flavor == DataFlavor.stringFlavor) return content.text
+        if (html != null && flavor.isMimeTypeEqual("text/html") && flavor.representationClass == String::class.java) {
+            return html
+        }
+        if (markdown != null && flavor.isMimeTypeEqual(VerseMarkdownMime) && flavor.representationClass == String::class.java) {
+            return markdown
+        }
+        throw UnsupportedFlavorException(flavor)
+    }
+}
+
+private fun readFlavorText(transferable: Transferable, flavor: DataFlavor): String? {
+    return runCatching {
+        when {
+            flavor.representationClass == String::class.java ->
+                (transferable.getTransferData(flavor) as? String)?.takeIf { it.isNotEmpty() }
+            flavor.representationClass == Reader::class.java ->
+                (transferable.getTransferData(flavor) as? Reader)?.use { it.readText() }?.takeIf { it.isNotEmpty() }
+            flavor.representationClass == InputStream::class.java ->
+                (transferable.getTransferData(flavor) as? InputStream)?.use {
+                    it.readBytes().toString(Charsets.UTF_8)
+                }?.takeIf { it.isNotEmpty() }
+            else -> null
+        }
+    }.getOrNull()
+}
+
 private class JvmPlatformClipboard : PlatformClipboard {
     override suspend fun read(): ClipboardContent = withContext(Dispatchers.IO) {
         runCatching {
@@ -305,14 +356,48 @@ private class JvmPlatformClipboard : PlatformClipboard {
                     }
                 }
             }
-            if (transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) {
-                val text = transferable.getTransferData(DataFlavor.stringFlavor) as? String
-                if (!text.isNullOrEmpty()) {
-                    return@withContext ClipboardContent.Text(text)
+            val markdownFlavor = transferable.transferDataFlavors.firstOrNull {
+                it.isMimeTypeEqual(VerseMarkdownMime) && it.representationClass == String::class.java
+            }
+            val markdown = markdownFlavor?.let { readFlavorText(transferable, it) }
+            val htmlFlavor = transferable.transferDataFlavors.firstOrNull {
+                it.isMimeTypeEqual("text/html") && (
+                    it.representationClass == String::class.java ||
+                        it.representationClass == Reader::class.java ||
+                        it.representationClass == InputStream::class.java
+                    )
+            }
+            val html = htmlFlavor?.let { readFlavorText(transferable, it) }
+            val plain = if (transferable.isDataFlavorSupported(DataFlavor.stringFlavor)) {
+                readFlavorText(transferable, DataFlavor.stringFlavor)
+            } else {
+                null
+            }
+            if (!markdown.isNullOrBlank()) {
+                return@withContext ClipboardContent.Text(text = markdown, html = html, markdown = markdown)
+            }
+            if (!plain.isNullOrBlank() && looksLikeWebUrl(plain.trim())) {
+                return@withContext ClipboardContent.Text(text = plain, html = html)
+            }
+            if (!html.isNullOrBlank()) {
+                val converted = runCatching { htmlToMarkdown(html) }.getOrNull().orEmpty()
+                if (converted.isNotBlank()) {
+                    return@withContext ClipboardContent.Text(text = converted, html = html, markdown = converted)
                 }
+            }
+            if (!plain.isNullOrEmpty()) {
+                return@withContext ClipboardContent.Text(text = plain)
             }
             ClipboardContent.Empty
         }.getOrDefault(ClipboardContent.Empty)
+    }
+
+    override suspend fun write(content: RichClipboardContent) = withContext(Dispatchers.IO) {
+        runCatching {
+            val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+            clipboard.setContents(RichClipboardTransferable(content), null)
+        }
+        Unit
     }
 }
 
@@ -368,7 +453,7 @@ internal fun detectDesktopLiquidGlassSupport(osName: String, osVersion: String):
             val nativeGlass = major >= 26
             LiquidGlassSupport(
                 isSupported = true,
-                defaultEnabled = true,
+                defaultEnabled = false,
                 usesNativeLiquidGlass = nativeGlass,
                 kind = if (nativeGlass) {
                     GlassBackdropKind.MacOsLiquidGlass
@@ -379,14 +464,9 @@ internal fun detectDesktopLiquidGlassSupport(osName: String, osVersion: String):
         }
 
         lower.contains("win") -> {
-            val winMajor = Regex("""Windows\s+(\d+)""", RegexOption.IGNORE_CASE)
-                .find(osName)
-                ?.groupValues
-                ?.getOrNull(1)
-                ?.toIntOrNull() ?: 0
             LiquidGlassSupport(
                 isSupported = true,
-                defaultEnabled = winMajor >= 11,
+                defaultEnabled = false,
                 usesNativeLiquidGlass = false,
                 kind = GlassBackdropKind.WindowsAcrylic,
             )

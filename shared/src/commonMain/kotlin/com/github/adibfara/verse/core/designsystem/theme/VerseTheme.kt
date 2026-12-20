@@ -90,7 +90,7 @@ fun resolveTheme(mode: ThemeMode, themeId: String? = null): ThemeDefinition {
 fun VerseTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     themeId: String? = null,
-    editorFontSize: Float = 16.5f,
+    editorFontSize: Float = 13.5f,
     uiScale: Float = 1f,
     spacing: VerseSpacing = VerseSpacing(),
     sizes: VerseSizes = VerseSizes(),
@@ -113,7 +113,7 @@ fun VerseTheme(
 @Composable
 fun VerseTheme(
     theme: ThemeDefinition,
-    editorFontSize: Float = 16.5f,
+    editorFontSize: Float = 13.5f,
     uiScale: Float = 1f,
     spacing: VerseSpacing = VerseSpacing(),
     sizes: VerseSizes = VerseSizes(),

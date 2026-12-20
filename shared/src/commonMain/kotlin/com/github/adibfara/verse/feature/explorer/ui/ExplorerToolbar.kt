@@ -47,6 +47,29 @@ fun ExplorerToolbar(
     onOpenMoreActions: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (onOpenMoreActions == null && onToggleSidebar != null) {
+        DesktopExplorerToolbar(
+            sortOrder = sortOrder,
+            onNewNote = onNewNote,
+            onNewFolder = onNewFolder,
+            onSortOrderChange = onSortOrderChange,
+            onCollapseAll = onCollapseAll,
+            followEnabled = followEnabled,
+            onToggleFollow = onToggleFollow,
+            favoritesFilterEnabled = favoritesFilterEnabled,
+            onToggleFavoritesFilter = onToggleFavoritesFilter,
+            onOpenQuickOpen = onOpenQuickOpen,
+            showSortOrder = showSortOrder,
+            showFavoritesFilter = showFavoritesFilter,
+            showCollapseAll = showCollapseAll,
+            onToggleSidebar = onToggleSidebar,
+            isDualPane = isDualPane,
+            toggleSidebarShortcut = toggleSidebarShortcut,
+            modifier = modifier,
+        )
+        return
+    }
+
     var sortMenuVisible by remember { mutableStateOf(false) }
     var sortButtonHeight by remember { mutableIntStateOf(0) }
     val menuGapPx = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
@@ -175,6 +198,142 @@ fun ExplorerToolbar(
                     iconSize = sizes.iconSmall,
                     onClick = onOpenMoreActions,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopExplorerToolbar(
+    sortOrder: SortOrder,
+    onNewNote: () -> Unit,
+    onNewFolder: () -> Unit,
+    onSortOrderChange: (SortOrder) -> Unit,
+    onCollapseAll: () -> Unit,
+    followEnabled: Boolean,
+    onToggleFollow: () -> Unit,
+    favoritesFilterEnabled: Boolean,
+    onToggleFavoritesFilter: () -> Unit,
+    onOpenQuickOpen: (() -> Unit)?,
+    showSortOrder: Boolean,
+    showFavoritesFilter: Boolean,
+    showCollapseAll: Boolean,
+    onToggleSidebar: () -> Unit,
+    isDualPane: Boolean,
+    toggleSidebarShortcut: String?,
+    modifier: Modifier = Modifier,
+) {
+    var moreMenuVisible by remember { mutableStateOf(false) }
+    var moreButtonHeight by remember { mutableIntStateOf(0) }
+    val menuGapPx = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val shapes = VerseTheme.shapes
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = spacing.sm, end = spacing.sm, top = spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(sizes.pillToolbarHeight)
+                .verseGlassSurface(shape = shapes.pill)
+                .padding(horizontal = spacing.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+        ) {
+            VerseIconButton(
+                icon = if (isDualPane) VerseIcons.Columns else VerseIcons.PanelLeft,
+                contentDescription = "Toggle sidebar",
+                tooltip = if (isDualPane) "Hide sidebar" else "Switch to 2 panes",
+                shortcut = toggleSidebarShortcut,
+                selected = true,
+                iconSize = sizes.iconSmall,
+                onClick = onToggleSidebar,
+            )
+            VerseIconButton(
+                icon = VerseIcons.Plus,
+                contentDescription = "New note",
+                tooltip = "New note",
+                iconSize = sizes.iconSmall,
+                onClick = onNewNote,
+            )
+            VerseIconButton(
+                icon = VerseIcons.FolderPlus,
+                contentDescription = "New folder",
+                tooltip = "New folder",
+                iconSize = sizes.iconSmall,
+                onClick = onNewFolder,
+            )
+            if (onOpenQuickOpen != null) {
+                VerseIconButton(
+                    icon = VerseIcons.Search,
+                    contentDescription = "Quick open",
+                    tooltip = "Quick open",
+                    iconSize = sizes.iconSmall,
+                    onClick = onOpenQuickOpen,
+                )
+            }
+            Box {
+                VerseIconButton(
+                    icon = VerseIcons.MoreHorizontal,
+                    contentDescription = "Explorer actions",
+                    tooltip = "More actions",
+                    iconSize = sizes.iconSmall,
+                    onClick = { moreMenuVisible = true },
+                    selected = moreMenuVisible,
+                    modifier = Modifier.onGloballyPositioned { coordinates ->
+                        moreButtonHeight = coordinates.size.height
+                    },
+                )
+                if (moreMenuVisible) {
+                    val entries = buildList {
+                        add(
+                            MenuEntry.Action(
+                                label = "Follow active file",
+                                icon = if (followEnabled) VerseIcons.Check else VerseIcons.Target,
+                                onClick = onToggleFollow,
+                            ),
+                        )
+                        if (showFavoritesFilter) {
+                            add(
+                                MenuEntry.Action(
+                                    label = "Show only favorites",
+                                    icon = if (favoritesFilterEnabled) VerseIcons.Check else VerseIcons.Heart,
+                                    onClick = onToggleFavoritesFilter,
+                                ),
+                            )
+                        }
+                        if (showCollapseAll) {
+                            add(
+                                MenuEntry.Action(
+                                    label = "Collapse / expand",
+                                    icon = VerseIcons.CollapseAll,
+                                    onClick = onCollapseAll,
+                                ),
+                            )
+                        }
+                        if (showSortOrder) {
+                            add(MenuEntry.Separator)
+                            SortOrder.entries.forEach { order ->
+                                add(
+                                    MenuEntry.Action(
+                                        label = order.label,
+                                        icon = if (order == sortOrder) VerseIcons.Check else null,
+                                        onClick = { onSortOrderChange(order) },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    VerseContextMenu(
+                        entries = entries,
+                        offset = IntOffset(0, moreButtonHeight + menuGapPx),
+                        onDismiss = { moreMenuVisible = false },
+                    )
+                }
             }
         }
     }

@@ -38,7 +38,8 @@ fun PasteLinkPopup(
     onDismiss: () -> Unit,
 ) {
     val gap = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
-    val provider = remember(anchor, gap) { AnchorPositionProvider(anchor, gap) }
+    val avoidance = LocalEditorPopupAvoidance.current
+    val provider = remember(anchor, gap, avoidance) { AnchorPositionProvider(anchor, gap, avoidance) }
     val colors = VerseTheme.colors
     val shape = VerseTheme.shapes.medium
 

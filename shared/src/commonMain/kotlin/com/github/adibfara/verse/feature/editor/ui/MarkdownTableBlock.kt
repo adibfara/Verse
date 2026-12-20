@@ -42,6 +42,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -83,15 +84,18 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -116,6 +120,7 @@ import com.github.adibfara.verse.core.markdown.MdDocument
 import com.github.adibfara.verse.core.markdown.MdImage
 import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.markdown.StyleKind
+import com.github.adibfara.verse.core.markdown.TableCellSelection
 import com.github.adibfara.verse.core.markdown.TableColumnAlign
 import com.github.adibfara.verse.core.markdown.buildMaskedText
 import com.github.adibfara.verse.core.markdown.isRtlLine
@@ -154,6 +159,11 @@ fun MarkdownTableBlock(
     onOpenLink: ((String) -> Unit)? = null,
     onOpenImageInNewTab: ((String) -> Unit)? = onOpenLink,
     pasteSupport: TableCellPasteSupport? = null,
+    segmentIndex: Int = -1,
+    cellSelectionOf: ((Int, Int) -> TableCellSelection)? = null,
+    pendingFocusTarget: TableCellFocusTarget? = null,
+    onCellCaretAnchor: ((Int, Int, Int) -> Unit)? = null,
+    selectionRegistry: DocumentSelectionRegistry? = null,
 ) {
     if (data.columnCount <= 0) return
 
@@ -337,6 +347,11 @@ fun MarkdownTableBlock(
         }
     }
 
+    LaunchedEffect(pendingFocusTarget) {
+        val target = pendingFocusTarget ?: return@LaunchedEffect
+        pendingFocusCell = (if (target.row == -1) 0 else target.row + 1) to target.col
+    }
+
     LaunchedEffect(hoveredRowIndex, activeRowIndex, isMinusHovered, data.rows.size, showDesktopHandles) {
         if (!showDesktopHandles) {
             lingeringRemoveRow = null
@@ -501,6 +516,7 @@ fun MarkdownTableBlock(
                         .border(sizes.borderWidth, colors.border, tableShape)
                         .onGloballyPositioned { coords ->
                             tableHeightPx = coords.size.height.toFloat()
+                            selectionRegistry?.registerTable(segmentIndex, coords)
                         },
                 ) {
                     Column(
@@ -600,6 +616,14 @@ fun MarkdownTableBlock(
                                             onTab = { shift -> moveFocus(0, col, forward = !shift) },
                                             onEnter = { moveFocusDown(0, col) },
                                             onImeNext = { advanceImeCell(0, col) },
+                                            cellSelection = cellSelectionOf?.invoke(-1, col) ?: TableCellSelection.None,
+                                            pendingCaretOffset = pendingFocusTarget
+                                                ?.takeIf { it.segmentIndex == segmentIndex && it.row == -1 && it.col == col }
+                                                ?.offset,
+                                            onCaretAnchor = { offset -> onCellCaretAnchor?.invoke(-1, col, offset) },
+                                            onRegisterCell = { coords, cellLayout, cellMasked, textLength ->
+                                                selectionRegistry?.registerCell(segmentIndex, -1, col, coords, cellLayout, cellMasked, textLength)
+                                            },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(
@@ -618,6 +642,7 @@ fun MarkdownTableBlock(
                                                     .fillMaxWidth()
                                                     .height(sizes.iconSmall + spacing.xxs)
                                                     .graphicsLayer { alpha = handleAlpha }
+                                                    .onGloballyPositioned { selectionRegistry?.registerExclusion("table-$segmentIndex-col-$col", it) }
                                                     .pointerHoverIcon(PointerIcon.Hand)
                                                     .pointerInput(col, columnWidthsPx) {
                                                         detectHorizontalDragGestures(
@@ -782,6 +807,7 @@ fun MarkdownTableBlock(
                                             .width(rowHandleWidth)
                                             .fillMaxHeight()
                                             .graphicsLayer { alpha = handleAlpha }
+                                            .onGloballyPositioned { selectionRegistry?.registerExclusion("table-$segmentIndex-row-$rowIndex", it) }
                                             .pointerHoverIcon(PointerIcon.Hand)
                                             .pointerInput(rowIndex, data.rows.size) {
                                                 detectVerticalDragGestures(
@@ -901,6 +927,14 @@ fun MarkdownTableBlock(
                                             onTab = { shift -> moveFocus(rowIndex + 1, col, forward = !shift) },
                                             onEnter = { moveFocusDown(rowIndex + 1, col) },
                                             onImeNext = { advanceImeCell(rowIndex + 1, col) },
+                                            cellSelection = cellSelectionOf?.invoke(rowIndex, col) ?: TableCellSelection.None,
+                                            pendingCaretOffset = pendingFocusTarget
+                                                ?.takeIf { it.segmentIndex == segmentIndex && it.row == rowIndex && it.col == col }
+                                                ?.offset,
+                                            onCaretAnchor = { offset -> onCellCaretAnchor?.invoke(rowIndex, col, offset) },
+                                            onRegisterCell = { coords, cellLayout, cellMasked, textLength ->
+                                                selectionRegistry?.registerCell(segmentIndex, rowIndex, col, coords, cellLayout, cellMasked, textLength)
+                                            },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(horizontal = spacing.md, vertical = spacing.sm),
@@ -1485,6 +1519,10 @@ private fun TableCellInput(
     onEnter: () -> Unit,
     onImeNext: () -> Unit,
     modifier: Modifier = Modifier,
+    cellSelection: TableCellSelection = TableCellSelection.None,
+    pendingCaretOffset: Int? = null,
+    onCaretAnchor: ((Int) -> Unit)? = null,
+    onRegisterCell: ((LayoutCoordinates?, TextLayoutResult?, MaskedDocument, Int) -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
@@ -1515,6 +1553,38 @@ private fun TableCellInput(
     }
     val activeTransformation = if (isFocused && images.isNotEmpty()) VisualTransformation.None else transformation
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
+    var cellFieldValue by remember { mutableStateOf(TextFieldValue(value)) }
+    var cellCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    LaunchedEffect(value) {
+        if (cellFieldValue.text != value) {
+            val start = cellFieldValue.selection.start.coerceIn(0, value.length)
+            val end = cellFieldValue.selection.end.coerceIn(start, value.length)
+            cellFieldValue = cellFieldValue.copy(text = value, selection = TextRange(start, end))
+        }
+    }
+    LaunchedEffect(pendingCaretOffset, isFocused) {
+        val offset = pendingCaretOffset ?: return@LaunchedEffect
+        if (!isFocused) return@LaunchedEffect
+        val clamped = offset.coerceIn(0, cellFieldValue.text.length)
+        if (cellFieldValue.selection.start != clamped || cellFieldValue.selection.end != clamped) {
+            cellFieldValue = cellFieldValue.copy(selection = TextRange(clamped))
+        }
+    }
+    val currentOnRegisterCell = rememberUpdatedState(onRegisterCell)
+    val currentOnCaretAnchor = rememberUpdatedState(onCaretAnchor)
+    SideEffect {
+        currentOnRegisterCell.value?.invoke(cellCoords, layout.value, masked, value.length)
+        if (isFocused) {
+            currentOnCaretAnchor.value?.invoke(cellFieldValue.selection.start)
+        }
+    }
+    val displayedCellValue = if (cellSelection is TableCellSelection.None) {
+        cellFieldValue
+    } else {
+        cellFieldValue.copy(
+            selection = TextRange(cellFieldValue.selection.start.coerceIn(0, cellFieldValue.text.length)),
+        )
+    }
     val overLink = remember { mutableStateOf(false) }
     val currentMasked = rememberUpdatedState(masked)
     val currentOpenLink = rememberUpdatedState(onOpenLink)
@@ -1632,10 +1702,13 @@ private fun TableCellInput(
         if (showTextField) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 BasicTextField(
-                    value = value,
-                    onValueChange = { next ->
+                    value = displayedCellValue,
+                    onValueChange = { nextValue ->
                         if (!readOnly) {
                             cellPastePrompt = null
+                            val next = nextValue.text
+                            cellFieldValue = nextValue
+                            onCaretAnchor?.invoke(nextValue.selection.start)
                             if (next.length == value.length + 1 && next.contains('\n')) {
                                 onImeNext()
                             } else {
@@ -1647,7 +1720,10 @@ private fun TableCellInput(
                     textStyle = style,
                     cursorBrush = SolidColor(colors.caret),
                     visualTransformation = activeTransformation,
-        onTextLayout = { layout.value = it },
+        onTextLayout = { result ->
+            layout.value = result
+            currentOnRegisterCell.value?.invoke(cellCoords, result, currentMasked.value, value.length)
+        },
         keyboardOptions = if (isMobile) {
             KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,
@@ -1720,6 +1796,46 @@ private fun TableCellInput(
                                     }
                                 }
                             }
+                            val selectionColor = colors.selectionBackground
+                            when (val selection = cellSelection) {
+                                is TableCellSelection.Full -> {
+                                    drawRect(color = selectionColor, size = size)
+                                }
+                                is TableCellSelection.Partial -> {
+                                    val textLayout = layout.value
+                                    val current = currentMasked.value
+                                    val limit = textLayout?.layoutInput?.text?.length ?: 0
+                                    if (textLayout != null && limit > 0) {
+                                        val range = current.transformedRangeOf(selection.range)
+                                        val start = range.start.coerceIn(0, limit)
+                                        val end = range.end.coerceIn(start, limit)
+                                        if (end > start) {
+                                            val firstLine = textLayout.getLineForOffset(start)
+                                            val lastLine = textLayout.getLineForOffset(end - 1)
+                                            for (line in firstLine..lastLine) {
+                                                val lineStart = maxOf(start, textLayout.getLineStart(line))
+                                                val lineEnd = minOf(end, textLayout.getLineEnd(line, visibleEnd = true))
+                                                if (lineEnd <= lineStart) continue
+                                                val startBox = textLayout.getBoundingBox(lineStart)
+                                                val endBox = textLayout.getBoundingBox(lineEnd - 1)
+                                                val left = minOf(startBox.left, endBox.left)
+                                                val right = maxOf(startBox.right, endBox.right)
+                                                drawRect(
+                                                    color = selectionColor,
+                                                    topLeft = Offset(left, textLayout.getLineTop(line)),
+                                                    size = Size(
+                                                        (right - left).coerceAtLeast(1f),
+                                                        textLayout.getLineBottom(line) - textLayout.getLineTop(line),
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        drawRect(color = selectionColor, size = size)
+                                    }
+                                }
+                                is TableCellSelection.None -> Unit
+                            }
                             drawContent()
                         }
                         .pointerInput(Unit) {
@@ -1775,6 +1891,10 @@ private fun TableCellInput(
         },
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                cellCoords = coords
+                currentOnRegisterCell.value?.invoke(coords, layout.value, currentMasked.value, value.length)
+            }
             .focusRequester(focusRequester)
             .onFocusChanged { focusState ->
                 isFocused = focusState.isFocused

@@ -13,6 +13,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.core.content.FileProvider
+import com.github.adibfara.verse.core.markdown.htmlToMarkdown
+import com.github.adibfara.verse.core.markdown.looksLikeWebUrl
 import java.io.File
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CompletableDeferred
@@ -331,7 +333,27 @@ private class AndroidPlatformClipboard : PlatformClipboard {
             }
         }
         val text = item.coerceToText(context)?.toString()
+        val html = item.htmlText
+        if (!html.isNullOrBlank() && !looksLikeWebUrl(text?.trim().orEmpty())) {
+            val converted = runCatching { htmlToMarkdown(html) }.getOrNull().orEmpty()
+            if (converted.isNotBlank()) {
+                return ClipboardContent.Text(text = converted, html = html, markdown = converted)
+            }
+        }
         return if (!text.isNullOrEmpty()) ClipboardContent.Text(text) else ClipboardContent.Empty
+    }
+
+    override suspend fun write(content: RichClipboardContent) {
+        val context = AndroidPlatform.require()
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clip = if (!content.html.isNullOrBlank()) {
+            ClipData.newHtmlText("Verse", content.text, content.html)
+        } else {
+            ClipData.newPlainText("Verse", content.text)
+        }
+        withContext(Dispatchers.Main) {
+            manager.setPrimaryClip(clip)
+        }
     }
 }
 
