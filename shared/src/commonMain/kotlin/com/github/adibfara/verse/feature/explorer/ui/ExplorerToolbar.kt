@@ -285,13 +285,13 @@ private fun DesktopExplorerToolbar(
             .padding(
                 start = spacing.sm + sizes.iconButton + spacing.xxs * 2 + spacing.xs,
                 end = spacing.sm,
-                top = spacing.sm,
+                top = (sizes.tabBarHeight - sizes.tabHeight) / 2,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
-                .height(sizes.pillToolbarHeight)
+                .height(sizes.tabHeight)
                 .verseGlassSurface(shape = shapes.pill)
                 .padding(horizontal = spacing.xxs),
             verticalAlignment = Alignment.CenterVertically,

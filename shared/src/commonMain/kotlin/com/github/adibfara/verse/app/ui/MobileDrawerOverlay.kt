@@ -11,7 +11,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.LocalBottomSheetDismiss
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
-import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
@@ -49,10 +47,6 @@ import com.github.adibfara.verse.feature.explorer.ExplorerUiState
 import com.github.adibfara.verse.feature.explorer.ui.ExplorerToolbar
 import com.github.adibfara.verse.feature.explorer.ui.FileTree
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 
 @Composable
 fun MobileDrawerPanel(
@@ -71,10 +65,7 @@ fun MobileDrawerPanel(
 ) {
     var actionsOpen by remember { mutableStateOf(false) }
     var journalMenuOpen by remember { mutableStateOf(false) }
-    val colors = VerseTheme.colors
     val drawerHazeState = remember { HazeState() }
-    val topBarHeight = VerseTheme.sizes.mobileTopBarHeight
-    val topOverlayPadding = topBarHeight
     val footerPadding = VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg
 
     Box(
@@ -85,9 +76,29 @@ fun MobileDrawerPanel(
         FileTree(
             state = explorerState,
             onEvent = onExplorerEvent,
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(drawerHazeState),
+            modifier = Modifier.fillMaxSize(),
+            toolbarContent = {
+                ExplorerToolbar(
+                    sortOrder = explorerState.sortOrder,
+                    onNewNote = { onExplorerEvent(ExplorerEvent.RequestNewNote(null)) },
+                    onNewFolder = { onExplorerEvent(ExplorerEvent.RequestNewFolder(null)) },
+                    onSortOrderChange = { onExplorerEvent(ExplorerEvent.ChangeSortOrder(it)) },
+                    onCollapseAll = { onExplorerEvent(ExplorerEvent.CollapseAll) },
+                    followEnabled = explorerState.followEnabled,
+                    onToggleFollow = { onExplorerEvent(ExplorerEvent.ToggleFollowSelection) },
+                    favoritesFilterEnabled = explorerState.favoritesFilterEnabled,
+                    onToggleFavoritesFilter = { onExplorerEvent(ExplorerEvent.ToggleFavoritesFilter) },
+                    onOpenQuickOpen = onOpenSearch,
+                    showSortOrder = false,
+                    showFavoritesFilter = true,
+                    showCollapseAll = false,
+                    onOpenMoreActions = { actionsOpen = true },
+                    showCreateActions = false,
+                    emphasizedActions = true,
+                    topPadding = 0.dp,
+                )
+            },
+            hazeState = drawerHazeState,
             showToolbar = false,
             showFooter = false,
             recentSpaces = recentSpaces,
@@ -96,50 +107,10 @@ fun MobileDrawerPanel(
             onCloseSpace = onCloseSpace,
             onAddSpace = onAddSpace,
             onOpenSettings = onOpenSettings,
-            topContentPadding = topOverlayPadding,
             bottomContentPadding = footerPadding,
         )
 
         CompositionLocalProvider(LocalVerseHazeState provides drawerHazeState) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(topBarHeight)
-                    .hazeEffect(
-                        state = drawerHazeState,
-                        style = HazeStyle(
-                            backgroundColor = colors.sidebar,
-                            tint = HazeTint(colors.sidebar.copy(alpha = 0.70f)),
-                            blurRadius = 20.dp,
-                        ),
-                    ),
-            ) {
-                CompositionLocalProvider(LocalVerseHazeState provides null) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        ExplorerToolbar(
-                            sortOrder = explorerState.sortOrder,
-                            onNewNote = { onExplorerEvent(ExplorerEvent.RequestNewNote(null)) },
-                            onNewFolder = { onExplorerEvent(ExplorerEvent.RequestNewFolder(null)) },
-                            onSortOrderChange = { onExplorerEvent(ExplorerEvent.ChangeSortOrder(it)) },
-                            onCollapseAll = { onExplorerEvent(ExplorerEvent.CollapseAll) },
-                            followEnabled = explorerState.followEnabled,
-                            onToggleFollow = { onExplorerEvent(ExplorerEvent.ToggleFollowSelection) },
-                            favoritesFilterEnabled = explorerState.favoritesFilterEnabled,
-                            onToggleFavoritesFilter = { onExplorerEvent(ExplorerEvent.ToggleFavoritesFilter) },
-                            onOpenQuickOpen = onOpenSearch,
-                            showSortOrder = false,
-                            showFavoritesFilter = true,
-                            showCollapseAll = false,
-                            onOpenMoreActions = { actionsOpen = true },
-                            showCreateActions = false,
-                            emphasizedActions = true,
-                            topPadding = 0.dp,
-                        )
-                    }
-                }
-            }
-
             DrawerFooter(
                 onNewNote = { onExplorerEvent(ExplorerEvent.RequestNewNote(null)) },
                 onNewFolder = { onExplorerEvent(ExplorerEvent.RequestNewFolder(null)) },

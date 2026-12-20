@@ -1,7 +1,10 @@
 package com.github.adibfara.verse.core.designsystem.component
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,15 +14,21 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -33,6 +42,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 sealed interface MenuEntry {
 
@@ -66,28 +77,49 @@ fun VerseContextMenu(
 ) {
     val colors = VerseTheme.colors
     val shape = VerseTheme.shapes.medium
+    val motion = VerseTheme.motion
+    var visible by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { visible = true }
+    val animateDismiss: () -> Unit = {
+        if (visible) {
+            visible = false
+            scope.launch {
+                delay(motion.fastMillis.toLong())
+                onDismiss()
+            }
+        } else {
+            onDismiss()
+        }
+    }
     Popup(
         alignment = alignment,
         offset = offset,
-        onDismissRequest = onDismiss,
+        onDismissRequest = animateDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
-                .verseGlassSurface(
-                    shape = shape,
-                    elevated = true,
-                    heavy = true,
-                    elevation = VerseTheme.elevation.popup,
-                )
-                .padding(vertical = VerseTheme.spacing.xs),
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(motion.fastMillis)),
+            exit = fadeOut(tween(motion.fastMillis)),
         ) {
-            entries.forEach { entry ->
-                when (entry) {
-                    is MenuEntry.Separator -> MenuSeparator()
-                    is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = onDismiss)
-                    is MenuEntry.Stepper -> MenuStepperRow(entry = entry)
+            Column(
+                modifier = Modifier
+                    .widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
+                    .verseGlassSurface(
+                        shape = shape,
+                        elevated = true,
+                        heavy = true,
+                        elevation = VerseTheme.elevation.popup,
+                    )
+                    .padding(vertical = VerseTheme.spacing.xs),
+            ) {
+                entries.forEach { entry ->
+                    when (entry) {
+                        is MenuEntry.Separator -> MenuSeparator()
+                        is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = animateDismiss)
+                        is MenuEntry.Stepper -> MenuStepperRow(entry = entry)
+                    }
                 }
             }
         }
@@ -99,38 +131,59 @@ fun VerseAnchoredContextMenu(
     entries: List<MenuEntry>,
     onDismiss: () -> Unit,
 ) {
-    val colors = VerseTheme.colors
     val shape = VerseTheme.shapes.medium
-    val gapPx = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
-    val provider = remember(gapPx) { AboveEndPositionProvider(gapPx) }
+    val motion = VerseTheme.motion
+    val gapPx = with(LocalDensity.current) { VerseTheme.spacing.md.roundToPx() }
+    val provider = remember(gapPx) { AboveStartPositionProvider(gapPx) }
+    var visible by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { visible = true }
+    val animateDismiss: () -> Unit = {
+        if (visible) {
+            visible = false
+            scope.launch {
+                delay(motion.fastMillis.toLong())
+                onDismiss()
+            }
+        } else {
+            onDismiss()
+        }
+    }
     Popup(
         popupPositionProvider = provider,
-        onDismissRequest = onDismiss,
+        onDismissRequest = animateDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
-                .verseGlassSurface(
-                    shape = shape,
-                    elevated = true,
-                    heavy = true,
-                    elevation = VerseTheme.elevation.popup,
-                )
-                .padding(vertical = VerseTheme.spacing.xs),
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(motion.fastMillis)),
+            exit = fadeOut(tween(motion.fastMillis)),
         ) {
-            entries.forEach { entry ->
-                when (entry) {
-                    is MenuEntry.Separator -> MenuSeparator()
-                    is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = onDismiss)
-                    is MenuEntry.Stepper -> MenuStepperRow(entry = entry)
+            Column(
+                modifier = Modifier
+                    .widthIn(max = VerseTheme.sizes.menuMaxWidth)
+                    .width(IntrinsicSize.Max)
+                    .verseGlassSurface(
+                        shape = shape,
+                        elevated = true,
+                        heavy = true,
+                        elevation = VerseTheme.elevation.popup,
+                    )
+                    .padding(vertical = VerseTheme.spacing.xs),
+            ) {
+                entries.forEach { entry ->
+                    when (entry) {
+                        is MenuEntry.Separator -> MenuSeparator()
+                        is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = animateDismiss)
+                        is MenuEntry.Stepper -> MenuStepperRow(entry = entry)
+                    }
                 }
             }
         }
     }
 }
 
-private class AboveEndPositionProvider(
+private class AboveStartPositionProvider(
     private val gapPx: Int,
 ) : PopupPositionProvider {
 
@@ -140,7 +193,7 @@ private class AboveEndPositionProvider(
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val x = (anchorBounds.right - popupContentSize.width).coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
+        val x = anchorBounds.left.coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
         val preferredY = anchorBounds.top - popupContentSize.height - gapPx
         val y = preferredY.coerceIn(0, maxOf(0, windowSize.height - popupContentSize.height))
         return IntOffset(x, y)

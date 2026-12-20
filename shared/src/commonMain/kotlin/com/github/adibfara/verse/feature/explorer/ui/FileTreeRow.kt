@@ -31,9 +31,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +46,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.itemActions
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileNode
+import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.feature.explorer.TreeRow
 import com.github.adibfara.verse.feature.icons.ui.NodeIcon
 
@@ -296,6 +299,92 @@ fun FileTreeRow(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SpaceHeaderRow(
+    name: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onSecondaryClick: (Int, Int) -> Unit,
+    onBounds: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val colors = VerseTheme.colors
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    var rowOrigin by remember { mutableStateOf(Offset.Zero) }
+    val background by animateColorAsState(
+        targetValue = when {
+            selected -> colors.surfaceSelected
+            hovered -> colors.surfaceHover
+            else -> colors.surfaceHover.copy(alpha = 0f)
+        },
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) colors.glassBorder else colors.glassBorder.copy(alpha = 0f),
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(sizes.rowHeight)
+            .padding(
+                start = spacing.md,
+                end = spacing.md,
+                top = sizes.borderWidth,
+                bottom = sizes.borderWidth,
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(background, VerseTheme.shapes.tab)
+                .border(sizes.borderWidth, borderColor, VerseTheme.shapes.tab)
+                .hoverable(interactionSource)
+                .onGloballyPositioned {
+                    rowOrigin = it.positionInRoot()
+                    onBounds(it.boundsInRoot())
+                }
+                .itemActions(
+                    key = FilePath.Root,
+                    interactionSource = interactionSource,
+                    onActivate = onClick,
+                    onContextMenu = { position ->
+                        onSecondaryClick(
+                            (rowOrigin.x + position.x).toInt(),
+                            (rowOrigin.y + position.y).toInt(),
+                        )
+                    },
+                ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VerseText(
+                    text = name,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = VerseTheme.typography.treeItem.copy(fontWeight = FontWeight.Medium),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.width(spacing.xs))
+                VerseIcon(
+                    icon = VerseIcons.ChevronDown,
+                    contentDescription = "Switch space",
+                    tint = colors.textMuted,
+                    size = ChevronSize,
+                )
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }

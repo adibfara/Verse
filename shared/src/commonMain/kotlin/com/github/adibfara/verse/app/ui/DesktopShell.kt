@@ -359,10 +359,11 @@ fun DesktopShell(
         }
 
         val isMacChrome = windowChrome?.controlsStyle == WindowControlsStyle.MacOs
+        val toolbarTopInset = (VerseTheme.sizes.tabBarHeight - VerseTheme.sizes.tabHeight) / 2
         val menuButtonTopPadding = if (isMacChrome) {
-            VerseTheme.sizes.sidebarHeaderHeight + VerseTheme.spacing.sm
+            VerseTheme.sizes.sidebarHeaderHeight + toolbarTopInset
         } else {
-            VerseTheme.spacing.sm
+            toolbarTopInset
         }
         Box(
             modifier = Modifier
@@ -371,7 +372,7 @@ fun DesktopShell(
         ) {
             Row(
                 modifier = Modifier
-                    .height(VerseTheme.sizes.pillToolbarHeight)
+                    .height(VerseTheme.sizes.tabHeight)
                     .verseGlassSurface(shape = VerseTheme.shapes.pill)
                     .padding(horizontal = VerseTheme.spacing.xxs),
                 verticalAlignment = Alignment.CenterVertically,

@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -31,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,7 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -62,6 +65,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.onBackgroundSecondaryClick
 import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
+import com.github.adibfara.verse.core.designsystem.component.verseTopBarSurface
 import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import dev.chrisbanes.haze.HazeState
@@ -78,6 +82,7 @@ import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerUiState
 import com.github.adibfara.verse.feature.explorer.TreeRow
+import com.github.adibfara.verse.feature.explorer.spaceRootNode
 
 private const val ErrorBannerAlpha = 0.12f
 
@@ -87,6 +92,8 @@ fun FileTree(
     onEvent: (ExplorerEvent) -> Unit,
     modifier: Modifier = Modifier,
     showToolbar: Boolean = true,
+    toolbarContent: (@Composable () -> Unit)? = null,
+    hazeState: HazeState? = null,
     showFooter: Boolean = true,
     onOpenQuickOpen: (() -> Unit)? = null,
     recentSpaces: List<RecentSpace> = emptyList(),
@@ -107,12 +114,21 @@ fun FileTree(
 ) {
     val colors = VerseTheme.colors
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
-    val sidebarHazeState = remember { HazeState() }
+    val ownHazeState = remember { HazeState() }
+    val sidebarHazeState = hazeState ?: ownHazeState
     val favoritesFilterActive = state.favoritesFilterEnabled
-    val visibleRows = if (favoritesFilterActive) {
+    val visibleRows = (if (favoritesFilterActive) {
         state.favoriteRows
     } else {
         state.rows
+    }).filterNot { it.node.path.isRoot }
+    val rootNode = remember(state.spaceName) { spaceRootNode(state.spaceName) }
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerHeight = with(LocalDensity.current) { headerHeightPx.toDp() }
+    val footerPadding = if (showFooter) VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg else bottomContentPadding
+    val contentTopPadding = headerHeight + topContentPadding
+    val contentPaddingPx = with(LocalDensity.current) {
+        (VerseTheme.spacing.xs + contentTopPadding + VerseTheme.spacing.xs + footerPadding).roundToPx()
     }
 
     val initialSelectedIndex = remember {
@@ -163,7 +179,7 @@ fun FileTree(
             index
         } else {
             val rowHeight = (targetInfo?.size ?: visibleItems.last().size).coerceAtLeast(1)
-            val rowsFitting = ((viewportEnd - viewportStart) / rowHeight).coerceAtLeast(1)
+            val rowsFitting = ((viewportEnd - viewportStart - contentPaddingPx) / rowHeight).coerceAtLeast(1)
             (index - rowsFitting + 1).coerceAtLeast(0)
         }
         if (!hasScrolledOnce) {
@@ -174,11 +190,28 @@ fun FileTree(
         }
     }
 
-    val footerPadding = if (showFooter) VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg else bottomContentPadding
-    val toolbarTopPadding = if (showToolbar && !isMobile) {
-        VerseTheme.sizes.pillToolbarHeight + VerseTheme.spacing.sm
+    val resolvedToolbar: (@Composable () -> Unit)? = toolbarContent ?: if (showToolbar) {
+        {
+            ExplorerToolbar(
+                sortOrder = state.sortOrder,
+                onNewNote = { onEvent(ExplorerEvent.RequestNewNote(null)) },
+                onNewFolder = { onEvent(ExplorerEvent.RequestNewFolder(null)) },
+                onSortOrderChange = { onEvent(ExplorerEvent.ChangeSortOrder(it)) },
+                onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
+                followEnabled = state.followEnabled,
+                onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
+                favoritesFilterEnabled = state.favoritesFilterEnabled,
+                onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
+                onOpenQuickOpen = onOpenQuickOpen,
+                showSortOrder = true,
+                showFavoritesFilter = true,
+                onToggleSidebar = onToggleSidebar,
+                isDualPane = isDualPane,
+                toggleSidebarShortcut = toggleSidebarShortcut,
+            )
+        }
     } else {
-        topContentPadding
+        null
     }
 
     Box(
@@ -192,24 +225,6 @@ fun FileTree(
                 .hazeSource(sidebarHazeState)
                 .background(colors.sidebar),
         ) {
-            if (showToolbar && isMobile) {
-                ExplorerToolbar(
-                    sortOrder = state.sortOrder,
-                    onNewNote = { onEvent(ExplorerEvent.RequestNewNote(null)) },
-                    onNewFolder = { onEvent(ExplorerEvent.RequestNewFolder(null)) },
-                    onSortOrderChange = { onEvent(ExplorerEvent.ChangeSortOrder(it)) },
-                    onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
-                    followEnabled = state.followEnabled,
-                    onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
-                    favoritesFilterEnabled = state.favoritesFilterEnabled,
-                    onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
-                    onOpenQuickOpen = onOpenQuickOpen,
-                    showSortOrder = true,
-                    showFavoritesFilter = true,
-                )
-                VerseDivider()
-            }
-
             state.errorMessage?.let { message ->
                 ExplorerErrorBanner(
                     message = message,
@@ -244,12 +259,10 @@ fun FileTree(
                         listState = listState,
                         isMobile = isMobile,
                         favoritesFilterActive = favoritesFilterActive,
-                        topContentPadding = toolbarTopPadding,
+                        topContentPadding = contentTopPadding,
                         bottomContentPadding = footerPadding,
                         onEvent = onEvent,
                         dragCallbacks = dragCallbacks,
-                        onRootActivate = toggleSpaceMenu,
-                        onRootBounds = { rootRowBounds = it },
                     )
                 }
             }
@@ -270,26 +283,20 @@ fun FileTree(
         }
 
         CompositionLocalProvider(LocalVerseHazeState provides sidebarHazeState) {
-            if (showToolbar && !isMobile) {
-                ExplorerToolbar(
-                    sortOrder = state.sortOrder,
-                    onNewNote = { onEvent(ExplorerEvent.RequestNewNote(null)) },
-                    onNewFolder = { onEvent(ExplorerEvent.RequestNewFolder(null)) },
-                    onSortOrderChange = { onEvent(ExplorerEvent.ChangeSortOrder(it)) },
-                    onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
-                    followEnabled = state.followEnabled,
-                    onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
-                    favoritesFilterEnabled = state.favoritesFilterEnabled,
-                    onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
-                    onOpenQuickOpen = onOpenQuickOpen,
-                    showSortOrder = true,
-                    showFavoritesFilter = true,
-                    onToggleSidebar = onToggleSidebar,
-                    isDualPane = isDualPane,
-                    toggleSidebarShortcut = toggleSidebarShortcut,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            }
+            ExplorerTopBar(
+                spaceName = state.spaceName,
+                rootSelected = state.selectedPath == FilePath.Root,
+                isMobile = isMobile,
+                toolbar = resolvedToolbar,
+                onActivate = toggleSpaceMenu,
+                onSecondaryClick = { x, y ->
+                    onEvent(ExplorerEvent.OpenContextMenu(rootNode, x, y))
+                },
+                onBounds = { rootRowBounds = it },
+                onHeightChanged = { headerHeightPx = it },
+                areaWrapper = emptyAreaWrapper,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
 
             if (showFooter) {
                 SpaceFooter(
@@ -389,6 +396,80 @@ internal fun ExplorerErrorBanner(
 }
 
 @Composable
+internal fun ExplorerTopBar(
+    spaceName: String,
+    rootSelected: Boolean,
+    isMobile: Boolean,
+    toolbar: (@Composable () -> Unit)?,
+    onActivate: () -> Unit,
+    onSecondaryClick: (Int, Int) -> Unit,
+    onBounds: (Rect) -> Unit,
+    onHeightChanged: (Int) -> Unit,
+    areaWrapper: (@Composable (@Composable () -> Unit) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { change ->
+                            if (!change.isConsumed) change.consume()
+                        }
+                    }
+                }
+            },
+    ) {
+        val bar: @Composable () -> Unit = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verseTopBarSurface()
+                    .onGloballyPositioned { onHeightChanged(it.size.height) },
+            ) {
+                if (toolbar != null) {
+                    if (isMobile) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(sizes.mobileTopBarHeight),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CompositionLocalProvider(LocalVerseHazeState provides null) {
+                                toolbar()
+                            }
+                        }
+                    } else {
+                        CompositionLocalProvider(LocalVerseHazeState provides null) {
+                            toolbar()
+                        }
+                    }
+                }
+                if (!isMobile && toolbar != null) {
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                }
+                SpaceHeaderRow(
+                    name = spaceName,
+                    selected = rootSelected,
+                    onClick = onActivate,
+                    onSecondaryClick = onSecondaryClick,
+                    onBounds = onBounds,
+                )
+            }
+        }
+        if (areaWrapper != null) {
+            areaWrapper { bar() }
+        } else {
+            bar()
+        }
+    }
+}
+
+@Composable
 private fun TreeContent(
     state: ExplorerUiState,
     visibleRows: List<TreeRow>,
@@ -401,8 +482,6 @@ private fun TreeContent(
     dragCallbacks: FileDragCallbacks? = null,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
-    onRootActivate: (() -> Unit)? = null,
-    onRootBounds: ((Rect) -> Unit)? = null,
 ) {
     when {
         isLoading -> TreeMessage("Loading...")
@@ -417,19 +496,16 @@ private fun TreeContent(
                 state = listState,
             ) {
                 items(items = visibleRows, key = { row: TreeRow -> row.node.path.value }) { row ->
-                    val isRoot = row.node.path.isRoot
                     FileTreeRow(
                         row = row,
                         isSelected = state.selectedPath == row.node.path,
                         isFavorite = row.node.path in state.favoritedPaths,
                         customIcon = state.customIcons[row.node.path],
                         onActivate = {
-                            when {
-                                isRoot && onRootActivate != null -> onRootActivate()
-                                favoritesFilterActive && row.node.isDirectory ->
-                                    onEvent(ExplorerEvent.RevealFolder(row.node.path))
-
-                                else -> onEvent(ExplorerEvent.Activate(row.node))
+                            if (favoritesFilterActive && row.node.isDirectory) {
+                                onEvent(ExplorerEvent.RevealFolder(row.node.path))
+                            } else {
+                                onEvent(ExplorerEvent.Activate(row.node))
                             }
                         },
                         onSecondaryClick = { x, y ->
@@ -456,15 +532,7 @@ private fun TreeContent(
                             null
                         },
                         dragCallbacks = if (!isMobile) dragCallbacks else null,
-                        modifier = Modifier
-                            .animateItem()
-                            .then(
-                                if (isRoot && onRootBounds != null) {
-                                    Modifier.onGloballyPositioned { onRootBounds(it.boundsInRoot()) }
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -254,12 +253,6 @@ fun TabItem(
                             modifier = Modifier.graphicsLayer { alpha = closeIconAlpha },
                             tint = closeTint,
                             size = sizes.iconSmall,
-                        )
-                    } else if (tab.isDirty) {
-                        Box(
-                            modifier = Modifier
-                                .size(spacing.xs + spacing.xxs)
-                                .background(colors.accent, CircleShape),
                         )
                     }
                 }

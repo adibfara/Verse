@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -499,10 +500,8 @@ fun EditorTitleBar(
     onPickIcon: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
     val sizes = VerseTheme.sizes
-    val shapes = VerseTheme.shapes
     val titleFocusRequester = remember { FocusRequester() }
     val titleHoverSource = remember { MutableInteractionSource() }
     val isTitleHovered by titleHoverSource.collectIsHoveredAsState()
@@ -521,103 +520,172 @@ fun EditorTitleBar(
                 .fillMaxWidth()
                 .padding(horizontal = horizontalPadding),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
-            ) {
-                EditableTitle(
-                    title = title,
-                    onRename = onRename,
-                    onStartNoteBody = onStartNoteBody,
-                    focusRequester = titleFocusRequester,
-                    focusRequestId = focusRequestId,
-                    highlightOf = highlightOf,
-                    readOnly = readOnly,
-                    style = VerseTheme.typography.noteTitle,
-                    modifier = Modifier.weight(1f),
-                )
-                if (icon != null) {
-                    val iconInteraction = remember { MutableInteractionSource() }
-                    val iconHovered by iconInteraction.collectIsHoveredAsState()
-                    val iconBg by animateColorAsState(
-                        targetValue = if (iconHovered && !readOnly && onPickIcon != null) {
-                            colors.surfaceHover
-                        } else {
-                            colors.surfaceHover.copy(alpha = 0f)
-                        },
-                        animationSpec = tween(VerseTheme.motion.fastMillis),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .background(iconBg, shapes.medium)
-                            .hoverable(iconInteraction)
-                            .then(
-                                if (!readOnly && onPickIcon != null) {
-                                    Modifier
-                                        .pointerHoverIcon(PointerIcon.Hand)
-                                        .clickable(
-                                            interactionSource = iconInteraction,
-                                            indication = null,
-                                            onClick = onPickIcon,
-                                        )
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .padding(spacing.xxs),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        NodeIcon(
-                            customIcon = icon,
-                            isDirectory = false,
-                            size = sizes.iconLarge + spacing.xs,
-                            tint = colors.textPrimary,
+            if (isDesktop) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (icon != null) {
+                        TitleIcon(
+                            icon = icon,
+                            readOnly = readOnly,
+                            onPickIcon = onPickIcon,
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .offset(x = -(sizes.iconLarge + spacing.md)),
+                        )
+                    } else if (!readOnly && onPickIcon != null) {
+                        TitleAddIconPill(
+                            isTitleHovered = isTitleHovered,
+                            onPickIcon = onPickIcon,
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .offset(x = -(sizes.iconButton + spacing.xs)),
                         )
                     }
-                } else if (!readOnly && onPickIcon != null && isDesktop) {
-                    val pillInteraction = remember { MutableInteractionSource() }
-                    val pillHovered by pillInteraction.collectIsHoveredAsState()
-                    val pillAlpha by animateFloatAsState(
-                        targetValue = if (isTitleHovered || pillHovered) 1f else 0f,
-                        animationSpec = tween(VerseTheme.motion.fastMillis),
-                    )
-                    val pillBg by animateColorAsState(
-                        targetValue = if (pillHovered) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
-                        animationSpec = tween(VerseTheme.motion.fastMillis),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(sizes.iconButton)
-                            .graphicsLayer { alpha = pillAlpha }
-                            .background(pillBg, shapes.small)
-                            .hoverable(pillInteraction)
-                            .then(
-                                if (isTitleHovered || pillHovered) {
-                                    Modifier
-                                        .pointerHoverIcon(PointerIcon.Hand)
-                                        .clickable(
-                                            interactionSource = pillInteraction,
-                                            indication = null,
-                                            onClick = onPickIcon,
-                                        )
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.md),
                     ) {
-                        VerseIcon(
-                            icon = VerseIcons.Smile,
-                            contentDescription = "Add icon",
-                            tint = colors.textMuted,
-                            size = sizes.icon,
+                        EditableTitle(
+                            title = title,
+                            onRename = onRename,
+                            onStartNoteBody = onStartNoteBody,
+                            focusRequester = titleFocusRequester,
+                            focusRequestId = focusRequestId,
+                            highlightOf = highlightOf,
+                            readOnly = readOnly,
+                            style = VerseTheme.typography.noteTitle,
+                            modifier = Modifier.weight(1f),
                         )
+                        trailing?.invoke()
                     }
                 }
-                trailing?.invoke()
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    EditableTitle(
+                        title = title,
+                        onRename = onRename,
+                        onStartNoteBody = onStartNoteBody,
+                        focusRequester = titleFocusRequester,
+                        focusRequestId = focusRequestId,
+                        highlightOf = highlightOf,
+                        readOnly = readOnly,
+                        style = VerseTheme.typography.noteTitle,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (icon != null) {
+                        TitleIcon(
+                            icon = icon,
+                            readOnly = readOnly,
+                            onPickIcon = onPickIcon,
+                        )
+                    }
+                    trailing?.invoke()
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun TitleIcon(
+    icon: String,
+    readOnly: Boolean,
+    onPickIcon: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val shapes = VerseTheme.shapes
+    val iconInteraction = remember { MutableInteractionSource() }
+    val iconHovered by iconInteraction.collectIsHoveredAsState()
+    val iconBg by animateColorAsState(
+        targetValue = if (iconHovered && !readOnly && onPickIcon != null) {
+            colors.surfaceHover
+        } else {
+            colors.surfaceHover.copy(alpha = 0f)
+        },
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    Box(
+        modifier = modifier
+            .background(iconBg, shapes.medium)
+            .hoverable(iconInteraction)
+            .then(
+                if (!readOnly && onPickIcon != null) {
+                    Modifier
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(
+                            interactionSource = iconInteraction,
+                            indication = null,
+                            onClick = onPickIcon,
+                        )
+                } else {
+                    Modifier
+                },
+            )
+            .padding(spacing.xxs),
+        contentAlignment = Alignment.Center,
+    ) {
+        NodeIcon(
+            customIcon = icon,
+            isDirectory = false,
+            size = sizes.iconLarge + spacing.xs,
+            tint = colors.textPrimary,
+        )
+    }
+}
+
+@Composable
+private fun TitleAddIconPill(
+    isTitleHovered: Boolean,
+    onPickIcon: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = VerseTheme.colors
+    val shapes = VerseTheme.shapes
+    val sizes = VerseTheme.sizes
+    val pillInteraction = remember { MutableInteractionSource() }
+    val pillHovered by pillInteraction.collectIsHoveredAsState()
+    val pillAlpha by animateFloatAsState(
+        targetValue = if (isTitleHovered || pillHovered) 1f else 0f,
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    val pillBg by animateColorAsState(
+        targetValue = if (pillHovered) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    Box(
+        modifier = modifier
+            .size(sizes.iconButton)
+            .graphicsLayer { alpha = pillAlpha }
+            .background(pillBg, shapes.small)
+            .hoverable(pillInteraction)
+            .then(
+                if (isTitleHovered || pillHovered) {
+                    Modifier
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(
+                            interactionSource = pillInteraction,
+                            indication = null,
+                            onClick = onPickIcon,
+                        )
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        VerseIcon(
+            icon = VerseIcons.Smile,
+            contentDescription = "Add icon",
+            tint = colors.textMuted,
+            size = sizes.icon,
+        )
     }
 }
 

@@ -284,6 +284,24 @@ private class TooltipPositionProvider(
 }
 
 @Composable
+fun Modifier.verseTopBarSurface(): Modifier {
+    val colors = VerseTheme.colors
+    val hazeState = VerseTheme.hazeState
+    return if (hazeState != null) {
+        hazeEffect(
+            state = hazeState,
+            style = HazeStyle(
+                backgroundColor = colors.sidebar,
+                tint = HazeTint(colors.sidebar.copy(alpha = 0.70f)),
+                blurRadius = 20.dp,
+            ),
+        )
+    } else {
+        background(colors.sidebar)
+    }
+}
+
+@Composable
 fun Modifier.verseGlassSurface(
     shape: Shape = VerseTheme.shapes.pill,
     elevated: Boolean = false,

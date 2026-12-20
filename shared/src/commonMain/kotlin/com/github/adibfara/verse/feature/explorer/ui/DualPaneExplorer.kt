@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -93,17 +93,39 @@ fun DualPaneExplorer(
     val selectedFolder = state.dualPaneSelectedFolder ?: FilePath.Root
     val sidebarHazeState = remember { HazeState() }
     val footerPadding = VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg
-    val toolbarTopPadding = if (isDesktop) {
-        VerseTheme.sizes.pillToolbarHeight + VerseTheme.spacing.sm
-    } else {
-        0.dp
-    }
     val rootNode = remember(state.spaceName) { spaceRootNode(state.spaceName) }
     var paneOrigin by remember { mutableStateOf(Offset.Zero) }
     var rootRowBounds by remember { mutableStateOf(Rect.Zero) }
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerHeight = with(LocalDensity.current) { headerHeightPx.toDp() }
+    val toolbarTopPadding = headerHeight
     var spaceMenuOpen by remember { mutableStateOf(false) }
     LaunchedEffect(state.contextMenu) {
         if (state.contextMenu != null) spaceMenuOpen = false
+    }
+    val toggleSpaceMenu: () -> Unit = {
+        if (selectedFolder.isRoot) {
+            spaceMenuOpen = !spaceMenuOpen
+        } else {
+            onEvent(ExplorerEvent.SelectDualPaneFolder(FilePath.Root))
+        }
+    }
+    val resolvedToolbar: @Composable () -> Unit = {
+        ExplorerToolbar(
+            sortOrder = state.sortOrder,
+            onNewNote = { onEvent(ExplorerEvent.RequestNewNote(selectedFolder)) },
+            onNewFolder = { onEvent(ExplorerEvent.RequestNewFolder(selectedFolder)) },
+            onSortOrderChange = { onEvent(ExplorerEvent.ChangeSortOrder(it)) },
+            onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
+            followEnabled = state.followEnabled,
+            onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
+            favoritesFilterEnabled = state.favoritesFilterEnabled,
+            onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
+            onOpenQuickOpen = onOpenQuickOpen,
+            onToggleSidebar = onToggleSidebar,
+            isDualPane = isDualPane,
+            toggleSidebarShortcut = toggleSidebarShortcut,
+        )
     }
 
     Box(
@@ -117,22 +139,6 @@ fun DualPaneExplorer(
                 .hazeSource(sidebarHazeState)
                 .background(colors.sidebar),
         ) {
-            if (!isDesktop) {
-                ExplorerToolbar(
-                    sortOrder = state.sortOrder,
-                    onNewNote = { onEvent(ExplorerEvent.RequestNewNote(selectedFolder)) },
-                    onNewFolder = { onEvent(ExplorerEvent.RequestNewFolder(selectedFolder)) },
-                    onSortOrderChange = { onEvent(ExplorerEvent.ChangeSortOrder(it)) },
-                    onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
-                    followEnabled = state.followEnabled,
-                    onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
-                    favoritesFilterEnabled = state.favoritesFilterEnabled,
-                    onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
-                    onOpenQuickOpen = onOpenQuickOpen,
-                )
-                VerseDivider()
-            }
-
             state.errorMessage?.let { message ->
                 ExplorerErrorBanner(
                     message = message,
@@ -150,18 +156,12 @@ fun DualPaneExplorer(
                             FolderPane(
                                 folders = state.dualPaneFolders,
                                 selected = selectedFolder,
-                                spaceName = state.spaceName,
                                 favoritedPaths = state.favoritedPaths,
                                 customIcons = state.customIcons,
                                 isDesktop = true,
                                 onSelect = { onEvent(ExplorerEvent.SelectDualPaneFolder(it)) },
                                 onSecondaryClick = { folder, x, y ->
                                     onEvent(ExplorerEvent.OpenContextMenu(folder, x, y))
-                                },
-                                onRootClick = { spaceMenuOpen = !spaceMenuOpen },
-                                onRootBounds = { rootRowBounds = it },
-                                onRootSecondaryClick = { x, y ->
-                                    onEvent(ExplorerEvent.OpenContextMenu(rootNode, x, y))
                                 },
                                 topContentPadding = toolbarTopPadding,
                                 bottomContentPadding = footerPadding,
@@ -198,7 +198,6 @@ fun DualPaneExplorer(
                     FolderPane(
                         folders = state.dualPaneFolders,
                         selected = selectedFolder,
-                        spaceName = state.spaceName,
                         favoritedPaths = state.favoritedPaths,
                         customIcons = state.customIcons,
                         isDesktop = false,
@@ -206,11 +205,7 @@ fun DualPaneExplorer(
                         onSecondaryClick = { folder, x, y ->
                             onEvent(ExplorerEvent.OpenContextMenu(folder, x, y))
                         },
-                        onRootClick = { spaceMenuOpen = !spaceMenuOpen },
-                        onRootBounds = { rootRowBounds = it },
-                        onRootSecondaryClick = { x, y ->
-                            onEvent(ExplorerEvent.OpenContextMenu(rootNode, x, y))
-                        },
+                        topContentPadding = toolbarTopPadding,
                         modifier = Modifier.weight(0.45f).fillMaxWidth(),
                     )
                     VerseDivider()
@@ -223,6 +218,7 @@ fun DualPaneExplorer(
                         favoritesOnly = state.favoritesFilterEnabled,
                         isDesktop = false,
                         onEvent = onEvent,
+                        topContentPadding = toolbarTopPadding,
                         bottomContentPadding = footerPadding,
                         modifier = Modifier.weight(0.55f).fillMaxWidth(),
                     )
@@ -231,24 +227,20 @@ fun DualPaneExplorer(
         }
 
         CompositionLocalProvider(LocalVerseHazeState provides sidebarHazeState) {
-            if (isDesktop) {
-                ExplorerToolbar(
-                    sortOrder = state.sortOrder,
-                    onNewNote = { onEvent(ExplorerEvent.RequestNewNote(selectedFolder)) },
-                    onNewFolder = { onEvent(ExplorerEvent.RequestNewFolder(selectedFolder)) },
-                    onSortOrderChange = { onEvent(ExplorerEvent.ChangeSortOrder(it)) },
-                    onCollapseAll = { onEvent(ExplorerEvent.CollapseAll) },
-                    followEnabled = state.followEnabled,
-                    onToggleFollow = { onEvent(ExplorerEvent.ToggleFollowSelection) },
-                    favoritesFilterEnabled = state.favoritesFilterEnabled,
-                    onToggleFavoritesFilter = { onEvent(ExplorerEvent.ToggleFavoritesFilter) },
-                    onOpenQuickOpen = onOpenQuickOpen,
-                    onToggleSidebar = onToggleSidebar,
-                    isDualPane = isDualPane,
-                    toggleSidebarShortcut = toggleSidebarShortcut,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            }
+            ExplorerTopBar(
+                spaceName = state.spaceName,
+                rootSelected = selectedFolder.isRoot,
+                isMobile = !isDesktop,
+                toolbar = resolvedToolbar,
+                onActivate = toggleSpaceMenu,
+                onSecondaryClick = { x, y ->
+                    onEvent(ExplorerEvent.OpenContextMenu(rootNode, x, y))
+                },
+                onBounds = { rootRowBounds = it },
+                onHeightChanged = { headerHeightPx = it },
+                areaWrapper = emptyAreaWrapper,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
             SpaceFooter(
                 onOpenDailyNote = onOpenDailyNote,
                 onOpenSettings = onOpenSettings,
@@ -291,15 +283,11 @@ fun DualPaneExplorer(
 private fun FolderPane(
     folders: List<FileNode>,
     selected: FilePath,
-    spaceName: String,
     favoritedPaths: Set<FilePath>,
     customIcons: Map<FilePath, String>,
     isDesktop: Boolean,
     onSelect: (FilePath) -> Unit,
     onSecondaryClick: (FileNode, Int, Int) -> Unit,
-    onRootClick: () -> Unit,
-    onRootBounds: (Rect) -> Unit,
-    onRootSecondaryClick: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
@@ -315,18 +303,7 @@ private fun FolderPane(
             ),
             state = listState,
         ) {
-            item(key = "__root__") {
-                RootFolderRow(
-                    name = spaceName,
-                    isSelected = selected.isRoot,
-                    onClick = {
-                        if (selected.isRoot) onRootClick() else onSelect(FilePath.Root)
-                    },
-                    onSecondaryClick = onRootSecondaryClick,
-                    modifier = Modifier.onGloballyPositioned { onRootBounds(it.boundsInRoot()) },
-                )
-            }
-            items(items = folders, key = { it.path.value }) { folder ->
+            items(items = folders.filterNot { it.path.isRoot }, key = { it.path.value }) { folder ->
                 FolderRow(
                     folder = folder,
                     depth = folder.path.segments.size,
@@ -350,84 +327,6 @@ private fun FolderPane(
                 listState = listState,
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
-        }
-    }
-}
-
-@Composable
-private fun RootFolderRow(
-    name: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    onSecondaryClick: (Int, Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val colors = VerseTheme.colors
-    val sizes = VerseTheme.sizes
-    val spacing = VerseTheme.spacing
-    var rowOrigin by remember { mutableStateOf(Offset.Zero) }
-    val background by animateColorAsState(
-        targetValue = when {
-            isSelected -> colors.surfaceSelected
-            hovered -> colors.surfaceHover
-            else -> colors.surfaceHover.copy(alpha = 0f)
-        },
-        animationSpec = tween(VerseTheme.motion.fastMillis),
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) colors.glassBorder else colors.glassBorder.copy(alpha = 0f),
-        animationSpec = tween(VerseTheme.motion.fastMillis),
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(sizes.rowHeight)
-            .padding(horizontal = spacing.md, vertical = sizes.borderWidth),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(background, VerseTheme.shapes.tab)
-                .border(sizes.borderWidth, borderColor, VerseTheme.shapes.tab)
-                .hoverable(interactionSource)
-                .onGloballyPositioned { rowOrigin = it.positionInRoot() }
-                .itemActions(
-                    key = FilePath.Root,
-                    interactionSource = interactionSource,
-                    onActivate = onClick,
-                    onContextMenu = { position ->
-                        onSecondaryClick(
-                            (rowOrigin.x + position.x).toInt(),
-                            (rowOrigin.y + position.y).toInt(),
-                        )
-                    },
-                ),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NodeIcon(
-                    customIcon = null,
-                    isDirectory = true,
-                    isExpanded = isSelected,
-                    size = sizes.iconSmall,
-                    tint = if (isSelected) colors.textPrimary else colors.textMuted,
-                )
-                Spacer(modifier = Modifier.width(spacing.sm))
-                VerseText(
-                    text = name,
-                    modifier = Modifier.weight(1f),
-                    style = VerseTheme.typography.treeItem.copy(fontWeight = FontWeight.Medium),
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                )
-            }
         }
     }
 }
