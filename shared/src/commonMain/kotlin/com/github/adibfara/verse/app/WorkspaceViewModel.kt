@@ -8,6 +8,7 @@ import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.model.Space
+import com.github.adibfara.verse.core.model.SpaceId
 import com.github.adibfara.verse.core.persistence.AppSettings
 import com.github.adibfara.verse.core.persistence.ExplorerLayoutMode
 import com.github.adibfara.verse.core.persistence.SettingsStore
@@ -266,6 +267,23 @@ class WorkspaceViewModel(
             sessionRepository.detach()
             spaceRepository.close()
             mutableState.value = mutableState.value.copy(space = null)
+        }
+    }
+
+    fun applySpaceRename(newName: String, newLocation: String) {
+        viewModelScope.launch {
+            val opened = spaceRepository.current.value ?: return@launch
+            val oldSpace = opened.space
+            val renamed = oldSpace.copy(
+                id = SpaceId(newLocation),
+                name = newName,
+                location = newLocation,
+            )
+            if (renamed == oldSpace) return@launch
+            sessionRepository.rebind(renamed)
+            settingsStore.renameSpace(oldSpace, renamed)
+            spaceRepository.updateCurrent { it.copy(space = renamed) }
+            mutableState.value = mutableState.value.copy(space = renamed)
         }
     }
 

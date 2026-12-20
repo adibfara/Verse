@@ -28,6 +28,10 @@ class WorkspaceSessionRepository(
         restored
     }
 
+    fun rebind(space: Space) {
+        attachedSpace.value = space
+    }
+
     fun detach() {
         attachedSpace.value = null
         state.value = WorkspaceState.Empty

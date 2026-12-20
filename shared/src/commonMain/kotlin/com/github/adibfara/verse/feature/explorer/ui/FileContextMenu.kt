@@ -48,6 +48,7 @@ fun fileContextMenuEntries(
     autoSuggestFileIcons: Boolean = true,
 ): List<MenuEntry> {
     val node = target.node
+    val isRoot = node.path.isRoot
     val slotFourIsLink = !node.isDirectory && canLinkInCurrentNote
     return buildList {
         if (isMobile && !node.isDirectory) {
@@ -102,7 +103,7 @@ fun fileContextMenuEntries(
                 )
             }
         }
-        if (!isMobile) {
+        if (!isMobile && !isRoot) {
             add(
                 MenuEntry.Action(
                     label = if (isFavorite) "Remove from favorites" else "Add to favorites",
@@ -118,6 +119,15 @@ fun fileContextMenuEntries(
                 onClick = { onEvent(ExplorerEvent.RequestPickIcon(node)) },
             ),
         )
+        if (hasCustomIcon) {
+            add(
+                MenuEntry.Action(
+                    label = "Remove icon",
+                    icon = VerseIcons.Close,
+                    onClick = { onEvent(ExplorerEvent.SetNodeIcon(node.path, null)) },
+                ),
+            )
+        }
         add(MenuEntry.Separator)
         if (!isMobile && !node.isDirectory && showCopyFile) {
             add(
@@ -128,7 +138,7 @@ fun fileContextMenuEntries(
                 ),
             )
         }
-        if (!isMobile || slotFourIsLink) {
+        if (!isRoot && (!isMobile || slotFourIsLink)) {
             add(
                 MenuEntry.Action(
                     label = "Make a copy",
@@ -137,7 +147,7 @@ fun fileContextMenuEntries(
                 ),
             )
         }
-        if (!isMobile) {
+        if (!isMobile && !isRoot) {
             add(
                 MenuEntry.Action(
                     label = "Move to...",
@@ -183,14 +193,24 @@ fun fileContextMenuEntries(
         } else if (hasOpenExternal) {
             add(MenuEntry.Separator)
         }
-        add(
-            MenuEntry.Action(
-                label = "Delete",
-                icon = VerseIcons.Trash,
-                danger = true,
-                onClick = { onEvent(ExplorerEvent.RequestDelete(node)) },
-            ),
-        )
+        if (isRoot) {
+            add(
+                MenuEntry.Action(
+                    label = "Exit space",
+                    icon = VerseIcons.ArrowLeft,
+                    onClick = { onEvent(ExplorerEvent.ExitSpace) },
+                ),
+            )
+        } else {
+            add(
+                MenuEntry.Action(
+                    label = "Delete",
+                    icon = VerseIcons.Trash,
+                    danger = true,
+                    onClick = { onEvent(ExplorerEvent.RequestDelete(node)) },
+                ),
+            )
+        }
     }
 }
 
@@ -359,6 +379,7 @@ private fun QuickActionTileStrip(
     onEvent: (ExplorerEvent) -> Unit,
 ) {
     val node = target.node
+    val isRoot = node.path.isRoot
     val spacing = VerseTheme.spacing
     val slotFourIsLink = !node.isDirectory && canLinkInCurrentNote
 
@@ -368,16 +389,18 @@ private fun QuickActionTileStrip(
             .padding(horizontal = spacing.md, vertical = spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        QuickActionTile(
-            icon = if (isFavorite) VerseIcons.HeartFilled else VerseIcons.Heart,
-            label = if (isFavorite) "Unfavorite" else "Favorite",
-            highlighted = isFavorite,
-            onClick = {
-                onEvent(ExplorerEvent.ToggleFavorite(node))
-                onEvent(ExplorerEvent.DismissContextMenu)
-            },
-            modifier = Modifier.weight(1f),
-        )
+        if (!isRoot) {
+            QuickActionTile(
+                icon = if (isFavorite) VerseIcons.HeartFilled else VerseIcons.Heart,
+                label = if (isFavorite) "Unfavorite" else "Favorite",
+                highlighted = isFavorite,
+                onClick = {
+                    onEvent(ExplorerEvent.ToggleFavorite(node))
+                    onEvent(ExplorerEvent.DismissContextMenu)
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
         QuickActionTile(
             icon = VerseIcons.Pencil,
             label = "Rename",
@@ -388,34 +411,47 @@ private fun QuickActionTileStrip(
             },
             modifier = Modifier.weight(1f),
         )
-        QuickActionTile(
-            icon = VerseIcons.MoveTo,
-            label = "Move",
-            highlighted = false,
-            onClick = {
-                onEvent(ExplorerEvent.RequestMove(node))
-                onEvent(ExplorerEvent.DismissContextMenu)
-            },
-            modifier = Modifier.weight(1f),
-        )
-        if (slotFourIsLink) {
+        if (!isRoot) {
             QuickActionTile(
-                icon = VerseIcons.Link,
-                label = "Link",
+                icon = VerseIcons.MoveTo,
+                label = "Move",
                 highlighted = false,
                 onClick = {
-                    onEvent(ExplorerEvent.LinkInCurrentNote(node))
+                    onEvent(ExplorerEvent.RequestMove(node))
                     onEvent(ExplorerEvent.DismissContextMenu)
                 },
                 modifier = Modifier.weight(1f),
             )
+            if (slotFourIsLink) {
+                QuickActionTile(
+                    icon = VerseIcons.Link,
+                    label = "Link",
+                    highlighted = false,
+                    onClick = {
+                        onEvent(ExplorerEvent.LinkInCurrentNote(node))
+                        onEvent(ExplorerEvent.DismissContextMenu)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                QuickActionTile(
+                    icon = VerseIcons.FilesCopy,
+                    label = "Duplicate",
+                    highlighted = false,
+                    onClick = {
+                        onEvent(ExplorerEvent.Duplicate(node))
+                        onEvent(ExplorerEvent.DismissContextMenu)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         } else {
             QuickActionTile(
-                icon = VerseIcons.FilesCopy,
-                label = "Duplicate",
+                icon = VerseIcons.ArrowLeft,
+                label = "Exit space",
                 highlighted = false,
                 onClick = {
-                    onEvent(ExplorerEvent.Duplicate(node))
+                    onEvent(ExplorerEvent.ExitSpace)
                     onEvent(ExplorerEvent.DismissContextMenu)
                 },
                 modifier = Modifier.weight(1f),

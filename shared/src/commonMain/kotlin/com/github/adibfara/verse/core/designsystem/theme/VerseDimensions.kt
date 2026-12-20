@@ -121,6 +121,8 @@ data class VerseSizes(
 
 const val MobileUiScale: Float = 1.2f
 
+const val UnsupportedFileAlpha: Float = 0.6f
+
 fun mobileSpacing(): VerseSpacing = VerseSpacing(
     xxs = 3.dp,
     xs = 6.dp,

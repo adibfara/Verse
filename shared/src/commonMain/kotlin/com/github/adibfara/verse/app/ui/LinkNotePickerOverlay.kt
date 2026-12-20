@@ -66,6 +66,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
 import com.github.adibfara.verse.core.designsystem.component.VerseText
+import com.github.adibfara.verse.core.designsystem.theme.UnsupportedFileAlpha
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.markdown.looksLikeWebUrl
 import com.github.adibfara.verse.core.model.FileKind
@@ -455,6 +456,8 @@ private fun LinkPickerRow(
     ) {
         when (item) {
             is LinkPickerItem.ExistingFile -> {
+                val unsupported = item.node.kind == FileKind.Other
+                val contentAlpha = if (unsupported) UnsupportedFileAlpha else 1f
                 val displayName = if (item.node.kind == FileKind.Markdown) {
                     item.node.path.nameWithoutExtension
                 } else {
@@ -463,10 +466,14 @@ private fun LinkPickerRow(
                 VerseIcon(
                     icon = if (item.node.kind == FileKind.Image) VerseIcons.Image else VerseIcons.FileText,
                     contentDescription = null,
-                    tint = if (isSelected) colors.accent else colors.textMuted,
+                    tint = (if (isSelected) colors.accent else colors.textMuted).copy(alpha = contentAlpha),
                     size = sizes.iconSmall,
                 )
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer { alpha = contentAlpha },
+                ) {
                     VerseText(
                         text = highlightedMatch(
                             text = displayName,

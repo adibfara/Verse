@@ -183,6 +183,106 @@ object IconSuggestionEngine {
         "payment" to listOf("credit-card"),
     )
 
+    private val TopicAliases: Map<String, List<String>> = mapOf(
+        "youtube" to listOf("video"),
+        "yt" to listOf("video"),
+        "netflix" to listOf("film"),
+        "movie" to listOf("film"),
+        "movies" to listOf("film"),
+        "cinema" to listOf("film"),
+        "twitter" to listOf("message-circle"),
+        "tweet" to listOf("message-circle"),
+        "tweets" to listOf("message-circle"),
+        "github" to listOf("git-branch"),
+        "gitlab" to listOf("git-branch"),
+        "bitbucket" to listOf("git-branch"),
+        "slack" to listOf("message-circle"),
+        "discord" to listOf("message-circle"),
+        "whatsapp" to listOf("message-circle"),
+        "telegram" to listOf("message-circle"),
+        "messenger" to listOf("message-circle"),
+        "reddit" to listOf("message-circle"),
+        "teams" to listOf("users"),
+        "zoom" to listOf("video"),
+        "webex" to listOf("video"),
+        "gmail" to listOf("mail"),
+        "outlook" to listOf("mail"),
+        "yahoo" to listOf("mail"),
+        "email" to listOf("mail"),
+        "emails" to listOf("mail"),
+        "spotify" to listOf("headphones"),
+        "music" to listOf("headphones"),
+        "song" to listOf("headphones"),
+        "songs" to listOf("headphones"),
+        "playlist" to listOf("headphones"),
+        "podcast" to listOf("headphones"),
+        "podcasts" to listOf("headphones"),
+        "instagram" to listOf("camera"),
+        "facebook" to listOf("contact"),
+        "linkedin" to listOf("contact"),
+        "notion" to listOf("notebook-pen"),
+        "obsidian" to listOf("notebook-pen"),
+        "evernote" to listOf("notebook-pen"),
+        "onenote" to listOf("notebook-pen"),
+        "google" to listOf("globe"),
+        "chrome" to listOf("globe"),
+        "safari" to listOf("globe"),
+        "browser" to listOf("globe"),
+        "website" to listOf("globe"),
+        "url" to listOf("link"),
+        "drive" to listOf("cloud"),
+        "dropbox" to listOf("cloud"),
+        "onedrive" to listOf("cloud"),
+        "docs" to listOf("file-text"),
+        "word" to listOf("file-text"),
+        "sheets" to listOf("file-spreadsheet"),
+        "excel" to listOf("file-spreadsheet"),
+        "spreadsheet" to listOf("file-spreadsheet"),
+        "slides" to listOf("presentation"),
+        "powerpoint" to listOf("presentation"),
+        "jira" to listOf("kanban"),
+        "trello" to listOf("kanban"),
+        "asana" to listOf("kanban"),
+        "linear" to listOf("kanban"),
+        "todoist" to listOf("list-checks"),
+        "openai" to listOf("sparkles"),
+        "chatgpt" to listOf("sparkles"),
+        "gpt" to listOf("sparkles"),
+        "ai" to listOf("sparkles"),
+        "prompt" to listOf("sparkles"),
+        "password" to listOf("key"),
+        "login" to listOf("key"),
+        "credential" to listOf("key"),
+        "credentials" to listOf("key"),
+        "bank" to listOf("banknote"),
+        "stock" to listOf("chart-line"),
+        "stocks" to listOf("chart-line"),
+        "invest" to listOf("chart-line"),
+        "investment" to listOf("chart-line"),
+        "portfolio" to listOf("chart-line"),
+        "grocery" to listOf("shopping-cart"),
+        "hospital" to listOf("stethoscope"),
+        "clinic" to listOf("stethoscope"),
+        "medicine" to listOf("pill"),
+        "meds" to listOf("pill"),
+        "birthday" to listOf("cake"),
+        "party" to listOf("party-popper"),
+        "rent" to listOf("house"),
+        "apartment" to listOf("house"),
+        "electricity" to listOf("zap"),
+        "present" to listOf("gift"),
+        "winner" to listOf("trophy"),
+        "run" to listOf("footprints"),
+        "running" to listOf("footprints"),
+        "walk" to listOf("footprints"),
+        "walking" to listOf("footprints"),
+        "steps" to listOf("footprints"),
+        "swim" to listOf("waves"),
+        "swimming" to listOf("waves"),
+    )
+
+    private val Aliases: Map<String, List<String>> = ManualOverrides + TopicAliases
+
     fun tokenize(fileName: String): List<String> {
         val base = stripExtension(fileName)
         val spaced = insertCamelBoundaries(base)
@@ -211,33 +311,36 @@ object IconSuggestionEngine {
         if (limit <= 0) return emptyList()
         val tokens = tokenize(fileName)
         val canonicalBase = canonicalize(stripExtension(fileName))
+        val allTokenVariants = tokens.flatMap(::tokenVariants).toSet()
         val scores = mutableMapOf<String, Int>()
 
-        ManualOverrides.forEach { (alias, icons) ->
-            if (matchesAlias(alias, tokens, canonicalBase)) {
+        Aliases.forEach { (alias, icons) ->
+            if (matchesAlias(alias, allTokenVariants, canonicalBase)) {
                 icons.forEach { addScore(scores, it, OverrideScore) }
             }
         }
 
         tokens.forEach { token ->
             val tokenScores = mutableMapOf<String, Int>()
-            if (token in LucideIconCatalog.icons) {
-                offer(tokenScores, token, ExactNameScore)
-            }
-            LucideIconCatalog.keywordIndex[token]?.forEach { icon ->
-                offer(tokenScores, icon, ExactTagScore)
-            }
-            if (token.length >= MinimumPrefixLength) {
-                val prefixScore = PrefixBaseScore + (
-                    (token.length - MinimumPrefixLength) * PrefixBonusPerExtraCharacter
-                    ).coerceIn(0, MaxPrefixBonus)
-                val matchedIcons = mutableSetOf<String>()
-                LucideIconCatalog.termsWithPrefix(token).forEach { term ->
-                    if (term == token) return@forEach
-                    if (term in LucideIconCatalog.icons) matchedIcons.add(term)
-                    LucideIconCatalog.keywordIndex[term]?.let(matchedIcons::addAll)
+            tokenVariants(token).forEach { variant ->
+                if (variant in LucideIconCatalog.icons) {
+                    offer(tokenScores, variant, ExactNameScore)
                 }
-                matchedIcons.forEach { icon -> offer(tokenScores, icon, prefixScore) }
+                LucideIconCatalog.keywordIndex[variant]?.forEach { icon ->
+                    offer(tokenScores, icon, ExactTagScore)
+                }
+                if (variant.length >= MinimumPrefixLength) {
+                    val prefixScore = PrefixBaseScore + (
+                        (variant.length - MinimumPrefixLength) * PrefixBonusPerExtraCharacter
+                        ).coerceIn(0, MaxPrefixBonus)
+                    val matchedIcons = mutableSetOf<String>()
+                    LucideIconCatalog.termsWithPrefix(variant).forEach { term ->
+                        if (term == variant) return@forEach
+                        if (term in LucideIconCatalog.icons) matchedIcons.add(term)
+                        LucideIconCatalog.keywordIndex[term]?.let(matchedIcons::addAll)
+                    }
+                    matchedIcons.forEach { icon -> offer(tokenScores, icon, prefixScore) }
+                }
             }
             tokenScores.forEach { (icon, score) -> addScore(scores, icon, score) }
         }
@@ -284,7 +387,25 @@ object IconSuggestionEngine {
     private fun isUsefulToken(token: String): Boolean =
         token.length > 1 && !token.all { it.isDigit() } && token !in StopWords
 
-    private fun matchesAlias(alias: String, tokens: List<String>, canonicalBase: String): Boolean {
+    private fun tokenVariants(token: String): List<String> {
+        val variants = ArrayList<String>(4)
+        variants.add(token)
+        if (token.length > 2 && token.endsWith("s") && !token.endsWith("ss")) {
+            val droppedS = token.dropLast(1)
+            if (droppedS.length > 1) variants.add(droppedS)
+            if (token.length > 3 && token.endsWith("es")) {
+                val droppedEs = token.dropLast(2)
+                if (droppedEs.length > 1 && droppedEs !in variants) variants.add(droppedEs)
+            }
+            if (token.length > 3 && token.endsWith("ies")) {
+                val pluralY = token.dropLast(3) + "y"
+                if (pluralY !in variants) variants.add(pluralY)
+            }
+        }
+        return variants
+    }
+
+    private fun matchesAlias(alias: String, tokens: Set<String>, canonicalBase: String): Boolean {
         if (alias in tokens) return true
         if ('-' in alias) return "-$alias-" in "-$canonicalBase-"
         return canonicalBase == alias

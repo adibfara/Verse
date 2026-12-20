@@ -78,6 +78,45 @@ class JvmSpaceFileSystemTest {
     }
 
     @Test
+    fun renameRootMovesSpaceFolderAndUpdatesRootLocation() = runBlocking {
+        val parent = Files.createTempDirectory("verse-root-rename-")
+        val root = Files.createDirectory(parent.resolve("Old"))
+        try {
+            val fs = JvmSpaceFileSystem(root)
+            fs.writeText(FilePath("note.md"), "hello")
+
+            val newLocation = fs.renameRoot("New")
+
+            assertEquals(parent.resolve("New").toAbsolutePath().normalize().toString(), newLocation)
+            assertEquals(newLocation, fs.rootLocation)
+            assertFalse(Files.exists(root))
+            assertTrue(Files.exists(parent.resolve("New")))
+            assertEquals("hello", fs.readText(FilePath("note.md")))
+            assertEquals(listOf("note.md"), fs.listChildren(FilePath.Root).map { it.name })
+        } finally {
+            parent.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun renameRootRejectsExistingTargetAndInvalidNames() = runBlocking {
+        val parent = Files.createTempDirectory("verse-root-rename-invalid-")
+        val root = Files.createDirectory(parent.resolve("Old"))
+        Files.createDirectory(parent.resolve("Taken"))
+        try {
+            val fs = JvmSpaceFileSystem(root)
+
+            assertFailsWith<FileSystemException> { fs.renameRoot("Taken") }
+            assertFailsWith<FileSystemException> { fs.renameRoot("../escape") }
+            assertFailsWith<FileSystemException> { fs.renameRoot("..") }
+            assertEquals(root.toAbsolutePath().normalize().toString(), fs.rootLocation)
+            assertTrue(Files.exists(root))
+        } finally {
+            parent.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun copyRejectsCopyingDirectoryIntoItselfOrDescendant() = runBlocking {
         withTempSpace { _, fs ->
             val folder = fs.createDirectory(FilePath.Root, "folder")

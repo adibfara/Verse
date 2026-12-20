@@ -16,6 +16,7 @@ import com.github.adibfara.verse.feature.references.ReferencesStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 data class OpenedSpace(
     val space: Space,
@@ -67,6 +68,10 @@ class SpaceRepository(
         val space = spaceAt(parent, ephemeral = true)
         val relative = locationResolver.relativize(parent, filePath) ?: return null
         return createSpace(space, initialFile = FilePath(relative))
+    }
+
+    fun updateCurrent(transform: (OpenedSpace) -> OpenedSpace) {
+        openedSpace.update { opened -> opened?.let(transform) }
     }
 
     fun activate(opened: OpenedSpace, remember: Boolean = true, updateDefault: Boolean = true): OpenedSpace {

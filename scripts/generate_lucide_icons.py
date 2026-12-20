@@ -7,9 +7,9 @@ Inputs are pinned Lucide metadata:
   --metadata-dir  lucide repository icons directory (per-icon categories JSON)
   --out           generated Kotlin source path
 
-The generated source stores icon name metadata and path data separately from a
-flat inverted keyword index (keyword -> icon names). Nothing is instantiated as
-a Compose ImageVector until the icon is actually rendered.
+The generated source stores every Lucide icon's name metadata and path data
+separately from a flat inverted keyword index (keyword -> icon names). Nothing
+is instantiated as a Compose ImageVector until the icon is actually rendered.
 """
 
 import argparse
@@ -17,144 +17,6 @@ import json
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
-
-PREFERRED_PRIMARY_CATEGORIES = {
-    "files",
-    "time",
-    "communication",
-    "development",
-    "finance",
-    "food-beverage",
-    "travel",
-}
-
-CURATED_ICONS = {
-    "activity",
-    "aperture",
-    "archive",
-    "award",
-    "banknote",
-    "book",
-    "book-open",
-    "bookmark",
-    "brain",
-    "briefcase",
-    "bug",
-    "bus",
-    "calendar",
-    "calendar-clock",
-    "calendar-days",
-    "camera",
-    "car",
-    "chef-hat",
-    "clipboard-list",
-    "clock",
-    "cloud",
-    "cloud-rain",
-    "code",
-    "coffee",
-    "compass",
-    "contact",
-    "credit-card",
-    "database",
-    "dumbbell",
-    "file",
-    "file-check",
-    "file-code",
-    "file-image",
-    "file-music",
-    "file-plus",
-    "file-search",
-    "file-text",
-    "files",
-    "film",
-    "flag",
-    "flame",
-    "flower",
-    "folder",
-    "folder-kanban",
-    "folder-open",
-    "footprints",
-    "gift",
-    "globe",
-    "graduation-cap",
-    "hammer",
-    "headphones",
-    "heart",
-    "heart-pulse",
-    "highlighter",
-    "house",
-    "image",
-    "images",
-    "inbox",
-    "kanban",
-    "key",
-    "leaf",
-    "library",
-    "lightbulb",
-    "list",
-    "list-checks",
-    "list-todo",
-    "lock",
-    "luggage",
-    "mail",
-    "map",
-    "map-pin",
-    "medal",
-    "message-circle",
-    "mic",
-    "moon",
-    "mountain",
-    "notebook-pen",
-    "package",
-    "pen-line",
-    "pencil",
-    "phone",
-    "pill",
-    "plane",
-    "presentation",
-    "quote",
-    "receipt",
-    "rocket",
-    "route",
-    "ruler",
-    "school",
-    "scissors",
-    "send",
-    "server",
-    "settings",
-    "shield",
-    "ship",
-    "shopping-bag",
-    "shopping-cart",
-    "sliders-horizontal",
-    "snowflake",
-    "sparkles",
-    "star",
-    "stethoscope",
-    "sticky-note",
-    "store",
-    "sun",
-    "syringe",
-    "tag",
-    "target",
-    "terminal",
-    "thermometer",
-    "ticket",
-    "train-front",
-    "trash",
-    "tree-pine",
-    "trophy",
-    "type",
-    "umbrella",
-    "user",
-    "user-round",
-    "users",
-    "utensils",
-    "video",
-    "wallet",
-    "wrench",
-}
 
 WORD_RE = re.compile(r"[a-z0-9]+")
 
@@ -328,26 +190,17 @@ def main() -> None:
         for name in metadata
     }
 
-    selected = {
+    selected = sorted(
         name
-        for name, categories in categories_by_icon.items()
-        if name in CURATED_ICONS
-        or (categories and categories[0] in PREFERRED_PRIMARY_CATEGORIES)
-    }
+        for name in tags
+        if (args.svg_dir / f"{name}.svg").is_file()
+    )
 
-    missing_curated = sorted(name for name in CURATED_ICONS if name not in tags)
-    if missing_curated:
-        raise SystemExit(f"Curated icons missing from Lucide tags: {missing_curated}")
-
-    selected = sorted(name for name in selected if name in tags)
     icon_lines: list[str] = []
     keyword_to_icons: dict[str, set[str]] = {}
 
     for name in selected:
-        svg_path = args.svg_dir / f"{name}.svg"
-        if not svg_path.is_file():
-            continue
-        paths = extract_svg_paths(svg_path)
+        paths = extract_svg_paths(args.svg_dir / f"{name}.svg")
         if not paths:
             continue
         categories = categories_by_icon.get(name, [])

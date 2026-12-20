@@ -11,9 +11,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class InMemorySpaceFileSystem(
-    override val rootLocation: String = "memory://space",
+    rootLocation: String = "memory://space",
     seed: Map<String, String> = emptyMap(),
 ) : SpaceFileSystem {
+
+    private var currentRootLocation: String = rootLocation
+
+    override val rootLocation: String get() = currentRootLocation
 
     private class Entry(
         val path: FilePath,
@@ -124,6 +128,27 @@ class InMemorySpaceFileSystem(
         val target = path.withName(newName)
         relocate(path, target)
         return target
+    }
+
+    override suspend fun renameRoot(newName: String): String {
+        val trimmed = newName.trim()
+        if (
+            trimmed.isEmpty() ||
+            trimmed == "." ||
+            trimmed == ".." ||
+            trimmed.contains('/') ||
+            trimmed.contains('\\')
+        ) {
+            throw FileSystemException("Invalid folder name: $newName")
+        }
+        currentRootLocation = if (currentRootLocation.startsWith("memory://")) {
+            "memory://$trimmed"
+        } else {
+            val trimmedLocation = currentRootLocation.trimEnd('/')
+            val slash = trimmedLocation.lastIndexOf('/')
+            if (slash < 0) trimmed else trimmedLocation.substring(0, slash + 1) + trimmed
+        }
+        return currentRootLocation
     }
 
     override suspend fun move(path: FilePath, newParent: FilePath): FilePath {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -724,7 +725,7 @@ private fun ContextMenuLabeledButton(
             showTooltip = false
         }
     }
-    Row(
+    Box(
         modifier = modifier
             .height(VerseTheme.sizes.iconButton)
             .background(background, shapes.small)
@@ -733,25 +734,31 @@ private fun ContextMenuLabeledButton(
             .pointerInput(action.enabled) {
                 if (!action.enabled) return@pointerInput
                 detectTapGestures { currentOnClick.value() }
-            }
-            .padding(horizontal = spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.CenterHorizontally),
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        icon?.let {
-            VerseIcon(
-                icon = it,
-                contentDescription = null,
-                tint = contentColor,
-                size = VerseTheme.sizes.iconSmall,
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.CenterHorizontally),
+        ) {
+            icon?.let {
+                VerseIcon(
+                    icon = it,
+                    contentDescription = null,
+                    tint = contentColor,
+                    size = VerseTheme.sizes.iconSmall,
+                )
+            }
+            VerseText(
+                text = label,
+                style = VerseTheme.typography.uiSmall,
+                color = contentColor,
+                maxLines = 1,
             )
         }
-        VerseText(
-            text = label,
-            style = VerseTheme.typography.uiSmall,
-            color = contentColor,
-            maxLines = 1,
-        )
         if (showTooltip && tooltip != null) {
             VerseTooltipPopup(label = tooltip, shortcut = null)
         }

@@ -34,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,7 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -55,11 +55,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.github.adibfara.verse.core.designsystem.component.MenuEntry
+import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalScrollbar
+import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.onBackgroundSecondaryClick
 import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
@@ -67,6 +70,7 @@ import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.github.adibfara.verse.core.model.FileNode
@@ -129,6 +133,13 @@ fun FileTree(
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialSelectedIndex)
     var listOrigin by remember { mutableStateOf(Offset.Zero) }
+    var treeOrigin by remember { mutableStateOf(Offset.Zero) }
+    var rootRowBounds by remember { mutableStateOf(Rect.Zero) }
+    var spaceMenuOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(state.contextMenu) {
+        if (state.contextMenu != null) spaceMenuOpen = false
+    }
+    val toggleSpaceMenu: () -> Unit = { spaceMenuOpen = !spaceMenuOpen }
 
     if (showListModes) {
         LaunchedEffect(Unit) { onEvent(ExplorerEvent.RefreshList) }
@@ -136,18 +147,43 @@ fun FileTree(
 
     val latestVisibleRows by rememberUpdatedState(visibleRows)
     var hasScrolledOnce by remember(listMode) { mutableStateOf(false) }
-    LaunchedEffect(state.selectedPath, listMode) {
+    LaunchedEffect(state.selectedPath, state.autoRevealSelection, listMode) {
         if (listMode != ExplorerListMode.All) return@LaunchedEffect
+        if (!state.autoRevealSelection) return@LaunchedEffect
         val target = state.selectedPath ?: return@LaunchedEffect
+        if (state.contextMenu?.node?.path == target) return@LaunchedEffect
         val index = latestVisibleRows.indexOfFirst { it.node.path == target }
-        if (index >= 0) {
-            val paddedIndex = (index - 2).coerceAtLeast(0)
+        if (index < 0) return@LaunchedEffect
+        val layoutInfo = listState.layoutInfo
+        val visibleItems = layoutInfo.visibleItemsInfo
+        if (visibleItems.isEmpty()) {
             if (!hasScrolledOnce) {
                 hasScrolledOnce = true
-                listState.scrollToItem(paddedIndex)
-            } else {
-                listState.animateScrollToItem(paddedIndex)
+                listState.scrollToItem(index)
             }
+            return@LaunchedEffect
+        }
+        val viewportStart = layoutInfo.viewportStartOffset
+        val viewportEnd = layoutInfo.viewportEndOffset
+        val targetInfo = visibleItems.firstOrNull { it.key == target.value }
+        val fullyVisible = targetInfo != null &&
+            targetInfo.offset >= viewportStart &&
+            targetInfo.offset + targetInfo.size <= viewportEnd
+        if (fullyVisible) return@LaunchedEffect
+        if (listState.isScrollInProgress) return@LaunchedEffect
+        val firstVisibleIndex = visibleItems.first().index
+        val targetIndex = if (index < firstVisibleIndex || (targetInfo != null && targetInfo.offset < viewportStart)) {
+            index
+        } else {
+            val rowHeight = (targetInfo?.size ?: visibleItems.last().size).coerceAtLeast(1)
+            val rowsFitting = ((viewportEnd - viewportStart) / rowHeight).coerceAtLeast(1)
+            (index - rowsFitting + 1).coerceAtLeast(0)
+        }
+        if (!hasScrolledOnce) {
+            hasScrolledOnce = true
+            listState.scrollToItem(targetIndex)
+        } else {
+            listState.animateScrollToItem(targetIndex)
         }
     }
 
@@ -158,7 +194,11 @@ fun FileTree(
         topContentPadding
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { treeOrigin = it.positionInRoot() },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -188,11 +228,6 @@ fun FileTree(
                     message = message,
                     onDismiss = { onEvent(ExplorerEvent.DismissError) },
                 )
-                VerseDivider()
-            }
-
-            state.infoMessage?.let { message ->
-                ExplorerInfoBanner(message = message)
                 VerseDivider()
             }
 
@@ -268,6 +303,8 @@ fun FileTree(
                                     bottomContentPadding = footerPadding,
                                     onEvent = onEvent,
                                     dragCallbacks = dragCallbacks,
+                                    onRootActivate = toggleSpaceMenu,
+                                    onRootBounds = { rootRowBounds = it },
                                 )
                             }
                         }
@@ -288,6 +325,8 @@ fun FileTree(
                             bottomContentPadding = footerPadding,
                             onEvent = onEvent,
                             dragCallbacks = dragCallbacks,
+                            onRootActivate = toggleSpaceMenu,
+                            onRootBounds = { rootRowBounds = it },
                         )
                     }
                 }
@@ -326,15 +365,63 @@ fun FileTree(
 
             if (showFooter) {
                 SpaceFooter(
-                    spaceName = state.spaceName,
-                    recentSpaces = recentSpaces,
-                    currentSpaceId = currentSpaceId,
-                    onSwitchSpace = onSwitchSpace,
-                    onCloseSpace = onCloseSpace,
-                    onAddSpace = onAddSpace,
                     onOpenDailyNote = onOpenDailyNote,
                     onOpenSettings = onOpenSettings,
                     modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+
+        if (spaceMenuOpen) {
+            if (isMobile) {
+                SpaceSwitcherSheet(
+                    recentSpaces = recentSpaces,
+                    currentSpaceId = currentSpaceId,
+                    onSwitchSpace = { space ->
+                        spaceMenuOpen = false
+                        if (space.id != currentSpaceId) onSwitchSpace(space)
+                    },
+                    onCloseSpace = { space ->
+                        spaceMenuOpen = false
+                        onCloseSpace(space)
+                    },
+                    onAddSpace = {
+                        spaceMenuOpen = false
+                        onAddSpace()
+                    },
+                    onOpenSettings = onOpenSettings?.let { openSettings ->
+                        {
+                            spaceMenuOpen = false
+                            openSettings()
+                        }
+                    },
+                    onDismiss = { spaceMenuOpen = false },
+                )
+            } else if (rootRowBounds != Rect.Zero) {
+                val density = LocalDensity.current
+                val gapPx = with(density) { VerseTheme.spacing.xs.roundToPx() }
+                SpaceSwitcherPopup(
+                    recentSpaces = recentSpaces,
+                    currentSpaceId = currentSpaceId,
+                    width = with(density) { rootRowBounds.width.toDp() },
+                    offset = IntOffset(
+                        x = (rootRowBounds.left - treeOrigin.x).roundToInt(),
+                        y = (rootRowBounds.bottom - treeOrigin.y).roundToInt() + gapPx,
+                    ),
+                    alignment = Alignment.TopStart,
+                    onSwitchSpace = { space ->
+                        spaceMenuOpen = false
+                        if (space.id != currentSpaceId) onSwitchSpace(space)
+                    },
+                    onCloseSpace = { space ->
+                        spaceMenuOpen = false
+                        onCloseSpace(space)
+                    },
+                    onAddSpace = {
+                        spaceMenuOpen = false
+                        onAddSpace()
+                    },
+                    onDismiss = { spaceMenuOpen = false },
                 )
             }
         }
@@ -373,28 +460,6 @@ internal fun ExplorerErrorBanner(
 }
 
 @Composable
-internal fun ExplorerInfoBanner(message: String) {
-    val colors = VerseTheme.colors
-    val spacing = VerseTheme.spacing
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.accentSubtle)
-            .padding(horizontal = spacing.sm, vertical = spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-    ) {
-        VerseText(
-            text = message,
-            modifier = Modifier.weight(1f),
-            style = VerseTheme.typography.uiSmall,
-            color = colors.accent,
-            maxLines = 2,
-        )
-    }
-}
-
-@Composable
 private fun TreeContent(
     state: ExplorerUiState,
     visibleRows: List<TreeRow>,
@@ -407,6 +472,8 @@ private fun TreeContent(
     dragCallbacks: FileDragCallbacks? = null,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
+    onRootActivate: (() -> Unit)? = null,
+    onRootBounds: ((Rect) -> Unit)? = null,
 ) {
     when {
         isLoading -> TreeMessage("Loading...")
@@ -421,6 +488,7 @@ private fun TreeContent(
                 state = listState,
             ) {
                 items(items = visibleRows, key = { row: TreeRow -> row.node.path.value }) { row ->
+                    val isRoot = row.node.path.isRoot
                     FileTreeRow(
                         row = row,
                         isSelected = state.selectedPath == row.node.path,
@@ -428,10 +496,12 @@ private fun TreeContent(
                         isLocked = row.node.path in state.lockedPaths,
                         customIcon = state.customIcons[row.node.path],
                         onActivate = {
-                            if (favoritesFilterActive && row.node.isDirectory) {
-                                onEvent(ExplorerEvent.RevealFolder(row.node.path))
-                            } else {
-                                onEvent(ExplorerEvent.Activate(row.node))
+                            when {
+                                isRoot && onRootActivate != null -> onRootActivate()
+                                favoritesFilterActive && row.node.isDirectory ->
+                                    onEvent(ExplorerEvent.RevealFolder(row.node.path))
+
+                                else -> onEvent(ExplorerEvent.Activate(row.node))
                             }
                         },
                         onSecondaryClick = { x, y ->
@@ -458,7 +528,15 @@ private fun TreeContent(
                             null
                         },
                         dragCallbacks = if (!isMobile) dragCallbacks else null,
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier
+                            .animateItem()
+                            .then(
+                                if (isRoot && onRootBounds != null) {
+                                    Modifier.onGloballyPositioned { onRootBounds(it.boundsInRoot()) }
+                                } else {
+                                    Modifier
+                                },
+                            ),
                     )
                 }
             }
@@ -518,101 +596,22 @@ private fun TreeMessage(message: String) {
 
 @Composable
 internal fun SpaceFooter(
-    spaceName: String,
-    recentSpaces: List<RecentSpace> = emptyList(),
-    currentSpaceId: SpaceId? = null,
-    onSwitchSpace: (RecentSpace) -> Unit = {},
-    onCloseSpace: (RecentSpace) -> Unit = {},
-    onAddSpace: () -> Unit = {},
     onOpenDailyNote: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
-    dragCallbacks: FileDragCallbacks? = null,
     modifier: Modifier = Modifier,
 ) {
-    val colors = VerseTheme.colors
+    if (onOpenDailyNote == null && onOpenSettings == null) return
     val spacing = VerseTheme.spacing
-    val sizes = VerseTheme.sizes
-    var menuOpen by remember { mutableStateOf(false) }
-    var triggerHeightPx by remember { mutableIntStateOf(0) }
-    var footerWidthPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
-    val gapPx = with(density) { spacing.xs.roundToPx() }
-    val footerWidthDp = with(density) { footerWidthPx.toDp() }
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.sm, vertical = spacing.sm)
-            .onGloballyPositioned { footerWidthPx = it.size.width }
             .verseGlassSurface(shape = VerseTheme.shapes.card, elevated = true)
             .padding(horizontal = spacing.xs, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
-        Box(modifier = Modifier.weight(1f)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onGloballyPositioned { triggerHeightPx = it.size.height }
-                    .background(
-                        if (hovered || menuOpen) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
-                        VerseTheme.shapes.small,
-                    )
-                    .hoverable(interactionSource)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = { menuOpen = !menuOpen },
-                    )
-                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-            ) {
-                VerseText(
-                    text = spaceName,
-                    modifier = Modifier.weight(1f),
-                    style = VerseTheme.typography.uiLabel,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                )
-                if (hovered || menuOpen) {
-                    VerseIcon(
-                        icon = VerseIcons.ChevronDown,
-                        contentDescription = "Switch space",
-                        tint = colors.textMuted,
-                        size = sizes.iconSmall,
-                        modifier = Modifier.graphicsLayer { rotationZ = if (menuOpen) 0f else 180f },
-                    )
-                }
-            }
-
-            if (menuOpen) {
-                SpaceSwitcherPopup(
-                    recentSpaces = recentSpaces,
-                    currentSpaceId = currentSpaceId,
-                    width = footerWidthDp,
-                    offset = IntOffset(-with(density) { spacing.xs.roundToPx() }, -(triggerHeightPx + gapPx * 2)),
-                    onSwitchSpace = { space ->
-                        menuOpen = false
-                        if (space.id != currentSpaceId) {
-                            onSwitchSpace(space)
-                        }
-                    },
-                    onCloseSpace = { space ->
-                        menuOpen = false
-                        onCloseSpace(space)
-                    },
-                    onAddSpace = {
-                        menuOpen = false
-                        onAddSpace()
-                    },
-                    onDismiss = { menuOpen = false },
-                )
-            }
-        }
-
+        Spacer(modifier = Modifier.weight(1f))
         if (onOpenDailyNote != null) {
             VerseIconButton(
                 icon = VerseIcons.Calendar,
@@ -633,7 +632,7 @@ internal fun SpaceFooter(
 }
 
 @Composable
-private fun SpaceSwitcherPopup(
+internal fun SpaceSwitcherPopup(
     recentSpaces: List<RecentSpace>,
     currentSpaceId: SpaceId?,
     width: Dp,
@@ -642,6 +641,7 @@ private fun SpaceSwitcherPopup(
     onCloseSpace: (RecentSpace) -> Unit,
     onAddSpace: () -> Unit,
     onDismiss: () -> Unit,
+    alignment: Alignment = Alignment.TopStart,
 ) {
     val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
@@ -667,7 +667,7 @@ private fun SpaceSwitcherPopup(
         Modifier.widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
     }
     Popup(
-        alignment = Alignment.BottomStart,
+        alignment = alignment,
         offset = offset,
         onDismissRequest = animateDismiss,
         properties = PopupProperties(focusable = true),
@@ -774,6 +774,88 @@ private fun SpaceSwitcherPopup(
                 )
             }
             }
+        }
+    }
+}
+
+@Composable
+private fun SpaceSwitcherSheet(
+    recentSpaces: List<RecentSpace>,
+    currentSpaceId: SpaceId?,
+    onSwitchSpace: (RecentSpace) -> Unit,
+    onCloseSpace: (RecentSpace) -> Unit,
+    onAddSpace: () -> Unit,
+    onOpenSettings: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    VerseBottomSheet(onDismiss = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            recentSpaces.forEach { space ->
+                val isCurrent = space.id == currentSpaceId
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSwitchSpace(space) },
+                        )
+                        .padding(
+                            start = spacing.lg,
+                            end = spacing.sm,
+                            top = spacing.sm,
+                            bottom = spacing.sm,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                ) {
+                    VerseIcon(
+                        icon = if (isCurrent) VerseIcons.Check else VerseIcons.Folder,
+                        contentDescription = null,
+                        tint = if (isCurrent) colors.accent else colors.textMuted,
+                        size = VerseTheme.sizes.iconSmall,
+                    )
+                    VerseText(
+                        text = space.name,
+                        modifier = Modifier.weight(1f),
+                        style = VerseTheme.typography.uiBody,
+                        color = if (isCurrent) colors.textPrimary else colors.textSecondary,
+                        maxLines = 1,
+                    )
+                    VerseIconButton(
+                        icon = VerseIcons.Close,
+                        contentDescription = "Close ${space.name}",
+                        onClick = { onCloseSpace(space) },
+                    )
+                }
+            }
+            if (recentSpaces.isNotEmpty()) {
+                VerseDivider(modifier = Modifier.padding(vertical = spacing.xs))
+            }
+            val entries = buildList {
+                add(
+                    MenuEntry.Action(
+                        label = "Add a space...",
+                        icon = VerseIcons.FolderPlus,
+                        onClick = onAddSpace,
+                    ),
+                )
+                if (onOpenSettings != null) {
+                    add(
+                        MenuEntry.Action(
+                            label = "Options...",
+                            icon = VerseIcons.Settings,
+                            onClick = onOpenSettings,
+                        ),
+                    )
+                }
+            }
+            VerseMenuSheetList(
+                entries = entries,
+                onEntryClicked = onDismiss,
+            )
         }
     }
 }

@@ -77,6 +77,25 @@ class IconSuggestionEngineTest {
     }
 
     @Test
+    fun topicAliasesCoverBrandsAndCommonServices() {
+        assertEquals("video", IconSuggestionEngine.bestMatch("youtube.md"))
+        assertEquals("video", IconSuggestionEngine.bestMatch("yt-demo.md"))
+        assertEquals("git-branch", IconSuggestionEngine.bestMatch("github-actions.md"))
+        assertEquals("mail", IconSuggestionEngine.bestMatch("gmail-inbox.md"))
+        assertEquals("headphones", IconSuggestionEngine.bestMatch("spotify-playlist.md"))
+        assertEquals("video", IconSuggestionEngine.bestMatch("zoom-recording.md"))
+    }
+
+    @Test
+    fun pluralTokensMatchSingularKeywordsAndAliases() {
+        val meetings = IconSuggestionEngine.suggest("team-meetings.md", limit = 1)
+        assertEquals("calendar-clock", meetings.first().icon)
+        assertTrue(meetings.first().score >= 100)
+        assertEquals("dumbbell", IconSuggestionEngine.bestMatch("exercises.md"))
+        assertEquals("calendar-clock", IconSuggestionEngine.bestMatch("q4-meeting-notes.md"))
+    }
+
+    @Test
     fun unmatchedNamesFallBackToEmpty() {
         assertTrue(IconSuggestionEngine.suggest("qwxz.md").isEmpty())
         assertNull(IconSuggestionEngine.bestMatch("qwxz.md"))

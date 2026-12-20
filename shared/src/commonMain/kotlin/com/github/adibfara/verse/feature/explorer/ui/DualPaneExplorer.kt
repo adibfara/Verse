@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,11 +34,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
@@ -59,6 +65,7 @@ import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerUiState
+import com.github.adibfara.verse.feature.explorer.spaceRootNode
 import com.github.adibfara.verse.feature.icons.ui.NodeIcon
 
 @Composable
@@ -90,8 +97,19 @@ fun DualPaneExplorer(
     } else {
         0.dp
     }
+    val rootNode = remember(state.spaceName) { spaceRootNode(state.spaceName) }
+    var paneOrigin by remember { mutableStateOf(Offset.Zero) }
+    var rootRowBounds by remember { mutableStateOf(Rect.Zero) }
+    var spaceMenuOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(state.contextMenu) {
+        if (state.contextMenu != null) spaceMenuOpen = false
+    }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { paneOrigin = it.positionInRoot() },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -122,11 +140,6 @@ fun DualPaneExplorer(
                 VerseDivider()
             }
 
-            state.infoMessage?.let { message ->
-                ExplorerInfoBanner(message = message)
-                VerseDivider()
-            }
-
             if (isDesktop) {
                 val paneContent: @Composable () -> Unit = {
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -143,6 +156,11 @@ fun DualPaneExplorer(
                                 onSelect = { onEvent(ExplorerEvent.SelectDualPaneFolder(it)) },
                                 onSecondaryClick = { folder, x, y ->
                                     onEvent(ExplorerEvent.OpenContextMenu(folder, x, y))
+                                },
+                                onRootClick = { spaceMenuOpen = !spaceMenuOpen },
+                                onRootBounds = { rootRowBounds = it },
+                                onRootSecondaryClick = { x, y ->
+                                    onEvent(ExplorerEvent.OpenContextMenu(rootNode, x, y))
                                 },
                                 topContentPadding = toolbarTopPadding,
                                 bottomContentPadding = footerPadding,
@@ -190,6 +208,11 @@ fun DualPaneExplorer(
                         onSecondaryClick = { folder, x, y ->
                             onEvent(ExplorerEvent.OpenContextMenu(folder, x, y))
                         },
+                        onRootClick = { spaceMenuOpen = !spaceMenuOpen },
+                        onRootBounds = { rootRowBounds = it },
+                        onRootSecondaryClick = { x, y ->
+                            onEvent(ExplorerEvent.OpenContextMenu(rootNode, x, y))
+                        },
                         modifier = Modifier.weight(0.45f).fillMaxWidth(),
                     )
                     VerseDivider()
@@ -230,15 +253,37 @@ fun DualPaneExplorer(
                 )
             }
             SpaceFooter(
-                spaceName = state.spaceName,
-                recentSpaces = recentSpaces,
-                currentSpaceId = currentSpaceId,
-                onSwitchSpace = onSwitchSpace,
-                onCloseSpace = onCloseSpace,
-                onAddSpace = onAddSpace,
                 onOpenDailyNote = onOpenDailyNote,
                 onOpenSettings = onOpenSettings,
                 modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        if (spaceMenuOpen && rootRowBounds != Rect.Zero) {
+            val density = LocalDensity.current
+            val gapPx = with(density) { VerseTheme.spacing.xs.roundToPx() }
+            SpaceSwitcherPopup(
+                recentSpaces = recentSpaces,
+                currentSpaceId = currentSpaceId,
+                width = with(density) { rootRowBounds.width.toDp() },
+                offset = IntOffset(
+                    x = (rootRowBounds.left - paneOrigin.x).roundToInt(),
+                    y = (rootRowBounds.bottom - paneOrigin.y).roundToInt() + gapPx,
+                ),
+                alignment = Alignment.TopStart,
+                onSwitchSpace = { space ->
+                    spaceMenuOpen = false
+                    if (space.id != currentSpaceId) onSwitchSpace(space)
+                },
+                onCloseSpace = { space ->
+                    spaceMenuOpen = false
+                    onCloseSpace(space)
+                },
+                onAddSpace = {
+                    spaceMenuOpen = false
+                    onAddSpace()
+                },
+                onDismiss = { spaceMenuOpen = false },
             )
         }
     }
@@ -254,6 +299,9 @@ private fun FolderPane(
     isDesktop: Boolean,
     onSelect: (FilePath) -> Unit,
     onSecondaryClick: (FileNode, Int, Int) -> Unit,
+    onRootClick: () -> Unit,
+    onRootBounds: (Rect) -> Unit,
+    onRootSecondaryClick: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
@@ -272,7 +320,11 @@ private fun FolderPane(
                 RootFolderRow(
                     name = spaceName,
                     isSelected = selected.isRoot,
-                    onClick = { onSelect(FilePath.Root) },
+                    onClick = {
+                        if (selected.isRoot) onRootClick() else onSelect(FilePath.Root)
+                    },
+                    onSecondaryClick = onRootSecondaryClick,
+                    modifier = Modifier.onGloballyPositioned { onRootBounds(it.boundsInRoot()) },
                 )
             }
             items(items = folders, key = { it.path.value }) { folder ->
@@ -301,12 +353,15 @@ private fun RootFolderRow(
     name: String,
     isSelected: Boolean,
     onClick: () -> Unit,
+    onSecondaryClick: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val colors = VerseTheme.colors
     val sizes = VerseTheme.sizes
     val spacing = VerseTheme.spacing
+    var rowOrigin by remember { mutableStateOf(Offset.Zero) }
     val background by animateColorAsState(
         targetValue = when {
             isSelected -> colors.surfaceSelected
@@ -321,7 +376,7 @@ private fun RootFolderRow(
     )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(sizes.rowHeight)
             .padding(horizontal = spacing.md, vertical = sizes.borderWidth),
@@ -332,10 +387,17 @@ private fun RootFolderRow(
                 .background(background, VerseTheme.shapes.tab)
                 .border(sizes.borderWidth, borderColor, VerseTheme.shapes.tab)
                 .hoverable(interactionSource)
-                .clickable(
+                .onGloballyPositioned { rowOrigin = it.positionInRoot() }
+                .itemActions(
+                    key = FilePath.Root,
                     interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
+                    onActivate = onClick,
+                    onContextMenu = { position ->
+                        onSecondaryClick(
+                            (rowOrigin.x + position.x).toInt(),
+                            (rowOrigin.y + position.y).toInt(),
+                        )
+                    },
                 ),
         ) {
             Row(

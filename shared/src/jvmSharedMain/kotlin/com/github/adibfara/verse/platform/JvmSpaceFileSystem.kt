@@ -36,10 +36,10 @@ import kotlinx.coroutines.withContext
 internal const val VerseMetadataDirectory = ".verse"
 
 open class JvmSpaceFileSystem(
-    protected val root: Path,
+    protected var root: Path,
 ) : SpaceFileSystem {
 
-    override val rootLocation: String = root.absolutePathString()
+    override val rootLocation: String get() = root.absolutePathString()
 
     private val writeMutexes = ConcurrentHashMap<Path, Mutex>()
     private val tempFileCounter = AtomicLong(0L)
@@ -228,6 +228,56 @@ open class JvmSpaceFileSystem(
                 Files.move(source, target)
             }
             relativize(target)
+        }
+
+    override suspend fun renameRoot(newName: String): String =
+        withContext(Dispatchers.IO) {
+            val trimmed = newName.trim()
+            if (
+                trimmed.isEmpty() ||
+                trimmed == "." ||
+                trimmed == ".." ||
+                trimmed.contains('/') ||
+                trimmed.contains('\\')
+            ) {
+                throw FileSystemException("Invalid folder name: $newName")
+            }
+            val source = root
+            val parent = source.parent ?: throw FileSystemException("Cannot rename root")
+            val target = parent.resolve(trimmed).normalize()
+            if (target.parent != parent) {
+                throw FileSystemException("Invalid folder name: $newName")
+            }
+            if (source.name == target.name && source.absolutePathString() == target.absolutePathString()) {
+                return@withContext source.absolutePathString()
+            }
+            val targetExists = Files.exists(target)
+            val isSameFile = targetExists && runCatching { Files.isSameFile(source, target) }.getOrDefault(false)
+            if (targetExists && !isSameFile) {
+                throw FileSystemException("Already exists: $trimmed")
+            }
+            try {
+                if (isSameFile) {
+                    val temporary = parent.resolve(
+                        ".${source.name}.${tempFileCounter.incrementAndGet()}.verse-rename-tmp",
+                    )
+                    Files.move(source, temporary)
+                    try {
+                        Files.move(temporary, target)
+                    } catch (failure: Throwable) {
+                        runCatching { Files.move(temporary, source) }
+                        throw FileSystemException("Could not rename $newName", failure)
+                    }
+                } else {
+                    Files.move(source, target)
+                }
+            } catch (failure: FileSystemException) {
+                throw failure
+            } catch (failure: Throwable) {
+                throw FileSystemException("Could not rename space folder", failure)
+            }
+            root = target
+            target.absolutePathString()
         }
 
     override suspend fun move(path: FilePath, newParent: FilePath): FilePath =

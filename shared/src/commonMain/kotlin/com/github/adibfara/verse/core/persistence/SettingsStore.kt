@@ -81,6 +81,26 @@ class SettingsStore(
         }
     }
 
+    fun renameSpace(old: Space, renamed: Space) {
+        update { current ->
+            val updatedRecent = current.recentSpaces.map { recent ->
+                if (recent.id == old.id || recent.location == old.location) {
+                    recent.copy(
+                        id = renamed.id,
+                        name = renamed.name,
+                        location = renamed.location,
+                    )
+                } else {
+                    recent
+                }
+            }
+            current.copy(
+                recentSpaces = updatedRecent,
+                lastSpaceId = if (current.lastSpaceId == old.id) renamed.id else current.lastSpaceId,
+            )
+        }
+    }
+
     fun forgetSpace(space: RecentSpace) {
         update { current ->
             current.copy(

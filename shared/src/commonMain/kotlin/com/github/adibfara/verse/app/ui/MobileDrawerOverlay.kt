@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +41,7 @@ import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.model.SortOrder
+import com.github.adibfara.verse.core.model.SpaceId
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerListMode
 import com.github.adibfara.verse.feature.explorer.ExplorerUiState
@@ -64,6 +64,7 @@ fun MobileDrawerPanel(
     onAddSpace: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    currentSpaceId: SpaceId? = null,
     onOpenDailyNote: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
 ) {
@@ -88,6 +89,12 @@ fun MobileDrawerPanel(
             showFooter = false,
             showListModes = true,
             showListModeTabs = false,
+            recentSpaces = recentSpaces,
+            currentSpaceId = currentSpaceId,
+            onSwitchSpace = onOpenSpace,
+            onCloseSpace = onCloseSpace,
+            onAddSpace = onAddSpace,
+            onOpenSettings = onOpenSettings,
             topContentPadding = topOverlayPadding,
             bottomContentPadding = footerPadding,
         )
@@ -139,14 +146,9 @@ fun MobileDrawerPanel(
             }
 
             DrawerFooter(
-                spaceName = explorerState.spaceName,
-                recentSpaces = recentSpaces,
-                onOpenSpace = onOpenSpace,
-                onCloseSpace = onCloseSpace,
-                onAddSpace = onAddSpace,
                 onOpenDailyNote = onOpenDailyNote,
                 onOpenSettings = onOpenSettings,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomEnd),
             )
         }
     }
@@ -209,11 +211,6 @@ private fun ExplorerActionsBottomSheet(
 
 @Composable
 private fun DrawerFooter(
-    spaceName: String,
-    recentSpaces: List<RecentSpace>,
-    onOpenSpace: (RecentSpace) -> Unit,
-    onCloseSpace: (RecentSpace) -> Unit,
-    onAddSpace: () -> Unit,
     onOpenDailyNote: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -221,22 +218,12 @@ private fun DrawerFooter(
     val spacing = VerseTheme.spacing
     Row(
         modifier = modifier
-            .fillMaxWidth()
             .padding(horizontal = spacing.sm, vertical = spacing.sm)
             .verseGlassSurface(shape = VerseTheme.shapes.card, elevated = true)
             .padding(horizontal = spacing.xs, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
-        SpaceSwitcher(
-            spaceName = spaceName,
-            recentSpaces = recentSpaces,
-            onOpenSpace = onOpenSpace,
-            onCloseSpace = onCloseSpace,
-            onAddSpace = onAddSpace,
-            onOpenSettings = onOpenSettings,
-            modifier = Modifier.weight(1f),
-        )
         if (onOpenDailyNote != null) {
             VerseIconButton(
                 icon = VerseIcons.Calendar,
@@ -249,115 +236,5 @@ private fun DrawerFooter(
             contentDescription = "Settings",
             onClick = onOpenSettings,
         )
-    }
-}
-
-@Composable
-private fun SpaceSwitcher(
-    spaceName: String,
-    recentSpaces: List<RecentSpace>,
-    onOpenSpace: (RecentSpace) -> Unit,
-    onCloseSpace: (RecentSpace) -> Unit,
-    onAddSpace: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = VerseTheme.colors
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(VerseTheme.sizes.rowHeight)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { expanded = true }
-                .padding(horizontal = VerseTheme.spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
-        ) {
-            VerseText(
-                text = spaceName,
-                modifier = Modifier.weight(1f, fill = false),
-                style = VerseTheme.typography.uiLabel,
-                color = colors.textPrimary,
-                maxLines = 1,
-            )
-            VerseIcon(
-                icon = VerseIcons.ChevronDown,
-                contentDescription = "Switch space",
-                tint = colors.textMuted,
-                size = VerseTheme.sizes.iconSmall,
-            )
-        }
-        if (expanded) {
-            VerseBottomSheet(onDismiss = { expanded = false }) {
-                val dismissSheet = LocalBottomSheetDismiss.current
-                val closeSheet = { dismissSheet?.invoke() ?: run { expanded = false } }
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    recentSpaces.forEach { recent ->
-                        val isCurrent = recent.name == spaceName
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    closeSheet()
-                                    if (!isCurrent) onOpenSpace(recent)
-                                }
-                                .padding(
-                                    start = VerseTheme.spacing.lg,
-                                    end = VerseTheme.spacing.sm,
-                                    top = VerseTheme.spacing.sm,
-                                    bottom = VerseTheme.spacing.sm,
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
-                        ) {
-                            VerseIcon(
-                                icon = if (isCurrent) VerseIcons.Check else VerseIcons.Folder,
-                                contentDescription = null,
-                                tint = if (isCurrent) colors.accent else colors.textMuted,
-                                size = VerseTheme.sizes.iconSmall,
-                            )
-                            VerseText(
-                                text = recent.name,
-                                modifier = Modifier.weight(1f),
-                                style = VerseTheme.typography.uiBody,
-                                color = if (isCurrent) colors.textPrimary else colors.textSecondary,
-                                maxLines = 1,
-                            )
-                            VerseIconButton(
-                                icon = VerseIcons.Close,
-                                contentDescription = "Close ${recent.name}",
-                                onClick = {
-                                    closeSheet()
-                                    onCloseSpace(recent)
-                                },
-                            )
-                        }
-                    }
-                    if (recentSpaces.isNotEmpty()) {
-                        VerseDivider(modifier = Modifier.padding(vertical = VerseTheme.spacing.xs))
-                    }
-                    val entries = listOf(
-                        MenuEntry.Action(
-                            label = "Add a space...",
-                            icon = VerseIcons.FolderPlus,
-                            onClick = onAddSpace,
-                        ),
-                        MenuEntry.Action(
-                            label = "Options...",
-                            icon = VerseIcons.Settings,
-                            onClick = onOpenSettings,
-                        ),
-                    )
-                    VerseMenuSheetList(
-                        entries = entries,
-                        onEntryClicked = { expanded = false },
-                    )
-                }
-            }
-        }
     }
 }

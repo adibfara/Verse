@@ -96,6 +96,15 @@ fun WorkspaceEffects(
                         editorViewModel.onEvent(EditorEvent.RequestFocusContent(action.node.path))
                     }
                 }
+
+                is ExplorerAction.SpaceRenamed -> {
+                    workspaceViewModel.applySpaceRename(action.name, action.location)
+                }
+
+                ExplorerAction.ExitSpace -> {
+                    editorViewModel.flushAndCloseSpace()
+                    workspaceViewModel.closeSpace()
+                }
             }
         }
     }

@@ -188,7 +188,22 @@ fun FileTreeRow(
                     .padding(horizontal = innerStartPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (row.node.isDirectory) {
+                if (row.node.path.isRoot) {
+                    VerseText(
+                        text = row.node.name,
+                        style = VerseTheme.typography.treeItem.copy(fontWeight = FontWeight.Medium),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                    )
+                    Spacer(modifier = Modifier.width(spacing.xs))
+                    VerseIcon(
+                        icon = VerseIcons.ChevronDown,
+                        contentDescription = "Switch space",
+                        tint = colors.textMuted,
+                        size = ChevronSize,
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                } else if (row.node.isDirectory) {
                     VerseIcon(
                         icon = VerseIcons.ChevronRight,
                         contentDescription = if (row.isExpanded) "Collapse" else "Expand",

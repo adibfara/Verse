@@ -36,6 +36,8 @@ sealed interface ExplorerEvent {
 
     data class RequestDelete(val node: FileNode) : ExplorerEvent
 
+    data object ExitSpace : ExplorerEvent
+
     data class Duplicate(val node: FileNode) : ExplorerEvent
 
     data class OpenInDefaultApplication(val node: FileNode) : ExplorerEvent
@@ -102,4 +104,6 @@ sealed interface ExplorerAction {
     data class FileDeleted(val path: FilePath) : ExplorerAction
     data class LinkInCurrentNote(val node: FileNode, val atOffset: Int? = null) : ExplorerAction
     data class LinkedNoteCreated(val node: FileNode) : ExplorerAction
+    data class SpaceRenamed(val name: String, val location: String) : ExplorerAction
+    data object ExitSpace : ExplorerAction
 }

@@ -9,13 +9,15 @@ class AutoAssignIcons(
 ) {
 
     suspend operator fun invoke(folder: FilePath): Int {
-        val files = fileSystem.listFilesRecursively()
-            .filter { node -> !node.isDirectory && node.path.isDescendantOf(folder) }
-        if (files.isEmpty()) return 0
+        val nodes = fileSystem.listFilesRecursively() + fileSystem.listDirectoriesRecursively()
+        val candidates = nodes.filter { node ->
+            node.path == folder || node.path.isDescendantOf(folder)
+        }
+        if (candidates.isEmpty()) return 0
         val existing = icons.allIcons()
         val autoAssigned = icons.autoAssignedPaths()
         val assignments = mutableMapOf<FilePath, String>()
-        files.forEach { node ->
+        candidates.forEach { node ->
             val current = existing[node.path]
             val manual = current != null && node.path !in autoAssigned
             if (manual) return@forEach
@@ -24,5 +26,12 @@ class AutoAssignIcons(
             if (current != encoded) assignments[node.path] = encoded
         }
         return icons.applyAutoIcons(assignments)
+    }
+
+    suspend fun autoAssignOnFirstOpen(): Int {
+        if (!icons.needsInitialAutoAssign()) return 0
+        val updated = invoke(FilePath.Root)
+        icons.markInitialAutoAssignDone()
+        return updated
     }
 }

@@ -38,6 +38,8 @@ interface SpaceFileSystem {
 
     suspend fun rename(path: FilePath, newName: String): FilePath
 
+    suspend fun renameRoot(newName: String): String
+
     suspend fun move(path: FilePath, newParent: FilePath): FilePath
 
     suspend fun copy(path: FilePath, newParent: FilePath): FilePath

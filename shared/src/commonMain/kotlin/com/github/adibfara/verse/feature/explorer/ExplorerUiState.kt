@@ -1,9 +1,19 @@
 package com.github.adibfara.verse.feature.explorer
 
+import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.SortOrder
 import com.github.adibfara.verse.core.persistence.ExplorerLayoutMode
+
+fun spaceRootNode(spaceName: String): FileNode = FileNode(
+    path = FilePath.Root,
+    name = spaceName.ifEmpty { "Space" },
+    isDirectory = true,
+    kind = FileKind.Other,
+    lastModified = 0L,
+    size = 0L,
+)
 
 enum class ExplorerListMode(val label: String) {
     Recent("Recent"),
@@ -78,13 +88,13 @@ data class ExplorerUiState(
     val spaceName: String = "",
     val rows: List<TreeRow> = emptyList(),
     val selectedPath: FilePath? = null,
+    val autoRevealSelection: Boolean = false,
     val sortOrder: SortOrder = SortOrder.NameAscending,
     val isLoading: Boolean = false,
     val dialog: ExplorerDialog? = null,
     val contextMenu: ContextMenuTarget? = null,
     val emptyAreaMenu: EmptyAreaMenuTarget? = null,
     val errorMessage: String? = null,
-    val infoMessage: String? = null,
     val followEnabled: Boolean = false,
     val layoutMode: ExplorerLayoutMode = ExplorerLayoutMode.Tree,
     val dualPaneFolders: List<FileNode> = emptyList(),

@@ -70,6 +70,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseLazyVerticalSc
 import com.github.adibfara.verse.core.designsystem.component.VerseSegmentedControl
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
+import com.github.adibfara.verse.core.designsystem.theme.UnsupportedFileAlpha
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.platform.PlatformKind
@@ -632,16 +633,23 @@ private fun SearchResultRow(
     ) {
         when (result) {
             is SearchResult.File -> {
+                val unsupported = result.node.kind == FileKind.Other
+                val contentAlpha = if (unsupported) UnsupportedFileAlpha else 1f
+                val displayName = if (unsupported) result.node.name else result.node.path.nameWithoutExtension
                 VerseIcon(
                     icon = if (result.node.kind == FileKind.Image) VerseIcons.Image else VerseIcons.FileText,
                     contentDescription = null,
-                    tint = if (isSelected) colors.accent else colors.textMuted,
+                    tint = (if (isSelected) colors.accent else colors.textMuted).copy(alpha = contentAlpha),
                     size = sizes.iconSmall,
                 )
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer { alpha = contentAlpha },
+                ) {
                     VerseText(
                         text = highlightedIndices(
-                            text = result.node.path.nameWithoutExtension,
+                            text = displayName,
                             indices = result.matchedIndices,
                             highlightColor = colors.accent,
                         ),

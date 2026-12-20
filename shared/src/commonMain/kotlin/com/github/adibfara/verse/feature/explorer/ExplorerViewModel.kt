@@ -32,7 +32,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -51,7 +50,7 @@ private const val RecentFileLimit = 200
 private const val DefaultDualPaneFolderWidth = 160f
 private const val MinDualPaneFolderWidth = 110f
 private const val MaxDualPaneFolderWidth = 360f
-private const val InfoMessageDurationMillis = 3000L
+
 
 class ExplorerViewModel(
     private val spaceRepository: SpaceRepository,
@@ -75,7 +74,6 @@ class ExplorerViewModel(
     private val watchDebouncer = Debouncer(viewModelScope, 250L)
     private var recentJob: Job? = null
     private var favoritesJob: Job? = null
-    private var infoJob: Job? = null
     private var listsRequested = false
 
     private val fileSystem: SpaceFileSystem?
@@ -136,6 +134,7 @@ class ExplorerViewModel(
                         launch { refreshLockedPaths() }
                         launch { refreshCustomIcons() }
                     }
+                    autoAssignIconsOnFirstOpen()
                     if (listsRequested) refreshLists()
                 }
             }
@@ -188,12 +187,16 @@ class ExplorerViewModel(
             is ExplorerEvent.Activate -> activate(event.node)
             is ExplorerEvent.OpenInNewTab -> openInNewTab(event.node)
             is ExplorerEvent.Select -> mutableState.value =
-                mutableState.value.copy(selectedPath = event.path)
+                mutableState.value.copy(
+                    selectedPath = event.path,
+                    autoRevealSelection = true,
+                )
 
             is ExplorerEvent.OpenContextMenu -> mutableState.value = mutableState.value.copy(
                 contextMenu = ContextMenuTarget(event.node, event.x, event.y),
                 emptyAreaMenu = null,
                 selectedPath = event.node.path,
+                autoRevealSelection = false,
             )
 
             is ExplorerEvent.OpenEmptyAreaMenu -> mutableState.value = mutableState.value.copy(
@@ -234,7 +237,13 @@ class ExplorerViewModel(
             )
 
             is ExplorerEvent.RequestMove -> requestMove(event.node)
-            is ExplorerEvent.RequestDelete -> openDialog(ExplorerDialog.ConfirmDelete(event.node))
+            is ExplorerEvent.RequestDelete -> if (event.node.path.isRoot) {
+                exitSpace()
+            } else {
+                openDialog(ExplorerDialog.ConfirmDelete(event.node))
+            }
+
+            ExplorerEvent.ExitSpace -> exitSpace()
             is ExplorerEvent.Duplicate -> duplicate(event.node)
             is ExplorerEvent.OpenInDefaultApplication -> openExternally(event.node)
             is ExplorerEvent.RevealInFileManager -> reveal(event.node)
@@ -310,7 +319,7 @@ class ExplorerViewModel(
                 }
             }
             persistExpanded()
-            rebuildRows(selectedPath = path)
+            rebuildRows(selectedPath = path, autoReveal = true)
         }
     }
 
@@ -480,29 +489,27 @@ class ExplorerViewModel(
         val target = fileSystem ?: return
         val repository = icons ?: return
         viewModelScope.launch {
-            runCatching { AutoAssignIcons(target, repository)(node.path) }
-                .onSuccess { updated -> showInfo(autoAssignMessage(updated)) }
-                .onFailure { failure ->
-                    mutableState.value = mutableState.value.copy(
-                        errorMessage = failure.message ?: "Could not auto-assign icons",
-                    )
+            runCatching {
+                withContext(dispatchers.io) {
+                    AutoAssignIcons(target, repository)(node.path)
                 }
+            }.onFailure { failure ->
+                mutableState.value = mutableState.value.copy(
+                    errorMessage = failure.message ?: "Could not auto-assign icons",
+                )
+            }
         }
     }
 
-    private fun autoAssignMessage(updated: Int): String = when (updated) {
-        0 -> "No file icons updated"
-        1 -> "Updated icon for 1 file"
-        else -> "Updated icons for $updated files"
-    }
-
-    private fun showInfo(message: String) {
-        infoJob?.cancel()
-        mutableState.value = mutableState.value.copy(infoMessage = message)
-        infoJob = viewModelScope.launch {
-            delay(InfoMessageDurationMillis)
-            if (mutableState.value.infoMessage == message) {
-                mutableState.value = mutableState.value.copy(infoMessage = null)
+    private fun autoAssignIconsOnFirstOpen() {
+        if (!settingsStore.settings.value.autoSuggestFileIcons) return
+        val target = fileSystem ?: return
+        val repository = icons ?: return
+        viewModelScope.launch {
+            runCatching {
+                withContext(dispatchers.io) {
+                    AutoAssignIcons(target, repository).autoAssignOnFirstOpen()
+                }
             }
         }
     }
@@ -571,14 +578,12 @@ class ExplorerViewModel(
                 }
             }
             persistExpanded()
-            rebuildRows(selectedPath = path)
+            rebuildRows(selectedPath = path, autoReveal = true)
         }
     }
 
     private fun resetTree() {
         watchDebouncer.cancel()
-        infoJob?.cancel()
-        infoJob = null
         dirtyDirectories.clear()
         watchers.values.forEach { it.cancel() }
         watchers.clear()
@@ -602,8 +607,10 @@ class ExplorerViewModel(
         return if (node.isDirectory) node.path else node.path.parent ?: FilePath.Root
     }
 
-    private fun findNode(path: FilePath): FileNode? =
-        children.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.path == path } }
+    private fun findNode(path: FilePath): FileNode? {
+        if (path.isRoot) return spaceRootNode(mutableState.value.spaceName)
+        return children.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.path == path } }
+    }
 
     private suspend fun loadDirectory(path: FilePath) {
         val target = fileSystem ?: return
@@ -641,7 +648,13 @@ class ExplorerViewModel(
         }
     }
 
+    private fun exitSpace() {
+        mutableState.value = mutableState.value.copy(contextMenu = null, emptyAreaMenu = null)
+        mutableActions.tryEmit(ExplorerAction.ExitSpace)
+    }
+
     private fun toggleFolder(path: FilePath) {
+        if (path.isRoot) return
         viewModelScope.launch {
             if (expanded.remove(path)) {
                 collapseDescendants(path)
@@ -706,11 +719,15 @@ class ExplorerViewModel(
     }
 
     private fun activate(node: FileNode) {
+        if (node.path.isRoot) return
         if (node.isDirectory) {
             toggleFolder(node.path)
             return
         }
-        mutableState.value = mutableState.value.copy(selectedPath = node.path)
+        mutableState.value = mutableState.value.copy(
+            selectedPath = node.path,
+            autoRevealSelection = false,
+        )
         if (node.kind == FileKind.Other) {
             openExternally(node)
         } else {
@@ -719,11 +736,15 @@ class ExplorerViewModel(
     }
 
     private fun openInNewTab(node: FileNode) {
+        if (node.path.isRoot) return
         if (node.isDirectory) {
             toggleFolder(node.path)
             return
         }
-        mutableState.value = mutableState.value.copy(selectedPath = node.path)
+        mutableState.value = mutableState.value.copy(
+            selectedPath = node.path,
+            autoRevealSelection = false,
+        )
         if (node.kind == FileKind.Other) {
             openExternally(node)
         } else {
@@ -799,14 +820,7 @@ class ExplorerViewModel(
     private suspend fun listAllFoldersWithRoot(): List<FileNode> {
         val target = fileSystem ?: return emptyList()
         val folders = runCatching { target.listDirectoriesRecursively() }.getOrElse { emptyList() }
-        val root = FileNode(
-            path = FilePath.Root,
-            name = spaceRepository.current.value?.space?.name ?: "Space",
-            isDirectory = true,
-            kind = FileKind.Other,
-            lastModified = 0,
-            size = 0,
-        )
+        val root = spaceRootNode(spaceRepository.current.value?.space?.name.orEmpty())
         return listOf(root) + folders
     }
 
@@ -891,6 +905,14 @@ class ExplorerViewModel(
             }
 
             is ExplorerDialog.Rename -> confirmNamed(dialog.name) { target, name ->
+                if (dialog.target.path.isRoot) {
+                    sessionRepository.flush()
+                    val newLocation = target.renameRoot(name)
+                    mutableState.value = mutableState.value.copy(spaceName = name)
+                    rebuildRows()
+                    mutableActions.tryEmit(ExplorerAction.SpaceRenamed(name, newLocation))
+                    return@confirmNamed
+                }
                 val renamed = RenameNode(target)(dialog.target, name)
                 if (dialog.target.isDirectory) {
                     val wasExpanded = dialog.target.path in expanded
@@ -994,13 +1016,21 @@ class ExplorerViewModel(
         }
     }
 
-    private fun rebuildRows(selectedPath: FilePath? = null) {
+    private fun rebuildRows(selectedPath: FilePath? = null, autoReveal: Boolean = false) {
         val current = mutableState.value
         val rows = mutableListOf<TreeRow>()
+        rows.add(
+            TreeRow(
+                node = spaceRootNode(current.spaceName),
+                depth = 0,
+                isExpanded = true,
+            ),
+        )
         appendRows(FilePath.Root, 0, current.sortOrder, rows)
         mutableState.value = current.copy(
             rows = rows,
             selectedPath = selectedPath ?: current.selectedPath,
+            autoRevealSelection = if (selectedPath != null) autoReveal else current.autoRevealSelection,
         )
     }
 

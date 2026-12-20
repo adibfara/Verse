@@ -204,6 +204,7 @@ fun MobileShell(
                         if (event is ExplorerEvent.Activate) openFile(event.node) else onExplorerEvent(event)
                     },
                     recentSpaces = recentSpaces,
+                    currentSpaceId = appState.space?.id,
                     onOpenSpace = { recent ->
                         drawerOpen = false
                         onOpenSpace(recent)

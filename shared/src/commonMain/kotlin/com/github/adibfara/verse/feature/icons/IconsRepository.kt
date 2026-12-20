@@ -19,6 +19,7 @@ private val IconsPath = FilePath(".icons")
 data class IconsDocument(
     val icons: Map<String, String> = emptyMap(),
     val autoAssigned: Set<String> = emptySet(),
+    val initialAutoAssignDone: Boolean = false,
 )
 
 class IconsRepository(
@@ -49,6 +50,19 @@ class IconsRepository(
         if (autoIds.isEmpty()) return@withLock emptySet()
         val entries = references.entries()
         autoIds.mapNotNull { id -> entries[id] }.map(::FilePath).toSet()
+    }
+
+    suspend fun needsInitialAutoAssign(): Boolean = mutex.withLock {
+        loadIfNeeded()
+        !requireDocument().initialAutoAssignDone
+    }
+
+    suspend fun markInitialAutoAssignDone() = mutex.withLock {
+        loadIfNeeded()
+        val current = requireDocument()
+        if (current.initialAutoAssignDone) return@withLock
+        document = current.copy(initialAutoAssignDone = true)
+        persist()
     }
 
     suspend fun setIcon(path: FilePath, icon: String?) = mutex.withLock {
