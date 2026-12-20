@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 actual fun ListAwareImeInput(
     mirror: ImeBufferMirror,
     enabled: Boolean,
+    shouldCapitalize: Boolean,
     content: @Composable () -> Unit,
 ) {
     content()

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -113,6 +115,7 @@ fun MobileShell(
     onOpenSettings: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
     onOpenDailyNote: () -> Unit = {},
+    onChangeJournalFolder: (() -> Unit)? = null,
     showKeyboardFormattingToolbar: Boolean = true,
     recentSpaces: List<RecentSpace> = emptyList(),
     onOpenSpace: (RecentSpace) -> Unit = {},
@@ -165,6 +168,10 @@ fun MobileShell(
         onEditorEvent(EditorEvent.EnsureTabPreviews(tabsState.tabs.map { it.path }))
         previousScreen = screen
         screen = MobileScreen.TabsGrid
+    }
+
+    LaunchedEffect(screen, appState.space?.id) {
+        if (screen == MobileScreen.TabsGrid) onExplorerEvent(ExplorerEvent.LoadRecent)
     }
 
     val backHandlerEnabled = attachTrayOpen || drawerOpen || screen == MobileScreen.TabsGrid || tabsState.canGoBack
@@ -226,6 +233,12 @@ fun MobileShell(
                         screen = MobileScreen.Note
                         onOpenDailyNote()
                     },
+                    onChangeJournalFolder = onChangeJournalFolder?.let { changeJournalFolder ->
+                        {
+                            drawerOpen = false
+                            changeJournalFolder()
+                        }
+                    },
                     onOpenSearch = {
                         drawerOpen = false
                         onOpenSearch()
@@ -283,13 +296,7 @@ fun MobileShell(
                                     onRequestMove = onEditorRequestMove,
                                     onRequestDelete = onEditorRequestDelete,
                                     headerLeading = {
-                                        VerseFloatingBar {
-                                            VerseIconButton(
-                                                icon = VerseIcons.PanelLeft,
-                                                contentDescription = "Open menu",
-                                                onClick = { openDrawer() },
-                                            )
-                                        }
+                                        Spacer(modifier = Modifier.size(VerseTheme.sizes.floatingBarHeight))
                                     },
                                     isDarkTheme = isDarkTheme,
                                     onToggleTheme = onToggleTheme,
@@ -339,6 +346,11 @@ fun MobileShell(
                                     },
                                     onClose = { id -> onTabsEvent(TabsEvent.Close(id)) },
                                     modifier = Modifier.weight(1f),
+                                    recentFiles = explorerState.recentFiles,
+                                    isRecentLoading = explorerState.isRecentLoading,
+                                    customIcons = explorerState.customIcons,
+                                    onOpenRecent = { node -> openFile(node) },
+                                    onClearRecents = { onExplorerEvent(ExplorerEvent.ClearRecent) },
                                 )
                             }
                         }
@@ -475,12 +487,26 @@ fun MobileShell(
                 }
             }
 
-            explorerState.dialog?.let { dialog ->
-                ExplorerDialogHost(
-                    dialog = dialog,
-                    onEvent = onExplorerEvent,
-                    autoSuggestFileIcons = appState.settings.autoSuggestFileIcons,
-                )
+            if (screen == MobileScreen.Note) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .safeDrawingPadding()
+                        .padding(start = VerseTheme.spacing.sm)
+                        .height(VerseTheme.sizes.mobileTopBarHeight),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    VerseFloatingBar {
+                        VerseIconButton(
+                            icon = VerseIcons.PanelLeft,
+                            contentDescription = if (drawerOpen) "Close menu" else "Open menu",
+                            tooltip = if (drawerOpen) "Close menu" else "Open menu",
+                            onClick = {
+                                if (drawerOpen) drawerOpen = false else openDrawer()
+                            },
+                        )
+                    }
+                }
             }
 
             explorerState.contextMenu?.let { target ->
@@ -546,6 +572,14 @@ fun MobileShell(
                 }
             }
 
+            explorerState.dialog?.let { dialog ->
+                ExplorerDialogHost(
+                    dialog = dialog,
+                    onEvent = onExplorerEvent,
+                    autoSuggestFileIcons = appState.settings.autoSuggestFileIcons,
+                )
+            }
+
             TextToolbarPopup(textToolbar)
         }
     }
@@ -570,6 +604,7 @@ private fun MobileTabsTopBar(
         VerseIconButton(
             icon = VerseIcons.ArrowLeft,
             contentDescription = "Back",
+            tooltip = "Back",
             onClick = onBack,
         )
         VerseText(
@@ -582,12 +617,14 @@ private fun MobileTabsTopBar(
         VerseIconButton(
             icon = VerseIcons.FilePlus,
             contentDescription = "New note",
+            tooltip = "New note",
             onClick = onNewNote,
         )
         if (tabCount > 0) {
             VerseIconButton(
                 icon = VerseIcons.Trash,
                 contentDescription = "Close all tabs",
+                tooltip = "Close all tabs",
                 onClick = onCloseAll,
             )
         }

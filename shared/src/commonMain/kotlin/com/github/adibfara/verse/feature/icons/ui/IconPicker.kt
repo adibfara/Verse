@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -214,15 +215,22 @@ private fun IconPickerContent(
             runCatching { focusRequester.requestFocus() }
         }
     }
+    val showSuggestions = query.isBlank() && suggestedIcons.isNotEmpty()
+    val suggestionItemCount = if (showSuggestions) 1 else 0
     LaunchedEffect(trimmedQuery) {
         selectedIndex = 0
         if (filtered.isNotEmpty()) {
             runCatching { gridState.scrollToItem(0) }
         }
     }
-    LaunchedEffect(selectedIndex) {
+    LaunchedEffect(selectedIndex, suggestionItemCount) {
         if (selectedIndex in filtered.indices) {
-            runCatching { gridState.scrollToItem(selectedIndex) }
+            val targetIndex = if (suggestionItemCount > 0 && selectedIndex == 0) {
+                0
+            } else {
+                selectedIndex + suggestionItemCount
+            }
+            runCatching { gridState.scrollToItem(targetIndex) }
         }
     }
 
@@ -283,24 +291,23 @@ private fun IconPickerContent(
                 }
             },
         )
-        if (suggestedIcons.isNotEmpty() && query.isBlank()) {
-            SuggestedIconSection(
-                suggestedIcons = suggestedIcons,
-                currentIcon = currentIcon,
-                onPick = { name -> onSelect(encodeVectorIcon(name)) },
-            )
-        }
+        val gridHeight = VerseTheme.sizes.iconButton * VisibleIconRows +
+            spacing.xs * (VisibleIconRows - 1)
         if (filtered.isEmpty()) {
-            VerseText(
-                text = "No matching icons",
-                style = VerseTheme.typography.uiSmall,
-                color = VerseTheme.colors.textMuted,
-                modifier = Modifier.padding(vertical = spacing.sm),
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(gridHeight),
+                contentAlignment = Alignment.Center,
+            ) {
+                VerseText(
+                    text = "No matching icons",
+                    style = VerseTheme.typography.uiSmall,
+                    color = VerseTheme.colors.textMuted,
+                )
+            }
         } else {
             val isDesktop = currentPlatformKind() != PlatformKind.Mobile
-            val gridHeight = VerseTheme.sizes.iconButton * VisibleIconRows +
-                spacing.xs * (VisibleIconRows - 1)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -314,6 +321,18 @@ private fun IconPickerContent(
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
+                    if (showSuggestions) {
+                        item(
+                            key = "suggested-icons",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            SuggestedIconSection(
+                                suggestedIcons = suggestedIcons,
+                                currentIcon = currentIcon,
+                                onPick = { name -> onSelect(encodeVectorIcon(name)) },
+                            )
+                        }
+                    }
                     itemsIndexed(items = filtered, key = { _, name -> name }) { index, name ->
                         val vector = lucideIconVectorOrNull(name)
                         if (vector != null) {
@@ -346,10 +365,10 @@ private fun SuggestedIconSection(
     onPick: (String) -> Unit,
 ) {
     val spacing = VerseTheme.spacing
-    val visible = suggestedIcons.take(VectorColumns).mapNotNull { name ->
+    val entries = suggestedIcons.take(VectorColumns).mapNotNull { name ->
         lucideIconVectorOrNull(name)?.let { vector -> name to vector }
     }
-    if (visible.isEmpty()) return
+    if (entries.isEmpty()) return
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -359,7 +378,7 @@ private fun SuggestedIconSection(
             style = VerseTheme.typography.uiLabel,
             color = VerseTheme.colors.textMuted,
         )
-        visible.chunked(VectorColumns).forEach { rowItems ->
+        entries.chunked(VectorColumns).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),

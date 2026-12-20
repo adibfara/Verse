@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -50,6 +51,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseTextField
+import com.github.adibfara.verse.core.designsystem.component.itemActions
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FileNode
@@ -58,6 +60,9 @@ import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.explorer.ExplorerDialog
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
+import com.github.adibfara.verse.feature.explorer.FolderCreationDraft
+import com.github.adibfara.verse.feature.explorer.JournalFolderDialogState
+import com.github.adibfara.verse.feature.explorer.usecase.NoteFolderOption
 import com.github.adibfara.verse.feature.explorer.usecase.filterNoteFolderOptions
 import com.github.adibfara.verse.feature.explorer.usecase.noteFolderOptions
 import com.github.adibfara.verse.feature.explorer.usecase.parseNoteName
@@ -152,6 +157,93 @@ private class NoteNameVisualTransformation(
 }
 
 @Composable
+fun JournalFolderDialogHost(
+    dialog: JournalFolderDialogState,
+    onEvent: (ExplorerEvent) -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val listState = rememberLazyListState()
+    val options = remember(dialog.availableFolders, dialog.selected) {
+        noteFolderOptions(dialog.availableFolders, dialog.selected)
+    }
+    val filteredFolders = remember(options, dialog.query) {
+        filterNoteFolderOptions(options, dialog.query)
+    }
+    val draft = dialog.folderDraft
+
+    LaunchedEffect(draft?.parent) {
+        if (draft != null) {
+            runCatching { listState.scrollToItem(0) }
+        }
+    }
+
+    VerseDialog(
+        title = "Change journal folder",
+        onDismiss = { onEvent(ExplorerEvent.DismissJournalFolder) },
+        actions = {
+            VerseButton(label = "Cancel", onClick = { onEvent(ExplorerEvent.DismissJournalFolder) })
+            VerseButton(
+                label = "Select",
+                onClick = { onEvent(ExplorerEvent.ConfirmJournalFolder) },
+                primary = true,
+            )
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm)) {
+            VerseText(
+                text = "Journal entries are grouped by year and month inside this folder.",
+                style = VerseTheme.typography.uiSmall,
+                color = colors.textMuted,
+            )
+            VerseTextField(
+                value = dialog.query,
+                onValueChange = { onEvent(ExplorerEvent.JournalFolderQueryChanged(it)) },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "Search folders",
+            )
+            when {
+                dialog.isLoading && dialog.availableFolders.isEmpty() -> {
+                    VerseText(
+                        text = "Loading folders",
+                        style = VerseTheme.typography.uiSmall,
+                        color = colors.textMuted,
+                    )
+                }
+
+                filteredFolders.isEmpty() && draft == null -> {
+                    VerseText(
+                        text = "No matching folders",
+                        style = VerseTheme.typography.uiSmall,
+                        color = colors.textMuted,
+                    )
+                }
+
+                else -> {
+                    FolderPickerList(
+                        options = filteredFolders,
+                        selectedPath = dialog.selected,
+                        draft = draft,
+                        listState = listState,
+                        onSelect = { onEvent(ExplorerEvent.JournalFolderSelected(it)) },
+                        onStartCreateFolder = { onEvent(ExplorerEvent.StartFolderCreation(it)) },
+                        onDraftNameChange = { onEvent(ExplorerEvent.FolderCreationNameChanged(it)) },
+                        onConfirmDraft = { onEvent(ExplorerEvent.ConfirmFolderCreation) },
+                        onCancelDraft = { onEvent(ExplorerEvent.CancelFolderCreation) },
+                    )
+                }
+            }
+            dialog.errorMessage?.let { message ->
+                VerseText(
+                    text = message,
+                    style = VerseTheme.typography.uiSmall,
+                    color = colors.danger,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun NewNoteDialog(
     dialog: ExplorerDialog.NewNote,
     onEvent: (ExplorerEvent) -> Unit,
@@ -223,7 +315,9 @@ private fun NewNoteDialog(
 
     LaunchedEffect(dialog.pickingFolder, dialog.folderQuery, folderOptions) {
         if (!dialog.pickingFolder) return@LaunchedEffect
-        runCatching { folderQueryFocusRequester.requestFocus() }
+        if (dialog.folderDraft == null) {
+            runCatching { folderQueryFocusRequester.requestFocus() }
+        }
         val targetIndex = if (dialog.folderQuery.isBlank()) {
             val index = filteredFolders.indexOfFirst { it.folder.path == highlightedPath }
             if (index > 0) (index - 2).coerceAtLeast(0) else 0
@@ -232,6 +326,12 @@ private fun NewNoteDialog(
         }
         if (filteredFolders.isNotEmpty()) {
             runCatching { listState.scrollToItem(targetIndex) }
+        }
+    }
+
+    LaunchedEffect(dialog.folderDraft?.parent) {
+        if (dialog.folderDraft != null && dialog.pickingFolder) {
+            runCatching { listState.scrollToItem(0) }
         }
     }
 
@@ -392,31 +492,30 @@ private fun NewNoteDialog(
                         }
                     },
                 )
-                if (filteredFolders.isEmpty()) {
+                if (filteredFolders.isEmpty() && dialog.folderDraft == null) {
                     VerseText(
                         text = "No matching folders",
                         style = VerseTheme.typography.uiSmall,
                         color = colors.textMuted,
                     )
                 } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = VerseTheme.sizes.dialogMaxListHeight)
-                            .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.small),
-                    ) {
-                        items(items = filteredFolders, key = { it.folder.path.value }) { option ->
-                            FolderOption(
-                                folder = option.folder,
-                                isSelected = option.folder.path == highlightedPath,
-                                isNew = option.isNew,
-                                onClick = {
-                                    onEvent(ExplorerEvent.NewNoteFolderSelected(option.folder.path))
-                                },
-                            )
-                        }
-                    }
+                    FolderPickerList(
+                        options = filteredFolders,
+                        selectedPath = highlightedPath,
+                        draft = dialog.folderDraft,
+                        listState = listState,
+                        onSelect = { path ->
+                            onEvent(ExplorerEvent.NewNoteFolderSelected(path))
+                        },
+                        onStartCreateFolder = { parent ->
+                            onEvent(ExplorerEvent.StartFolderCreation(parent))
+                        },
+                        onDraftNameChange = { name ->
+                            onEvent(ExplorerEvent.FolderCreationNameChanged(name))
+                        },
+                        onConfirmDraft = { onEvent(ExplorerEvent.ConfirmFolderCreation) },
+                        onCancelDraft = { onEvent(ExplorerEvent.CancelFolderCreation) },
+                    )
                 }
             }
             dialog.errorMessage?.let { message ->
@@ -849,11 +948,137 @@ private fun MoveDialog(dialog: ExplorerDialog.Move, onEvent: (ExplorerEvent) -> 
 }
 
 @Composable
+private fun FolderPickerList(
+    options: List<NoteFolderOption>,
+    selectedPath: FilePath?,
+    draft: FolderCreationDraft?,
+    listState: LazyListState,
+    onSelect: (FilePath) -> Unit,
+    onStartCreateFolder: (FilePath) -> Unit,
+    onDraftNameChange: (String) -> Unit,
+    onConfirmDraft: () -> Unit,
+    onCancelDraft: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = VerseTheme.colors
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = VerseTheme.sizes.dialogMaxListHeight)
+            .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.small),
+    ) {
+        if (draft != null) {
+            item(key = "__new_folder_draft__") {
+                FolderCreationDraftRow(
+                    draft = draft,
+                    onNameChange = onDraftNameChange,
+                    onConfirm = onConfirmDraft,
+                    onCancel = onCancelDraft,
+                )
+            }
+        }
+        items(items = options, key = { it.folder.path.value }) { option ->
+            FolderOption(
+                folder = option.folder,
+                isSelected = option.folder.path == selectedPath,
+                isNew = option.isNew,
+                onClick = { onSelect(option.folder.path) },
+                onCreateFolder = { onStartCreateFolder(option.folder.path) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FolderCreationDraftRow(
+    draft: FolderCreationDraft,
+    onNameChange: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val focusRequester = remember(draft.parent) { FocusRequester() }
+    val locationLabel = if (draft.parent.isRoot) "Space root" else draft.parent.value
+
+    LaunchedEffect(draft.parent) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceSelected)
+            .padding(spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        VerseText(
+            text = "New folder in $locationLabel",
+            style = VerseTheme.typography.uiSmall,
+            color = colors.textMuted,
+            maxLines = 1,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            VerseIcon(
+                icon = VerseIcons.FolderPlus,
+                contentDescription = null,
+                tint = colors.accent,
+                size = VerseTheme.sizes.iconSmall,
+            )
+            VerseTextField(
+                value = draft.name,
+                onValueChange = onNameChange,
+                modifier = Modifier.weight(1f),
+                placeholder = "Folder name",
+                focusRequester = focusRequester,
+                onSubmit = onConfirm,
+                selectAllOnMount = true,
+                onPreviewKeyEvent = draftKeys@{ event ->
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                        onCancel()
+                        true
+                    } else {
+                        false
+                    }
+                },
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                        RowActionButton(
+                            icon = VerseIcons.Check,
+                            contentDescription = "Create folder",
+                            onClick = onConfirm,
+                        )
+                        RowActionButton(
+                            icon = VerseIcons.Close,
+                            contentDescription = "Cancel new folder",
+                            onClick = onCancel,
+                        )
+                    }
+                },
+            )
+        }
+        draft.errorMessage?.let { message ->
+            VerseText(
+                text = message,
+                style = VerseTheme.typography.uiSmall,
+                color = colors.danger,
+            )
+        }
+    }
+}
+
+@Composable
 private fun FolderOption(
     folder: FileNode,
     isSelected: Boolean,
     isNew: Boolean = false,
     onClick: () -> Unit,
+    onCreateFolder: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -871,16 +1096,26 @@ private fun FolderOption(
         folder.path.isRoot -> "Space root (${folder.name})"
         else -> folder.path.value
     }
+    val interactionModifier = if (onCreateFolder != null) {
+        Modifier.itemActions(
+            key = folder.path.value,
+            interactionSource = interactionSource,
+            onActivate = onClick,
+            onContextMenu = { onCreateFolder() },
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick,
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(background)
             .hoverable(interactionSource)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
+            .then(interactionModifier)
             .padding(VerseTheme.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
@@ -893,10 +1128,18 @@ private fun FolderOption(
         )
         VerseText(
             text = label,
+            modifier = Modifier.weight(1f),
             style = VerseTheme.typography.uiBody,
             color = colors.textPrimary,
             maxLines = 1,
         )
+        if (hovered && onCreateFolder != null) {
+            RowActionButton(
+                icon = VerseIcons.FolderPlus,
+                contentDescription = "New folder in ${folder.name}",
+                onClick = onCreateFolder,
+            )
+        }
     }
 }
 

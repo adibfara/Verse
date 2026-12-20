@@ -65,6 +65,7 @@ import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.persistence.AppSettings
+import com.github.adibfara.verse.core.persistence.DefaultJournalFolder
 import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
 import com.github.adibfara.verse.core.persistence.FileOpenBehavior
 import com.github.adibfara.verse.core.persistence.isLiquidGlassActive
@@ -95,13 +96,17 @@ import com.github.adibfara.verse.feature.editor.ui.AttachActions
 import com.github.adibfara.verse.feature.editor.ui.TableCellPasteSupport
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerViewModel
+import com.github.adibfara.verse.feature.explorer.ui.JournalFolderDialogHost
 import com.github.adibfara.verse.feature.explorer.usecase.CreateNote
+import com.github.adibfara.verse.feature.icons.encodeVectorIcon
 import com.github.adibfara.verse.feature.icons.ui.IconPickerBottomSheet
 import com.github.adibfara.verse.feature.icons.ui.IconPickerDialog
 import com.github.adibfara.verse.feature.search.SearchAction
 import com.github.adibfara.verse.feature.search.SearchMode
 import com.github.adibfara.verse.feature.search.SearchViewModel
 import com.github.adibfara.verse.feature.search.ui.SearchOverlay
+import com.github.adibfara.verse.feature.journal.EnsureJournalEntry
+import com.github.adibfara.verse.feature.journal.JournalFolderIcon
 import com.github.adibfara.verse.feature.settings.ui.SettingsPanel
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import com.github.adibfara.verse.feature.space.ui.SpacePickerScreen
@@ -113,8 +118,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
-
-private const val MillisPerDay = 86_400_000L
 
 data class LaunchArguments(
     val initialFilePath: String? = null,
@@ -528,20 +531,23 @@ private fun WorkspaceScreen(
     }
     val onOpenDailyNote: () -> Unit = {
         actionScope.launch {
-            val fileSystem = spaceRepository.current.value?.fileSystem ?: return@launch
-            val today = isoDateFromMillis(currentTimeMillis())
-            val dailyFolder = FilePath("Daily")
-            val dailyPath = dailyFolder.child("$today.md")
+            val opened = spaceRepository.current.value ?: return@launch
+            val fileSystem = opened.fileSystem
+            val journalRoot = FilePath(workspaceViewModel.state.value.settings.journalFolder)
             runCatching {
-                if (!fileSystem.exists(dailyFolder)) {
-                    fileSystem.createDirectory(FilePath.Root, "Daily")
+                val creation = EnsureJournalEntry(fileSystem)(journalRoot, currentTimeMillis())
+                if (journalRoot == FilePath(DefaultJournalFolder)) {
+                    val existingIcon = opened.icons.iconFor(journalRoot)
+                    if (existingIcon == null) {
+                        opened.icons.setAutoIcon(journalRoot, encodeVectorIcon(JournalFolderIcon))
+                    }
                 }
-                if (!fileSystem.exists(dailyPath)) {
-                    fileSystem.createFile(dailyFolder, "$today.md")
+                if (creation.noteCreated || creation.rootCreated) {
                     searchViewModel.invalidateFileCache()
+                    explorerViewModel.onEvent(ExplorerEvent.Refresh(FilePath.Root))
                 }
-                openPathForMode(dailyPath)
-                editorViewModel.onEvent(EditorEvent.RequestFocusContent(dailyPath))
+                openPathForMode(creation.entry.filePath)
+                editorViewModel.onEvent(EditorEvent.RequestFocusContent(creation.entry.filePath))
             }
         }
         Unit
@@ -1062,6 +1068,9 @@ private fun WorkspaceScreen(
                 onOpenSettings = { onSettingsVisibleChange(true) },
                 onOpenQuickOpen = { searchViewModel.open(SearchMode.QuickOpen) },
                 onOpenDailyNote = onOpenDailyNote,
+                onChangeJournalFolder = {
+                    explorerViewModel.onEvent(ExplorerEvent.RequestChangeJournalFolder)
+                },
                 onNewNote = { explorerViewModel.onEvent(ExplorerEvent.RequestNewNote(null)) },
                 onOpenInDefaultApplication = {
                     editorState.path?.let { systemOpener.openInDefaultApplication(absolutePathOf(it)) }
@@ -1125,6 +1134,9 @@ private fun WorkspaceScreen(
                 onOpenSettings = { onSettingsVisibleChange(true) },
                 onOpenSearch = { searchViewModel.open(SearchMode.QuickOpen) },
                 onOpenDailyNote = onOpenDailyNote,
+                onChangeJournalFolder = {
+                    explorerViewModel.onEvent(ExplorerEvent.RequestChangeJournalFolder)
+                },
                 showKeyboardFormattingToolbar = appState.settings.showFormattingToolbar,
                 recentSpaces = appState.recentSpaces,
                 onOpenSpace = workspaceViewModel::openRecent,
@@ -1172,6 +1184,16 @@ private fun WorkspaceScreen(
                     onCloseSpaceSafely()
                 },
                 onDismiss = { onSettingsVisibleChange(false) },
+                onChangeJournalFolder = {
+                    explorerViewModel.onEvent(ExplorerEvent.RequestChangeJournalFolder)
+                },
+            )
+        }
+
+        explorerState.journalFolderDialog?.let { dialog ->
+            JournalFolderDialogHost(
+                dialog = dialog,
+                onEvent = explorerViewModel::onEvent,
             )
         }
 
@@ -1276,20 +1298,4 @@ private fun suggestedFileNameForSelection(content: String): String {
     return cleaned.ifEmpty { "Untitled" }
 }
 
-private fun isoDateFromMillis(millis: Long): String {
-    val epochDays = millis / MillisPerDay
-    val shifted = epochDays + 719_468L
-    val era = (if (shifted >= 0) shifted else shifted - 146_096L) / 146_097L
-    val dayOfEra = shifted - era * 146_097L
-    val yearOfEra = (dayOfEra - dayOfEra / 1_460L + dayOfEra / 36_524L - dayOfEra / 146_096L) / 365L
-    val rawYear = yearOfEra + era * 400L
-    val dayOfYear = dayOfEra - (365L * yearOfEra + yearOfEra / 4L - yearOfEra / 100L)
-    val monthPart = (5L * dayOfYear + 2L) / 153L
-    val day = dayOfYear - (153L * monthPart + 2L) / 5L + 1L
-    val month = monthPart + if (monthPart < 10L) 3L else -9L
-    val year = rawYear + if (month <= 2L) 1L else 0L
-    val y = year.toString().padStart(4, '0')
-    val m = month.toString().padStart(2, '0')
-    val d = day.toString().padStart(2, '0')
-    return "$y-$m-$d"
-}
+

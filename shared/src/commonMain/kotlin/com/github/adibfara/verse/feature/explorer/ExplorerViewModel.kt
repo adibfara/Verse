@@ -12,6 +12,7 @@ import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.SortOrder
 import com.github.adibfara.verse.core.model.sortedBy
+import com.github.adibfara.verse.core.persistence.DefaultJournalFolder
 import com.github.adibfara.verse.core.persistence.ExplorerLayoutMode
 import com.github.adibfara.verse.core.persistence.RecentFileEntry
 import com.github.adibfara.verse.core.persistence.SettingsStore
@@ -35,6 +36,7 @@ import com.github.adibfara.verse.feature.explorer.usecase.validateNoteName
 import com.github.adibfara.verse.feature.icons.AutoAssignIcons
 import com.github.adibfara.verse.feature.icons.IconSuggestionEngine
 import com.github.adibfara.verse.feature.icons.encodeVectorIcon
+import com.github.adibfara.verse.feature.journal.JournalFolderIcon
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -82,7 +84,7 @@ class ExplorerViewModel(
     private val watchDebouncer = Debouncer(viewModelScope, 250L)
     private var recentJob: Job? = null
     private var favoritesJob: Job? = null
-    private var listsRequested = false
+    private var recentCleared = false
 
     private val fileSystem: SpaceFileSystem?
         get() = spaceRepository.current.value?.fileSystem
@@ -98,6 +100,7 @@ class ExplorerViewModel(
             spaceRepository.current.collectLatest { opened ->
                 resetTree()
                 cancelLists()
+                recentCleared = false
                 if (opened == null) {
                     mutableState.value = ExplorerUiState()
                 } else {
@@ -111,7 +114,6 @@ class ExplorerViewModel(
                         dualPaneSelectedFolder = session.dualPaneSelectedFolder,
                         dualPaneFolderWidth = session.dualPaneFolderWidth,
                         favoritesFilterEnabled = session.favoritesFilterEnabled,
-                        listMode = mutableState.value.listMode,
                     )
                     restoreExpanded()
                     val preloadedRoot = startupPreloader?.consumeRootChildren(opened.space.id)
@@ -139,7 +141,6 @@ class ExplorerViewModel(
                         launch { refreshCustomIcons() }
                     }
                     autoAssignIconsOnFirstOpen()
-                    if (listsRequested) refreshLists()
                 }
             }
         }
@@ -271,11 +272,8 @@ class ExplorerViewModel(
             ExplorerEvent.ResetDualPaneFoldersWidth -> resetDualPaneFoldersWidth()
             ExplorerEvent.ToggleFavoritesFilter -> toggleFavoritesFilter()
             is ExplorerEvent.ToggleFavorite -> toggleFavorite(event.node)
-            is ExplorerEvent.SelectListMode -> selectListMode(event.mode)
-            ExplorerEvent.RefreshList -> {
-                listsRequested = true
-                refreshLists()
-            }
+            ExplorerEvent.LoadRecent -> if (!recentCleared) loadRecent()
+            ExplorerEvent.ClearRecent -> clearRecent()
 
             is ExplorerEvent.RevealFolder -> revealFolder(event.path)
             is ExplorerEvent.LinkInCurrentNote -> {
@@ -291,23 +289,25 @@ class ExplorerViewModel(
             is ExplorerEvent.NewNoteFolderQueryChanged -> updateNewNoteFolderQuery(event.query)
             is ExplorerEvent.NewNoteFolderHighlighted -> updateNewNoteFolderHighlighted(event.path)
             is ExplorerEvent.NewNoteFolderSelected -> selectNewNoteFolder(event.path)
+            ExplorerEvent.RequestChangeJournalFolder -> requestChangeJournalFolder()
+            is ExplorerEvent.JournalFolderQueryChanged -> updateJournalFolderQuery(event.query)
+            is ExplorerEvent.JournalFolderSelected -> selectJournalFolder(event.path)
+            ExplorerEvent.ConfirmJournalFolder -> confirmJournalFolder()
+            ExplorerEvent.DismissJournalFolder -> mutableState.value =
+                mutableState.value.copy(journalFolderDialog = null)
+
+            is ExplorerEvent.StartFolderCreation -> startFolderCreation(event.parent)
+            is ExplorerEvent.FolderCreationNameChanged -> updateFolderCreationName(event.name)
+            ExplorerEvent.ConfirmFolderCreation -> confirmFolderCreation()
+            ExplorerEvent.CancelFolderCreation -> updateActiveFolderDraft { null }
             is ExplorerEvent.AutoAssignIcons -> autoAssignIcons(event.node)
             is ExplorerEvent.CopyFile -> copyFile(event.node)
         }
     }
 
-    private fun selectListMode(mode: ExplorerListMode) {
-        mutableState.value = mutableState.value.copy(listMode = mode)
-        if (mode == ExplorerListMode.Recent && recentJob == null) loadRecent()
-        if (mode == ExplorerListMode.Favorites && favoritesJob == null) loadFavorites()
-    }
-
     private fun revealFolder(path: FilePath) {
         val disableFavoritesFilter = mutableState.value.favoritesFilterEnabled
-        mutableState.value = mutableState.value.copy(
-            listMode = ExplorerListMode.All,
-            favoritesFilterEnabled = false,
-        )
+        mutableState.value = mutableState.value.copy(favoritesFilterEnabled = false)
         if (disableFavoritesFilter) {
             sessionRepository.update { it.copy(favoritesFilterEnabled = false) }
         }
@@ -335,12 +335,8 @@ class ExplorerViewModel(
         favoritesJob = null
     }
 
-    private fun refreshLists() {
-        loadRecent()
-        loadFavorites()
-    }
-
     private fun loadRecent() {
+        if (recentCleared) return
         val target = fileSystem ?: return
         if (mutableState.value.recentFiles.isEmpty()) {
             val cached = sessionRepository.session.value.recentFiles.map(RecentFileEntry::toFileNode)
@@ -350,7 +346,7 @@ class ExplorerViewModel(
         recentJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(isRecentLoading = true)
             val walked = runCatching { target.listFilesRecursively() }.getOrNull()
-            if (walked == null || fileSystem !== target) {
+            if (walked == null || recentCleared || fileSystem !== target) {
                 mutableState.value = mutableState.value.copy(isRecentLoading = false)
                 return@launch
             }
@@ -359,10 +355,22 @@ class ExplorerViewModel(
                     .sortedByDescending { it.lastModified }
                     .take(RecentFileLimit)
             }
+            if (recentCleared || fileSystem !== target) return@launch
             mutableState.value = mutableState.value.copy(recentFiles = recent, isRecentLoading = false)
             val entries = recent.map(RecentFileEntry::of)
             sessionRepository.update { it.copy(recentFiles = entries) }
         }
+    }
+
+    private fun clearRecent() {
+        recentJob?.cancel()
+        recentJob = null
+        recentCleared = true
+        mutableState.value = mutableState.value.copy(
+            recentFiles = emptyList(),
+            isRecentLoading = false,
+        )
+        sessionRepository.update { it.copy(recentFiles = emptyList()) }
     }
 
     private fun loadFavorites() {
@@ -417,7 +425,7 @@ class ExplorerViewModel(
         viewModelScope.launch {
             val paths = favorites?.favoritedPaths() ?: emptySet()
             mutableState.value = mutableState.value.copy(favoritedPaths = paths)
-            if (mutableState.value.favoritesFilterEnabled || listsRequested) {
+            if (mutableState.value.favoritesFilterEnabled) {
                 loadFavorites()
             }
         }
@@ -441,8 +449,8 @@ class ExplorerViewModel(
         } else {
             emptyList()
         }
-        openDialog(
-            ExplorerDialog.PickIcon(
+        mutableState.value = mutableState.value.copy(
+            dialog = ExplorerDialog.PickIcon(
                 target = node,
                 currentIcon = currentIcon,
                 suggestedIcons = suggestions,
@@ -774,6 +782,7 @@ class ExplorerViewModel(
     private fun openDialog(dialog: ExplorerDialog) {
         mutableState.value = mutableState.value.copy(
             dialog = dialog,
+            journalFolderDialog = null,
             contextMenu = null,
             emptyAreaMenu = null,
         )
@@ -820,6 +829,7 @@ class ExplorerViewModel(
                 pickingFolder = opening,
                 folderQuery = "",
                 folderHighlighted = if (opening) effectiveFolder else null,
+                folderDraft = null,
             ),
         )
     }
@@ -839,6 +849,7 @@ class ExplorerViewModel(
             dialog = current.copy(
                 folderQuery = query,
                 folderHighlighted = highlighted,
+                folderDraft = null,
             ),
         )
     }
@@ -859,9 +870,181 @@ class ExplorerViewModel(
                 pickingFolder = false,
                 folderQuery = "",
                 folderHighlighted = null,
+                folderDraft = null,
                 errorMessage = null,
             ),
         )
+    }
+
+    private fun requestChangeJournalFolder() {
+        val target = fileSystem ?: return
+        val selected = FilePath(settingsStore.settings.value.journalFolder)
+        mutableState.value = mutableState.value.copy(
+            dialog = null,
+            contextMenu = null,
+            emptyAreaMenu = null,
+            journalFolderDialog = JournalFolderDialogState(
+                selected = selected,
+                isLoading = true,
+            ),
+        )
+        viewModelScope.launch {
+            val folders = listAllFoldersWithRoot()
+            if (fileSystem !== target) return@launch
+            val current = mutableState.value.journalFolderDialog ?: return@launch
+            mutableState.value = mutableState.value.copy(
+                journalFolderDialog = current.copy(
+                    availableFolders = folders,
+                    isLoading = false,
+                ),
+            )
+        }
+    }
+
+    private fun updateJournalFolderQuery(query: String) {
+        val current = mutableState.value.journalFolderDialog ?: return
+        mutableState.value = mutableState.value.copy(
+            journalFolderDialog = current.copy(query = query),
+        )
+    }
+
+    private fun selectJournalFolder(path: FilePath) {
+        val current = mutableState.value.journalFolderDialog ?: return
+        mutableState.value = mutableState.value.copy(
+            journalFolderDialog = current.copy(
+                selected = path,
+                errorMessage = null,
+            ),
+        )
+    }
+
+    private fun confirmJournalFolder() {
+        val current = mutableState.value.journalFolderDialog ?: return
+        val selected = current.selected
+        settingsStore.update { it.copy(journalFolder = selected.value) }
+        mutableState.value = mutableState.value.copy(journalFolderDialog = null)
+        if (selected == FilePath(DefaultJournalFolder)) {
+            val repository = icons ?: return
+            viewModelScope.launch {
+                if (repository.iconFor(selected) == null) {
+                    repository.setAutoIcon(selected, encodeVectorIcon(JournalFolderIcon))
+                }
+            }
+        }
+    }
+
+    private fun startFolderCreation(parent: FilePath) {
+        val draft = FolderCreationDraft(parent = parent)
+        val state = mutableState.value
+        val journal = state.journalFolderDialog
+        val note = state.dialog as? ExplorerDialog.NewNote
+        when {
+            journal != null -> mutableState.value = state.copy(
+                journalFolderDialog = journal.copy(folderDraft = draft),
+            )
+
+            note != null && note.pickingFolder -> mutableState.value = state.copy(
+                dialog = note.copy(folderDraft = draft),
+            )
+        }
+    }
+
+    private fun updateFolderCreationName(name: String) {
+        updateActiveFolderDraft { draft ->
+            draft?.copy(name = name, errorMessage = null)
+        }
+    }
+
+    private fun updateActiveFolderDraft(transform: (FolderCreationDraft?) -> FolderCreationDraft?) {
+        val state = mutableState.value
+        val journal = state.journalFolderDialog
+        val note = state.dialog as? ExplorerDialog.NewNote
+        when {
+            journal != null -> mutableState.value = state.copy(
+                journalFolderDialog = journal.copy(folderDraft = transform(journal.folderDraft)),
+            )
+
+            note != null -> mutableState.value = state.copy(
+                dialog = note.copy(folderDraft = transform(note.folderDraft)),
+            )
+        }
+    }
+
+    private fun activeFolderDraft(): FolderCreationDraft? {
+        val state = mutableState.value
+        return state.journalFolderDialog?.folderDraft
+            ?: (state.dialog as? ExplorerDialog.NewNote)?.folderDraft
+    }
+
+    private fun confirmFolderCreation() {
+        val draft = activeFolderDraft() ?: return
+        when (val validation = validateName(draft.name)) {
+            is NameValidation.Invalid -> updateActiveFolderDraft { current ->
+                current?.copy(errorMessage = validation.reason)
+            }
+
+            NameValidation.Valid -> {
+                val target = fileSystem ?: return
+                val parent = draft.parent
+                val folderName = draft.name.trim()
+                viewModelScope.launch {
+                    runCatching {
+                        ensureNoteDirectoryPath(target, parent)
+                        CreateFolder(target)(parent, folderName)
+                    }.onSuccess { created ->
+                        if (fileSystem !== target) return@onSuccess
+                        val chain = generateSequence(parent) { it.parent }
+                            .filterNotNull()
+                            .toList()
+                            .reversed()
+                        chain.forEach { path ->
+                            if (!path.isRoot) expanded.add(path)
+                            loadDirectory(path)
+                        }
+                        persistExpanded()
+                        rebuildRows()
+                        refreshDualPaneIfActive()
+                        val folders = listAllFoldersWithRoot()
+                        val state = mutableState.value
+                        val journal = state.journalFolderDialog
+                        val note = state.dialog as? ExplorerDialog.NewNote
+                        when {
+                            journal != null && journal.folderDraft?.parent == parent -> {
+                                mutableState.value = state.copy(
+                                    journalFolderDialog = journal.copy(
+                                        selected = created,
+                                        availableFolders = folders,
+                                        query = "",
+                                        folderDraft = null,
+                                        errorMessage = null,
+                                    ),
+                                )
+                            }
+
+                            note != null && note.folderDraft?.parent == parent -> {
+                                mutableState.value = state.copy(
+                                    dialog = note.copy(
+                                        parent = created,
+                                        name = stripNoteFolder(note.name),
+                                        availableFolders = folders,
+                                        folderQuery = "",
+                                        folderHighlighted = created,
+                                        folderDraft = null,
+                                        errorMessage = null,
+                                    ),
+                                )
+                            }
+                        }
+                    }.onFailure { failure ->
+                        updateActiveFolderDraft { current ->
+                            current?.copy(
+                                errorMessage = failure.message ?: "Could not create folder",
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun requestNewFolder(requestedParent: FilePath?) {

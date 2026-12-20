@@ -31,10 +31,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.platform.ClearFocusOnImeDismissed
+import com.github.adibfara.verse.core.platform.rememberImeBottomPx
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -53,6 +55,8 @@ fun VerseBottomSheet(
     val spacing = VerseTheme.spacing
     val motion = VerseTheme.motion
     val scope = rememberCoroutineScope()
+    val imeBottomPx = rememberImeBottomPx()
+    val imeBottom = with(LocalDensity.current) { imeBottomPx.toDp() }
     var visible by remember { mutableStateOf(false) }
     var dismissing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
@@ -81,7 +85,8 @@ fun VerseBottomSheet(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = animateDismiss,
-                ),
+                )
+                .padding(bottom = imeBottom),
             contentAlignment = Alignment.BottomCenter,
         ) {
             AnimatedVisibility(
@@ -116,7 +121,7 @@ fun VerseBottomSheet(
                                 indication = null,
                                 onClick = {},
                             )
-                            .navigationBarsPadding()
+                            .then(if (imeBottomPx > 0) Modifier else Modifier.navigationBarsPadding())
                             .padding(bottom = spacing.md),
                     ) {
                         Box(

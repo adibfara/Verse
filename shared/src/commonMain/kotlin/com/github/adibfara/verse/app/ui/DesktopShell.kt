@@ -120,6 +120,7 @@ fun DesktopShell(
     onAdjustFontSize: ((Float) -> Unit)? = null,
     onResetSidebarWidth: (() -> Unit)? = null,
     onOpenDailyNote: (() -> Unit)? = null,
+    onChangeJournalFolder: (() -> Unit)? = null,
     onNewNote: (() -> Unit)? = null,
     onRevealTabInFileManager: ((FilePath) -> Unit)? = null,
     shortcutFor: (CommandId) -> String? = { null },
@@ -246,6 +247,7 @@ fun DesktopShell(
                                 onCloseSpace = onCloseSpace,
                                 onAddSpace = onAddSpace,
                                 onOpenDailyNote = onOpenDailyNote,
+                                onChangeJournalFolder = onChangeJournalFolder,
                                 onOpenSettings = onOpenSettings,
                                 dragCallbacks = dragCallbacks,
                                 onToggleSidebar = onToggleSidebar,
@@ -265,6 +267,7 @@ fun DesktopShell(
                                 onCloseSpace = onCloseSpace,
                                 onAddSpace = onAddSpace,
                                 onOpenDailyNote = onOpenDailyNote,
+                                onChangeJournalFolder = onChangeJournalFolder,
                                 onOpenSettings = onOpenSettings,
                                 dragCallbacks = dragCallbacks,
                                 onToggleSidebar = onToggleSidebar,
@@ -289,12 +292,9 @@ fun DesktopShell(
                     tabsState = tabsState,
                     customIcons = explorerState.customIcons,
                     sidebarVisible = appState.sidebarVisible,
-                    isDualPane = isDualPane,
                     windowChrome = windowChrome,
                     onTabsEvent = onTabsEvent,
-                    onToggleSidebar = onToggleSidebar,
                     onRevealTabInFileManager = onRevealTabInFileManager,
-                    shortcutFor = shortcutFor,
                 )
                 VerseDivider()
 
@@ -355,6 +355,40 @@ fun DesktopShell(
                         )
                     }
                 }
+            }
+        }
+
+        val isMacChrome = windowChrome?.controlsStyle == WindowControlsStyle.MacOs
+        val menuButtonTopPadding = if (isMacChrome) {
+            VerseTheme.sizes.sidebarHeaderHeight + VerseTheme.spacing.sm
+        } else {
+            VerseTheme.spacing.sm
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = VerseTheme.spacing.sm, top = menuButtonTopPadding),
+        ) {
+            Row(
+                modifier = Modifier
+                    .height(VerseTheme.sizes.pillToolbarHeight)
+                    .verseGlassSurface(shape = VerseTheme.shapes.pill)
+                    .padding(horizontal = VerseTheme.spacing.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VerseIconButton(
+                    icon = if (isDualPane) VerseIcons.Columns else VerseIcons.PanelLeft,
+                    contentDescription = "Toggle sidebar",
+                    tooltip = when {
+                        !appState.sidebarVisible -> "Show sidebar (1 pane)"
+                        isDualPane -> "Hide sidebar"
+                        else -> "Switch to 2 panes"
+                    },
+                    shortcut = shortcutFor(Commands.ToggleSidebar.id),
+                    selected = appState.sidebarVisible,
+                    iconSize = VerseTheme.sizes.iconSmall,
+                    onClick = onToggleSidebar,
+                )
             }
         }
 
@@ -458,32 +492,30 @@ private fun EditorTabBar(
     tabsState: TabsUiState,
     customIcons: Map<FilePath, String>,
     sidebarVisible: Boolean,
-    isDualPane: Boolean,
     windowChrome: WindowChrome?,
     onTabsEvent: (TabsEvent) -> Unit,
-    onToggleSidebar: () -> Unit,
     onRevealTabInFileManager: ((FilePath) -> Unit)?,
-    shortcutFor: (CommandId) -> String?,
 ) {
     val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(VerseTheme.sizes.tabBarHeight)
+            .height(sizes.tabBarHeight)
             .background(colors.sidebar)
-            .padding(horizontal = VerseTheme.spacing.xs),
+            .padding(horizontal = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (!sidebarVisible) {
             windowChrome?.let { LeadingWindowControls(chrome = it) }
-            VerseIconButton(
-                icon = if (isDualPane) VerseIcons.Columns else VerseIcons.PanelLeft,
-                contentDescription = "Toggle sidebar",
-                onClick = onToggleSidebar,
-                selected = false,
-                tooltip = "Show sidebar (1 pane)",
-                shortcut = shortcutFor(Commands.ToggleSidebar.id),
-            )
+            if (windowChrome?.controlsStyle != WindowControlsStyle.MacOs) {
+                Spacer(
+                    modifier = Modifier.width(
+                        spacing.xs + sizes.iconButton + spacing.xxs * 2 + spacing.xs,
+                    ),
+                )
+            }
         }
         Box(modifier = Modifier.weight(1f)) {
             if (windowChrome == null) {

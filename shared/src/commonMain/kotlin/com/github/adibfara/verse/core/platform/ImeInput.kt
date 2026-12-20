@@ -20,5 +20,6 @@ class ImeBufferMirror {
 expect fun ListAwareImeInput(
     mirror: ImeBufferMirror,
     enabled: Boolean,
+    shouldCapitalize: Boolean,
     content: @Composable () -> Unit,
 )

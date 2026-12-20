@@ -67,7 +67,10 @@ class MobileUxAuditScenarioTest {
 
         env.explorerViewModel.onEvent(ExplorerEvent.DismissContextMenu)
         settle(150L)
-        tapContentDescription("Settings")
+        tapContentDescription("Explorer actions")
+        settle(250L)
+        step("06b-explorer-actions-sheet")
+        tapText("Settings")
         settle(250L)
         step("07-settings-panel")
 

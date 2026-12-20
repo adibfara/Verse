@@ -14,15 +14,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -33,19 +34,23 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.OpenTab
 import com.github.adibfara.verse.core.model.TabId
+import com.github.adibfara.verse.feature.icons.ui.NodeIcon
 
 private val TabCardPreviewMinHeight = 76.dp
 private val TabCardPreviewMaxHeight = 96.dp
 private val TabCardActiveBorderWidth = 1.5.dp
 private const val TabCardPreviewMaxLines = 4
+private const val RecentFileLimit = 10
 
 @Composable
 fun TabsGridScreen(
@@ -55,65 +60,245 @@ fun TabsGridScreen(
     onClose: (TabId) -> Unit,
     modifier: Modifier = Modifier,
     tabPreviews: Map<FilePath, String> = emptyMap(),
+    recentFiles: List<FileNode> = emptyList(),
+    isRecentLoading: Boolean = false,
+    customIcons: Map<FilePath, String> = emptyMap(),
+    onOpenRecent: (FileNode) -> Unit = {},
+    onClearRecents: () -> Unit = {},
 ) {
+    val spacing = VerseTheme.spacing
+    val recent = remember(recentFiles) { recentFiles.take(RecentFileLimit) }
+    val tabRows = remember(tabs) { tabs.chunked(2) }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = spacing.xl),
+    ) {
+        if (tabs.isEmpty()) {
+            item(key = "empty-tabs") {
+                EmptyTabsState(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = spacing.xl),
+                )
+            }
+        } else {
+            itemsIndexed(
+                items = tabRows,
+                key = { _, row -> row.first().id.value },
+            ) { index, row ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = spacing.md,
+                            end = spacing.md,
+                            top = if (index == 0) spacing.md else spacing.sm,
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    row.forEach { tab ->
+                        Box(modifier = Modifier.weight(1f)) {
+                            TabCard(
+                                tab = tab,
+                                preview = tabPreviews[tab.path],
+                                isActive = tab.id == activeTabId,
+                                onActivate = { onActivate(tab.id) },
+                                onClose = { onClose(tab.id) },
+                            )
+                        }
+                    }
+                    if (row.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            item(key = "recents-gap") {
+                Spacer(modifier = Modifier.height(spacing.md))
+            }
+        }
+
+        item(key = "recents-header") {
+            RecentsHeader(
+                hasRecents = recent.isNotEmpty(),
+                onClear = onClearRecents,
+            )
+        }
+
+        if (recent.isEmpty()) {
+            item(key = "recents-empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(spacing.md),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VerseText(
+                        text = if (isRecentLoading) "Loading..." else "No recent files",
+                        style = VerseTheme.typography.uiSmall,
+                        color = VerseTheme.colors.textMuted,
+                    )
+                }
+            }
+        } else {
+            items(
+                items = recent,
+                key = { node -> "recent-${node.path.value}" },
+            ) { node ->
+                RecentFileRow(
+                    node = node,
+                    customIcon = customIcons[node.path],
+                    onClick = { onOpenRecent(node) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyTabsState(modifier: Modifier = Modifier) {
     val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
     val sizes = VerseTheme.sizes
     val shapes = VerseTheme.shapes
 
-    if (tabs.isEmpty()) {
-        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(
-                modifier = Modifier.padding(spacing.xl),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(spacing.sm),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(sizes.touchTarget)
-                        .background(colors.surfaceRaised, shapes.large)
-                        .border(sizes.borderWidth, colors.border, shapes.large),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    VerseIcon(
-                        icon = VerseIcons.Layers,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                        size = sizes.iconLarge,
-                    )
-                }
-                VerseText(
-                    text = "No open tabs",
-                    style = VerseTheme.typography.uiTitle,
-                    color = colors.textSecondary,
-                )
-                VerseText(
-                    text = "Open a note from the explorer to start writing.",
-                    style = VerseTheme.typography.uiSmall,
-                    color = colors.textMuted,
+    Column(
+        modifier = modifier.padding(spacing.xl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(sizes.touchTarget)
+                .background(colors.surfaceRaised, shapes.large)
+                .border(sizes.borderWidth, colors.border, shapes.large),
+            contentAlignment = Alignment.Center,
+        ) {
+            VerseIcon(
+                icon = VerseIcons.Layers,
+                contentDescription = null,
+                tint = colors.textMuted,
+                size = sizes.iconLarge,
+            )
+        }
+        VerseText(
+            text = "No open tabs",
+            style = VerseTheme.typography.uiTitle,
+            color = colors.textSecondary,
+        )
+        VerseText(
+            text = "Open a note from the explorer to start writing.",
+            style = VerseTheme.typography.uiSmall,
+            color = colors.textMuted,
+        )
+    }
+}
+
+@Composable
+private fun RecentsHeader(
+    hasRecents: Boolean,
+    onClear: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(sizes.mobileTopBarHeight)
+                .background(colors.sidebar)
+                .padding(horizontal = spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        ) {
+            VerseText(
+                text = "Recents",
+                modifier = Modifier.weight(1f),
+                style = VerseTheme.typography.uiTitle,
+                color = colors.textPrimary,
+                maxLines = 1,
+            )
+            if (hasRecents) {
+                VerseIconButton(
+                    icon = VerseIcons.Trash,
+                    contentDescription = "Clear recents",
+                    tooltip = "Clear history",
+                    onClick = onClear,
                 )
             }
         }
-        return
+        VerseDivider()
     }
+}
 
-    val gridState = rememberLazyGridState()
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        state = gridState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(spacing.md),
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+@Composable
+private fun RecentFileRow(
+    node: FileNode,
+    customIcon: String?,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val colors = VerseTheme.colors
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    val shapes = VerseTheme.shapes
+    val folder = node.path.parent?.segments.orEmpty().joinToString(" / ")
+    val background by animateColorAsState(
+        targetValue = when {
+            pressed -> colors.surfaceSelected
+            hovered -> colors.surfaceHover
+            else -> colors.surfaceHover.copy(alpha = 0f)
+        },
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.md, vertical = spacing.xxs),
     ) {
-        items(items = tabs, key = { it.id.value }) { tab ->
-            TabCard(
-                tab = tab,
-                preview = tabPreviews[tab.path],
-                isActive = tab.id == activeTabId,
-                onActivate = { onActivate(tab.id) },
-                onClose = { onClose(tab.id) },
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(background, shapes.medium)
+                .hoverable(interactionSource)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(horizontal = spacing.sm, vertical = spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            NodeIcon(
+                customIcon = customIcon,
+                isDirectory = false,
+                kind = node.kind,
+                size = sizes.iconSmall,
+                tint = colors.textMuted,
             )
+            Column(modifier = Modifier.weight(1f)) {
+                VerseText(
+                    text = node.path.nameWithoutExtension,
+                    style = VerseTheme.typography.treeItem,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                )
+                if (folder.isNotEmpty()) {
+                    VerseText(
+                        text = folder,
+                        style = VerseTheme.typography.uiSmall,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

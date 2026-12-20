@@ -159,6 +159,7 @@ fun SettingsPanel(
     onAddSpace: () -> Unit,
     onCloseSpace: (() -> Unit)?,
     onDismiss: () -> Unit,
+    onChangeJournalFolder: (() -> Unit)? = null,
 ) {
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
     val liquidGlassSupport = remember { currentLiquidGlassSupport() }
@@ -316,6 +317,7 @@ fun SettingsPanel(
                                 },
                                 onAddSpace = onAddSpace,
                                 onCloseSpace = onCloseSpace,
+                                onChangeJournalFolder = onChangeJournalFolder,
                             )
                         }
                         VerseVerticalScrollbar(
@@ -380,6 +382,7 @@ fun SettingsPanel(
                                     },
                                     onAddSpace = onAddSpace,
                                     onCloseSpace = onCloseSpace,
+                                    onChangeJournalFolder = onChangeJournalFolder,
                                 )
                             }
                             VerseVerticalScrollbar(
@@ -664,6 +667,7 @@ private fun SettingsCategoryContent(
     onResetAllBindings: () -> Unit,
     onAddSpace: () -> Unit,
     onCloseSpace: (() -> Unit)?,
+    onChangeJournalFolder: (() -> Unit)?,
 ) {
     when (category) {
         SettingsCategory.Appearance -> AppearanceSettings(
@@ -687,6 +691,7 @@ private fun SettingsCategoryContent(
             onSettingsChange = onSettingsChange,
             onSortOrderChange = onSortOrderChange,
             onToggleFollow = onToggleFollow,
+            onChangeJournalFolder = onChangeJournalFolder,
         )
 
         SettingsCategory.Keybindings -> KeybindingsSettings(
@@ -1069,6 +1074,7 @@ private fun FilesSettings(
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
     onToggleFollow: (() -> Unit)?,
+    onChangeJournalFolder: (() -> Unit)?,
 ) {
     SettingsGroup(title = "Explorer") {
         SegmentedSettingRow(
@@ -1101,6 +1107,38 @@ private fun FilesSettings(
                 onSettingsChange { it.copy(autoSuggestFileIcons = enabled) }
             },
         )
+    }
+
+    VerseDivider()
+
+    SettingsGroup(title = "Journal") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
+            ) {
+                VerseText(
+                    text = "Journal folder",
+                    style = VerseTheme.typography.uiBody,
+                    color = VerseTheme.colors.textPrimary,
+                )
+                VerseText(
+                    text = if (settings.journalFolder.isEmpty()) "Space root" else settings.journalFolder,
+                    style = VerseTheme.typography.uiSmall,
+                    color = VerseTheme.colors.textMuted,
+                    maxLines = 1,
+                )
+            }
+            VerseButton(
+                label = "Change journal folder",
+                onClick = { onChangeJournalFolder?.invoke() },
+                enabled = onChangeJournalFolder != null,
+            )
+        }
     }
 }
 

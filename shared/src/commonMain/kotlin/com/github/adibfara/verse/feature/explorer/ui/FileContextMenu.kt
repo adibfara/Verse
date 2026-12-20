@@ -19,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
 import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
@@ -30,6 +32,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseMenuSheetList
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileKind
+import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.feature.explorer.ContextMenuTarget
 import com.github.adibfara.verse.feature.explorer.EmptyAreaMenuTarget
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
@@ -262,6 +265,7 @@ fun FileActionsBottomSheet(
                 target = target,
                 isFavorite = isFavorite,
                 customIcon = customIcon,
+                onIconClick = { onEvent(ExplorerEvent.RequestPickIcon(node)) },
             )
         },
     ) {
@@ -295,12 +299,19 @@ private fun FileActionsSheetHeader(
     target: ContextMenuTarget,
     isFavorite: Boolean,
     customIcon: String?,
+    onIconClick: () -> Unit,
 ) {
     val node = target.node
     val colors = VerseTheme.colors
     val sizes = VerseTheme.sizes
     val spacing = VerseTheme.spacing
     val shapes = VerseTheme.shapes
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val iconBackground by animateColorAsState(
+        targetValue = if (pressed) colors.surfaceSelected else colors.surfaceHover,
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
     val displayName = if (node.isDirectory) {
         node.name
     } else {
@@ -318,7 +329,13 @@ private fun FileActionsSheetHeader(
         Box(
             modifier = Modifier
                 .size(sizes.iconButton)
-                .background(colors.surfaceHover, shapes.medium),
+                .background(iconBackground, shapes.medium)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onIconClick,
+                )
+                .semantics { contentDescription = "Choose icon" },
             contentAlignment = Alignment.Center,
         ) {
             NodeIcon(
@@ -514,12 +531,12 @@ fun emptyAreaContextMenuEntries(onEvent: (ExplorerEvent) -> Unit): List<MenuEntr
     MenuEntry.Action(
         label = "New note",
         icon = VerseIcons.FilePlus,
-        onClick = { onEvent(ExplorerEvent.RequestNewNote(null)) },
+        onClick = { onEvent(ExplorerEvent.RequestNewNote(FilePath.Root)) },
     ),
     MenuEntry.Action(
         label = "New folder",
         icon = VerseIcons.FolderPlus,
-        onClick = { onEvent(ExplorerEvent.RequestNewFolder(null)) },
+        onClick = { onEvent(ExplorerEvent.RequestNewFolder(FilePath.Root)) },
     ),
 )
 

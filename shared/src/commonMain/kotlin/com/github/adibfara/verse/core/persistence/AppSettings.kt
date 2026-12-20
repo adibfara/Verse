@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
 const val EditorFontSizeStep = 1f
 const val MinEditorFontSize = 9f
 const val MaxEditorFontSize = 40f
+const val DefaultJournalFolder = "Journal"
 
 @Serializable
 enum class StartupBehavior {
@@ -89,6 +90,7 @@ data class AppSettings(
     val linkPasteStyle: LinkPasteStyle = LinkPasteStyle.TitleUrl,
     val fileOpenBehavior: FileOpenBehavior = FileOpenBehavior.CurrentTab,
     val autoSuggestFileIcons: Boolean = true,
+    val journalFolder: String = DefaultJournalFolder,
 ) {
     val commandBindingOverrides: Map<CommandId, KeyBinding?>
         get() = keyBindingOverrides.mapKeys { (id, _) -> CommandId(id) }

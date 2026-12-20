@@ -87,9 +87,9 @@ sealed interface ExplorerEvent {
 
     data class ToggleFavorite(val node: FileNode) : ExplorerEvent
 
-    data class SelectListMode(val mode: ExplorerListMode) : ExplorerEvent
+    data object LoadRecent : ExplorerEvent
 
-    data object RefreshList : ExplorerEvent
+    data object ClearRecent : ExplorerEvent
 
     data class RevealFolder(val path: FilePath) : ExplorerEvent
 
@@ -108,6 +108,24 @@ sealed interface ExplorerEvent {
     data class NewNoteFolderHighlighted(val path: FilePath?) : ExplorerEvent
 
     data class NewNoteFolderSelected(val path: FilePath) : ExplorerEvent
+
+    data object RequestChangeJournalFolder : ExplorerEvent
+
+    data class JournalFolderQueryChanged(val query: String) : ExplorerEvent
+
+    data class JournalFolderSelected(val path: FilePath) : ExplorerEvent
+
+    data object ConfirmJournalFolder : ExplorerEvent
+
+    data object DismissJournalFolder : ExplorerEvent
+
+    data class StartFolderCreation(val parent: FilePath) : ExplorerEvent
+
+    data class FolderCreationNameChanged(val name: String) : ExplorerEvent
+
+    data object ConfirmFolderCreation : ExplorerEvent
+
+    data object CancelFolderCreation : ExplorerEvent
 
     data class AutoAssignIcons(val node: FileNode) : ExplorerEvent
 

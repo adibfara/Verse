@@ -24,8 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 
@@ -86,6 +91,59 @@ fun VerseContextMenu(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun VerseAnchoredContextMenu(
+    entries: List<MenuEntry>,
+    onDismiss: () -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val shape = VerseTheme.shapes.medium
+    val gapPx = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
+    val provider = remember(gapPx) { AboveEndPositionProvider(gapPx) }
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
+                .verseGlassSurface(
+                    shape = shape,
+                    elevated = true,
+                    heavy = true,
+                    elevation = VerseTheme.elevation.popup,
+                )
+                .padding(vertical = VerseTheme.spacing.xs),
+        ) {
+            entries.forEach { entry ->
+                when (entry) {
+                    is MenuEntry.Separator -> MenuSeparator()
+                    is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = onDismiss)
+                    is MenuEntry.Stepper -> MenuStepperRow(entry = entry)
+                }
+            }
+        }
+    }
+}
+
+private class AboveEndPositionProvider(
+    private val gapPx: Int,
+) : PopupPositionProvider {
+
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val x = (anchorBounds.right - popupContentSize.width).coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
+        val preferredY = anchorBounds.top - popupContentSize.height - gapPx
+        val y = preferredY.coerceIn(0, maxOf(0, windowSize.height - popupContentSize.height))
+        return IntOffset(x, y)
     }
 }
 

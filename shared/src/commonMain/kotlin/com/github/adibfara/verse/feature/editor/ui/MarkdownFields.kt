@@ -124,6 +124,7 @@ import com.github.adibfara.verse.core.markdown.maskEditsFor
 import com.github.adibfara.verse.core.markdown.parseLinkParts
 import com.github.adibfara.verse.core.markdown.selectionToHtml
 import com.github.adibfara.verse.core.markdown.selectionToMarkdown
+import com.github.adibfara.verse.core.markdown.shouldCapitalizeAt
 import com.github.adibfara.verse.core.markdown.specialSpanAt
 import com.github.adibfara.verse.core.persistence.LinkPasteStyle
 import com.github.adibfara.verse.core.platform.ImeBufferMirror
@@ -672,8 +673,14 @@ private fun MaskedMarkdownField(
         }
     }
 
+    val shouldCapitalize = displayedValue.selection.collapsed &&
+        shouldCapitalizeAt(displayedValue.text, displayedValue.selection.start)
     Box(modifier = modifier) {
-        ListAwareImeInput(mirror = imeMirror, enabled = continueLists && !readOnly) {
+        ListAwareImeInput(
+            mirror = imeMirror,
+            enabled = continueLists && !readOnly,
+            shouldCapitalize = shouldCapitalize,
+        ) {
             BasicTextField(
                 value = displayedValue,
                 onValueChange = { next ->
@@ -1231,8 +1238,14 @@ fun RawMarkdownField(
             onUpdateDropOffset?.invoke(rawDropOffset)
         }
     }
+    val shouldCapitalize = value.selection.collapsed &&
+        shouldCapitalizeAt(value.text, value.selection.start)
     Box(modifier = modifier) {
-        ListAwareImeInput(mirror = imeMirror, enabled = continueLists && !readOnly) {
+        ListAwareImeInput(
+            mirror = imeMirror,
+            enabled = continueLists && !readOnly,
+            shouldCapitalize = shouldCapitalize,
+        ) {
             BasicTextField(
                 value = value,
                 onValueChange = { next ->

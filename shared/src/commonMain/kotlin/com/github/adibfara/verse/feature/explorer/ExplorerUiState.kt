@@ -16,16 +16,25 @@ fun spaceRootNode(spaceName: String): FileNode = FileNode(
     size = 0L,
 )
 
-enum class ExplorerListMode(val label: String) {
-    Recent("Recent"),
-    All("All"),
-    Favorites("Favorite"),
-}
-
 data class TreeRow(
     val node: FileNode,
     val depth: Int,
     val isExpanded: Boolean,
+)
+
+data class FolderCreationDraft(
+    val parent: FilePath,
+    val name: String = "New folder",
+    val errorMessage: String? = null,
+)
+
+data class JournalFolderDialogState(
+    val selected: FilePath = FilePath.Root,
+    val availableFolders: List<FileNode> = emptyList(),
+    val query: String = "",
+    val folderDraft: FolderCreationDraft? = null,
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
 )
 
 sealed interface ExplorerDialog {
@@ -41,6 +50,7 @@ sealed interface ExplorerDialog {
         val pickingFolder: Boolean = false,
         val folderQuery: String = "",
         val folderHighlighted: FilePath? = null,
+        val folderDraft: FolderCreationDraft? = null,
         val content: String? = null,
         val selectionSourcePath: FilePath? = null,
         val selectionRange: MdRange? = null,
@@ -103,6 +113,7 @@ data class ExplorerUiState(
     val sortOrder: SortOrder = SortOrder.NameAscending,
     val isLoading: Boolean = false,
     val dialog: ExplorerDialog? = null,
+    val journalFolderDialog: JournalFolderDialogState? = null,
     val contextMenu: ContextMenuTarget? = null,
     val emptyAreaMenu: EmptyAreaMenuTarget? = null,
     val errorMessage: String? = null,
@@ -116,7 +127,6 @@ data class ExplorerUiState(
     val favoritedPaths: Set<FilePath> = emptySet(),
     val customIcons: Map<FilePath, String> = emptyMap(),
     val favoriteRows: List<TreeRow> = emptyList(),
-    val listMode: ExplorerListMode = ExplorerListMode.All,
     val recentFiles: List<FileNode> = emptyList(),
     val favoriteNodes: List<FileNode> = emptyList(),
     val isRecentLoading: Boolean = false,

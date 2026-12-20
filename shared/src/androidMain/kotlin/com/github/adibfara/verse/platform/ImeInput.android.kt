@@ -1,5 +1,6 @@
 package com.github.adibfara.verse.core.platform
 
+import android.content.Context
 import android.text.InputType
 import android.text.TextUtils
 import android.view.KeyEvent
@@ -7,11 +8,18 @@ import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.CorrectionInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.TextAttribute
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import com.github.adibfara.verse.core.markdown.ImeKey
@@ -25,11 +33,25 @@ import com.github.adibfara.verse.core.markdown.textChangeBetween
 actual fun ListAwareImeInput(
     mirror: ImeBufferMirror,
     enabled: Boolean,
+    shouldCapitalize: Boolean,
     content: @Composable () -> Unit,
 ) {
     if (!enabled) {
         content()
         return
+    }
+    val view = LocalView.current
+    val context = LocalContext.current
+    val inputMethodManager = remember(context) {
+        context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    }
+    var previousShouldCapitalize by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(shouldCapitalize) {
+        val previous = previousShouldCapitalize
+        previousShouldCapitalize = shouldCapitalize
+        if (previous == false && shouldCapitalize) {
+            view.post { inputMethodManager?.restartInput(view) }
+        }
     }
     val interceptor = remember(mirror) {
         PlatformTextInputInterceptor { request, nextHandler ->
@@ -103,6 +125,7 @@ private class ListAwareInputConnection(
         } finally {
             fixing = false
             if (depth == 0) mirror.applyingFixup = false
+            mirror.update(edit.text, edit.selection.start, edit.selection.end)
         }
     }
 

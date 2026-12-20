@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -53,6 +54,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentPlatformKind
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -127,6 +130,7 @@ fun VerseIconButton(
     tooltip: String? = null,
     shortcut: String? = null,
     focusable: Boolean = true,
+    onContextMenu: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -153,14 +157,26 @@ fun VerseIconButton(
         targetValue = targetTint,
         animationSpec = tween(motion.fastMillis),
     )
+    val isMobile = currentPlatformKind() == PlatformKind.Mobile
+    val contextMenuModifier = if (onContextMenu != null && !isMobile) {
+        Modifier.onSecondaryClick(contentDescription) { onContextMenu() }
+    } else {
+        Modifier
+    }
 
     var showTooltip by remember { mutableStateOf(false) }
     LaunchedEffect(hovered, pressed, enabled, tooltip) {
-        if (tooltip != null && hovered && !pressed && enabled) {
-            delay(TooltipShowDelayMillis)
-            showTooltip = true
-        } else {
-            showTooltip = false
+        when {
+            tooltip == null || !enabled -> showTooltip = false
+            pressed -> {
+                delay(TooltipShowDelayMillis)
+                showTooltip = true
+            }
+            hovered -> {
+                delay(TooltipShowDelayMillis)
+                showTooltip = true
+            }
+            else -> showTooltip = false
         }
     }
 
@@ -170,10 +186,14 @@ fun VerseIconButton(
             .background(background, VerseTheme.shapes.small)
             .hoverable(interactionSource, enabled)
             .then(if (focusable) Modifier else Modifier.focusProperties { canFocus = false })
-            .clickable(
+            .then(contextMenuModifier)
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled,
+                onLongClick = {
+                    if (onContextMenu != null && isMobile) onContextMenu()
+                },
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
@@ -360,11 +380,17 @@ fun VerseGlassCircleButton(
 
     var showTooltip by remember { mutableStateOf(false) }
     LaunchedEffect(hovered, pressed, enabled, tooltip) {
-        if (tooltip != null && hovered && !pressed && enabled) {
-            delay(TooltipShowDelayMillis)
-            showTooltip = true
-        } else {
-            showTooltip = false
+        when {
+            tooltip == null || !enabled -> showTooltip = false
+            pressed -> {
+                delay(TooltipShowDelayMillis)
+                showTooltip = true
+            }
+            hovered -> {
+                delay(TooltipShowDelayMillis)
+                showTooltip = true
+            }
+            else -> showTooltip = false
         }
     }
 
@@ -395,10 +421,11 @@ fun VerseGlassCircleButton(
             .border(VerseTheme.sizes.borderWidth, border, CircleShape)
             .hoverable(interactionSource, enabled)
             .then(if (focusable) Modifier else Modifier.focusProperties { canFocus = false })
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled,
+                onLongClick = {},
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,

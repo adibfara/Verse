@@ -80,6 +80,7 @@ fun DualPaneExplorer(
     onCloseSpace: (RecentSpace) -> Unit = {},
     onAddSpace: () -> Unit = {},
     onOpenDailyNote: (() -> Unit)? = null,
+    onChangeJournalFolder: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
     dragCallbacks: FileDragCallbacks? = null,
     onToggleSidebar: (() -> Unit)? = null,
@@ -251,6 +252,7 @@ fun DualPaneExplorer(
             SpaceFooter(
                 onOpenDailyNote = onOpenDailyNote,
                 onOpenSettings = onOpenSettings,
+                onChangeJournalFolder = onChangeJournalFolder,
                 modifier = Modifier.align(Alignment.BottomEnd),
             )
         }

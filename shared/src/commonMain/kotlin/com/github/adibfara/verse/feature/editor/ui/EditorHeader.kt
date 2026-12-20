@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -522,7 +521,22 @@ fun EditorTitleBar(
                 .fillMaxWidth()
                 .padding(horizontal = horizontalPadding),
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                EditableTitle(
+                    title = title,
+                    onRename = onRename,
+                    onStartNoteBody = onStartNoteBody,
+                    focusRequester = titleFocusRequester,
+                    focusRequestId = focusRequestId,
+                    highlightOf = highlightOf,
+                    readOnly = readOnly,
+                    style = VerseTheme.typography.noteTitle,
+                    modifier = Modifier.weight(1f),
+                )
                 if (icon != null) {
                     val iconInteraction = remember { MutableInteractionSource() }
                     val iconHovered by iconInteraction.collectIsHoveredAsState()
@@ -536,8 +550,6 @@ fun EditorTitleBar(
                     )
                     Box(
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .offset(x = -(sizes.iconLarge + spacing.md))
                             .background(iconBg, shapes.medium)
                             .hoverable(iconInteraction)
                             .then(
@@ -576,8 +588,6 @@ fun EditorTitleBar(
                     )
                     Box(
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .offset(x = -(sizes.iconButton + spacing.xs))
                             .size(sizes.iconButton)
                             .graphicsLayer { alpha = pillAlpha }
                             .background(pillBg, shapes.small)
@@ -605,25 +615,7 @@ fun EditorTitleBar(
                         )
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
-                ) {
-                    EditableTitle(
-                        title = title,
-                        onRename = onRename,
-                        onStartNoteBody = onStartNoteBody,
-                        focusRequester = titleFocusRequester,
-                        focusRequestId = focusRequestId,
-                        highlightOf = highlightOf,
-                        readOnly = readOnly,
-                        style = VerseTheme.typography.noteTitle,
-                        modifier = Modifier.weight(1f),
-                    )
-                    trailing?.invoke()
-                }
+                trailing?.invoke()
             }
         }
     }

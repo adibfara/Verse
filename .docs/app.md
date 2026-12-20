@@ -1,5 +1,7 @@
 # app
 
+- Desktop sidebar toggle is a single fixed glass button owned by `DesktopShell` at the window's top-left (below macOS traffic lights): the sidebar animates underneath it, and `EditorTabBar` / `DesktopExplorerToolbar` reserve its footprint instead of rendering separate show/hide buttons.
+
 ## Files
 
 - `AppRoot.kt` — top-level composable, window corner clipping, `handleCommand` (formatting, find/replace, daily notes, focus mode, tabs, search), composition of every feature.
@@ -12,7 +14,7 @@
 
 - `AppRoot`: clips window corners (`VerseTheme.shapes.window` when not maximized); no space → `SpacePickerScreen(windowChrome = windowChrome)`; else `WorkspaceScreen`. Also composes `SettingsPanel`, `SearchOverlay` and `PlatformFolderPickerOverlay()`.
 - `DesktopShell`: `TopBar` (`TabStrip` with context menu + Focus Mode + Daily Note + tooltips + destructive-hover `WindowCloseButton`); sidebar (`FileTree` or `DualPaneExplorer` hidden in `focusMode`, HiDPI-scaled `VerseSplitter` with double-click reset); `EditorPane`; explorer overlays `FileContextMenu`, `EmptyAreaContextMenu`, `ExplorerDialogHost`.
-- `MobileShell`: drawer → `MobileDrawerPanel` (`SpaceSwitcher` uses `VerseBottomSheet`, never `VerseContextMenu`) → `FileTree`; body → `EditorPane` or `TabsGridScreen`; animated `MobileBottomBar`; scrim alpha tied to `pushFraction`; overlays `ExplorerDialogHost`, `FileActionsBottomSheet`, `EmptyAreaActionsBottomSheet`.
+- `MobileShell`: drawer → `MobileDrawerPanel` (`SpaceSwitcher` uses `VerseBottomSheet`, never `VerseContextMenu`) → `FileTree`; body → `EditorPane` or `TabsGridScreen` (with its Recents section); animated `MobileBottomBar`; scrim alpha tied to `pushFraction`; overlays `ExplorerDialogHost`, `FileActionsBottomSheet`, `EmptyAreaActionsBottomSheet`.
 
 ## Rules
 
