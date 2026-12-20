@@ -58,7 +58,7 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
 
-private const val TooltipShowDelayMillis = 420L
+internal const val TooltipShowDelayMillis = 420L
 
 @Composable
 fun VerseText(
@@ -191,7 +191,7 @@ fun VerseIconButton(
 }
 
 @Composable
-private fun VerseTooltipPopup(
+internal fun VerseTooltipPopup(
     label: String,
     shortcut: String?,
 ) {

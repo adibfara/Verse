@@ -132,6 +132,7 @@ fun MobileShell(
     onEditorPaste: (() -> Unit)? = null,
     tableCellPasteSupport: TableCellPasteSupport? = null,
     platformClipboard: PlatformClipboard? = null,
+    onCreateFileOfSelection: (() -> Unit)? = null,
 ) {
     var screen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
     var previousScreen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
@@ -312,6 +313,7 @@ fun MobileShell(
                                         }
                                     },
                                     platformClipboard = platformClipboard,
+                                    onCreateFileOfSelection = onCreateFileOfSelection,
                                 )
                             }
 
@@ -473,7 +475,11 @@ fun MobileShell(
             }
 
             explorerState.dialog?.let { dialog ->
-                ExplorerDialogHost(dialog = dialog, onEvent = onExplorerEvent)
+                ExplorerDialogHost(
+                    dialog = dialog,
+                    onEvent = onExplorerEvent,
+                    autoSuggestFileIcons = appState.settings.autoSuggestFileIcons,
+                )
             }
 
             explorerState.contextMenu?.let { target ->
@@ -492,6 +498,7 @@ fun MobileShell(
                     hasCustomIcon = target.node.path in explorerState.customIcons,
                     customIcon = explorerState.customIcons[target.node.path],
                     canLinkInCurrentNote = canLinkInCurrentNote && target.node.path != editorState.path,
+                    autoSuggestFileIcons = appState.settings.autoSuggestFileIcons,
                 )
             }
 

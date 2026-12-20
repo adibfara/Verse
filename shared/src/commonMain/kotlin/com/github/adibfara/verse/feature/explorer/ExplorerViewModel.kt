@@ -24,11 +24,15 @@ import com.github.adibfara.verse.feature.explorer.usecase.MoveNode
 import com.github.adibfara.verse.feature.explorer.usecase.NameValidation
 import com.github.adibfara.verse.feature.explorer.usecase.RenameNode
 import com.github.adibfara.verse.feature.explorer.usecase.validateName
+import com.github.adibfara.verse.feature.icons.AutoAssignIcons
+import com.github.adibfara.verse.feature.icons.IconSuggestionEngine
+import com.github.adibfara.verse.feature.icons.encodeVectorIcon
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -47,6 +51,7 @@ private const val RecentFileLimit = 200
 private const val DefaultDualPaneFolderWidth = 160f
 private const val MinDualPaneFolderWidth = 110f
 private const val MaxDualPaneFolderWidth = 360f
+private const val InfoMessageDurationMillis = 3000L
 
 class ExplorerViewModel(
     private val spaceRepository: SpaceRepository,
@@ -70,6 +75,7 @@ class ExplorerViewModel(
     private val watchDebouncer = Debouncer(viewModelScope, 250L)
     private var recentJob: Job? = null
     private var favoritesJob: Job? = null
+    private var infoJob: Job? = null
     private var listsRequested = false
 
     private val fileSystem: SpaceFileSystem?
@@ -267,14 +273,11 @@ class ExplorerViewModel(
                 mutableActions.tryEmit(ExplorerAction.LinkInCurrentNote(event.node, event.atOffset))
             }
 
-            is ExplorerEvent.RequestPickIcon -> openDialog(
-                ExplorerDialog.PickIcon(
-                    target = event.node,
-                    currentIcon = mutableState.value.customIcons[event.node.path],
-                ),
-            )
+            is ExplorerEvent.RequestPickIcon -> requestPickIcon(event.node)
 
             is ExplorerEvent.SetNodeIcon -> setNodeIcon(event.path, event.icon)
+            is ExplorerEvent.DialogIconSelected -> updateNewNoteIcon(event.icon)
+            is ExplorerEvent.AutoAssignIcons -> autoAssignIcons(event.node)
             is ExplorerEvent.CopyFile -> copyFile(event.node)
         }
     }
@@ -420,10 +423,88 @@ class ExplorerViewModel(
         }
     }
 
+    private fun requestPickIcon(node: FileNode) {
+        val currentIcon = mutableState.value.customIcons[node.path]
+        val suggestions = if (
+            currentIcon == null &&
+            !node.isDirectory &&
+            settingsStore.settings.value.autoSuggestFileIcons
+        ) {
+            IconSuggestionEngine.suggest(node.name, limit = 5).map { it.icon }
+        } else {
+            emptyList()
+        }
+        openDialog(
+            ExplorerDialog.PickIcon(
+                target = node,
+                currentIcon = currentIcon,
+                suggestedIcons = suggestions,
+            ),
+        )
+    }
+
     private fun setNodeIcon(path: FilePath, icon: String?) {
         mutableState.value = mutableState.value.copy(dialog = null)
         val repository = icons ?: return
         viewModelScope.launch { repository.setIcon(path, icon) }
+    }
+
+    private fun updateNewNoteIcon(icon: String?) {
+        val current = mutableState.value.dialog as? ExplorerDialog.NewNote ?: return
+        mutableState.value = mutableState.value.copy(
+            dialog = current.copy(
+                manualIcon = icon,
+                iconLocked = true,
+                errorMessage = null,
+            ),
+        )
+    }
+
+    private suspend fun applyCreatedIcon(path: FilePath, dialog: ExplorerDialog.NewNote) {
+        val repository = icons ?: return
+        val chosen = when {
+            dialog.iconLocked -> dialog.manualIcon
+            settingsStore.settings.value.autoSuggestFileIcons -> IconSuggestionEngine.bestMatch(path.name)
+            else -> null
+        } ?: return
+        val encoded = encodeVectorIcon(chosen)
+        if (dialog.iconLocked) {
+            repository.setIcon(path, encoded)
+        } else {
+            repository.setAutoIcon(path, encoded)
+        }
+    }
+
+    private fun autoAssignIcons(node: FileNode) {
+        mutableState.value = mutableState.value.copy(contextMenu = null, emptyAreaMenu = null)
+        val target = fileSystem ?: return
+        val repository = icons ?: return
+        viewModelScope.launch {
+            runCatching { AutoAssignIcons(target, repository)(node.path) }
+                .onSuccess { updated -> showInfo(autoAssignMessage(updated)) }
+                .onFailure { failure ->
+                    mutableState.value = mutableState.value.copy(
+                        errorMessage = failure.message ?: "Could not auto-assign icons",
+                    )
+                }
+        }
+    }
+
+    private fun autoAssignMessage(updated: Int): String = when (updated) {
+        0 -> "No file icons updated"
+        1 -> "Updated icon for 1 file"
+        else -> "Updated icons for $updated files"
+    }
+
+    private fun showInfo(message: String) {
+        infoJob?.cancel()
+        mutableState.value = mutableState.value.copy(infoMessage = message)
+        infoJob = viewModelScope.launch {
+            delay(InfoMessageDurationMillis)
+            if (mutableState.value.infoMessage == message) {
+                mutableState.value = mutableState.value.copy(infoMessage = null)
+            }
+        }
     }
 
     private fun copyFile(node: FileNode) {
@@ -496,6 +577,8 @@ class ExplorerViewModel(
 
     private fun resetTree() {
         watchDebouncer.cancel()
+        infoJob?.cancel()
+        infoJob = null
         dirtyDirectories.clear()
         watchers.values.forEach { it.cancel() }
         watchers.clear()
@@ -782,6 +865,7 @@ class ExplorerViewModel(
         when (dialog) {
             is ExplorerDialog.NewNote -> confirmNamed(dialog.name) { target, name ->
                 val created = CreateNote(target)(dialog.parent, name)
+                applyCreatedIcon(created, dialog)
                 expanded.add(dialog.parent)
                 loadDirectory(dialog.parent)
                 persistExpanded()

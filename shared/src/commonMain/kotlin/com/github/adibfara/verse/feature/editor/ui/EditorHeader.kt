@@ -73,7 +73,6 @@ data class AttachActions(
     val onPickImage: () -> Unit,
     val onLinkNote: () -> Unit,
     val onTakePhoto: (() -> Unit)? = null,
-    val onInsertTable: (() -> Unit)? = null,
 )
 
 @Composable
@@ -227,7 +226,7 @@ internal fun EditorAttachButton(actions: AttachActions) {
         VerseIconButton(
             icon = VerseIcons.Paperclip,
             contentDescription = "Attach to note",
-            tooltip = "Attach note, image, or link",
+            tooltip = "Attach note or image",
             selected = open,
             onClick = { open = true },
         )
@@ -247,22 +246,6 @@ internal fun EditorAttachButton(actions: AttachActions) {
                         onClick = actions.onPickImage,
                     ),
                 )
-                add(
-                    MenuEntry.Action(
-                        label = "Link note or URL...",
-                        icon = VerseIcons.Link,
-                        onClick = actions.onLinkNote,
-                    ),
-                )
-                actions.onInsertTable?.let { insertTable ->
-                    add(
-                        MenuEntry.Action(
-                            label = "Insert table",
-                            icon = VerseIcons.Table,
-                            onClick = insertTable,
-                        ),
-                    )
-                }
             }
             VerseMorphMenu(
                 entries = entries,

@@ -74,6 +74,13 @@ class RenderedMaskTest {
     }
 
     @Test
+    fun emptyBoldMarkersStayVisibleInsteadOfBecomingARule() {
+        assertEquals("****", rendered("****"))
+        assertTrue(parser.parse("****").rules.isEmpty())
+        assertEquals(listOf(MdRange(0, 3)), parser.parse("***").rules)
+    }
+
+    @Test
     fun emptyInlineCodeKeepsItsBackticks() {
         assertEquals("` `", rendered("` `"))
     }

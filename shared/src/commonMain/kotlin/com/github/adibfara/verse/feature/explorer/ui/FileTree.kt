@@ -191,6 +191,11 @@ fun FileTree(
                 VerseDivider()
             }
 
+            state.infoMessage?.let { message ->
+                ExplorerInfoBanner(message = message)
+                VerseDivider()
+            }
+
             val pagerState = rememberPagerState(initialPage = listMode.ordinal) { ExplorerListMode.entries.size }
             if (showListModes) {
                 LaunchedEffect(pagerState) {
@@ -363,6 +368,28 @@ internal fun ExplorerErrorBanner(
             contentDescription = "Dismiss error",
             onClick = onDismiss,
             iconSize = VerseTheme.sizes.iconSmall,
+        )
+    }
+}
+
+@Composable
+internal fun ExplorerInfoBanner(message: String) {
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.accentSubtle)
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        VerseText(
+            text = message,
+            modifier = Modifier.weight(1f),
+            style = VerseTheme.typography.uiSmall,
+            color = colors.accent,
+            maxLines = 2,
         )
     }
 }

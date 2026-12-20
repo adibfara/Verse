@@ -9,17 +9,21 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -30,20 +34,26 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseTextField
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.explorer.ExplorerDialog
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
+import com.github.adibfara.verse.feature.icons.IconSuggestionEngine
+import com.github.adibfara.verse.feature.icons.decodeVectorIconName
+import com.github.adibfara.verse.feature.icons.encodeVectorIcon
 import com.github.adibfara.verse.feature.icons.ui.IconPickerBottomSheet
 import com.github.adibfara.verse.feature.icons.ui.IconPickerDialog
+import com.github.adibfara.verse.feature.icons.ui.NodeIcon
 
 @Composable
 fun ExplorerDialogHost(
     dialog: ExplorerDialog,
     onEvent: (ExplorerEvent) -> Unit,
     onChooseFolder: (() -> Unit)? = null,
+    autoSuggestFileIcons: Boolean = true,
 ) {
     when (dialog) {
         is ExplorerDialog.NewNote -> NamedDialog(
@@ -54,6 +64,10 @@ fun ExplorerDialogHost(
             errorMessage = dialog.errorMessage,
             confirmLabel = if (dialog.linkIntoActiveNote) "Create & link" else "Create",
             onEvent = onEvent,
+            nameForIcon = dialog.name,
+            manualIcon = dialog.manualIcon,
+            iconLocked = dialog.iconLocked,
+            autoSuggestFileIcons = autoSuggestFileIcons,
         )
 
         is ExplorerDialog.NewFolder -> NewFolderDialog(
@@ -83,12 +97,14 @@ fun ExplorerDialogHost(
             if (currentPlatformKind() == PlatformKind.Mobile) {
                 IconPickerBottomSheet(
                     currentIcon = dialog.currentIcon,
+                    suggestedIcons = dialog.suggestedIcons,
                     onSelect = onSelect,
                     onDismiss = onDismiss,
                 )
             } else {
                 IconPickerDialog(
                     currentIcon = dialog.currentIcon,
+                    suggestedIcons = dialog.suggestedIcons,
                     onSelect = onSelect,
                     onDismiss = onDismiss,
                 )
@@ -106,9 +122,30 @@ private fun NamedDialog(
     errorMessage: String?,
     confirmLabel: String,
     onEvent: (ExplorerEvent) -> Unit,
+    nameForIcon: String? = null,
+    manualIcon: String? = null,
+    iconLocked: Boolean = false,
+    autoSuggestFileIcons: Boolean = true,
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    val suggestions = remember(nameForIcon, autoSuggestFileIcons) {
+        if (autoSuggestFileIcons && nameForIcon != null) {
+            IconSuggestionEngine.suggest(nameForIcon, limit = 5).map { it.icon }
+        } else {
+            emptyList()
+        }
+    }
+    val effectiveIconName = when {
+        iconLocked -> manualIcon
+        autoSuggestFileIcons -> suggestions.firstOrNull()
+        else -> null
+    }
+    val kind = remember(nameForIcon) {
+        val extension = nameForIcon?.substringAfterLast('.', "") ?: ""
+        FileKind.fromExtension(extension)
+    }
+    var pickerOpen by remember { mutableStateOf(false) }
 
     VerseDialog(
         title = title,
@@ -135,6 +172,26 @@ private fun NamedDialog(
                 focusRequester = focusRequester,
                 onSubmit = { onEvent(ExplorerEvent.ConfirmDialog) },
                 selectAllOnMount = true,
+                trailing = if (nameForIcon != null) {
+                    {
+                        FileIconSuggestionControl(
+                            iconName = effectiveIconName,
+                            kind = kind,
+                            onClick = {
+                                if (autoSuggestFileIcons && suggestions.isNotEmpty()) {
+                                    val cycle: List<String?> = suggestions + listOf<String?>(null)
+                                    val currentIndex = cycle.indexOf(effectiveIconName)
+                                    val nextIndex = if (currentIndex < 0) 0 else (currentIndex + 1) % cycle.size
+                                    onEvent(ExplorerEvent.DialogIconSelected(cycle[nextIndex]))
+                                } else {
+                                    pickerOpen = true
+                                }
+                            },
+                        )
+                    }
+                } else {
+                    null
+                },
             )
             VerseText(
                 text = "Location",
@@ -150,6 +207,65 @@ private fun NamedDialog(
                 )
             }
         }
+    }
+
+    if (pickerOpen && nameForIcon != null) {
+        val currentEncoded = effectiveIconName?.let(::encodeVectorIcon)
+        val onSelect: (String?) -> Unit = { selected ->
+            onEvent(ExplorerEvent.DialogIconSelected(decodeVectorIconName(selected)))
+            pickerOpen = false
+        }
+        val onDismiss: () -> Unit = { pickerOpen = false }
+        if (currentPlatformKind() == PlatformKind.Mobile) {
+            IconPickerBottomSheet(
+                currentIcon = currentEncoded,
+                onSelect = onSelect,
+                onDismiss = onDismiss,
+            )
+        } else {
+            IconPickerDialog(
+                currentIcon = currentEncoded,
+                onSelect = onSelect,
+                onDismiss = onDismiss,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FileIconSuggestionControl(
+    iconName: String?,
+    kind: FileKind,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val colors = VerseTheme.colors
+    val background by animateColorAsState(
+        targetValue = if (hovered) colors.surfaceSelected else colors.surfaceHover.copy(alpha = 0f),
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (iconName != null) colors.accent else colors.border,
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    Box(
+        modifier = Modifier
+            .padding(start = VerseTheme.spacing.xs)
+            .size(VerseTheme.sizes.iconButton)
+            .background(background, VerseTheme.shapes.small)
+            .border(VerseTheme.sizes.borderWidth, borderColor, VerseTheme.shapes.small)
+            .hoverable(interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        NodeIcon(
+            customIcon = iconName?.let(::encodeVectorIcon),
+            isDirectory = false,
+            kind = kind,
+            size = VerseTheme.sizes.icon,
+            tint = if (iconName != null) colors.accent else colors.textMuted,
+        )
     }
 }
 

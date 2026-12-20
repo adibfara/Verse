@@ -45,6 +45,7 @@ fun fileContextMenuEntries(
     showCopyFile: Boolean = false,
     hasCustomIcon: Boolean = false,
     isMobile: Boolean = false,
+    autoSuggestFileIcons: Boolean = true,
 ): List<MenuEntry> {
     val node = target.node
     val slotFourIsLink = !node.isDirectory && canLinkInCurrentNote
@@ -91,6 +92,15 @@ fun fileContextMenuEntries(
                     onClick = { onEvent(ExplorerEvent.RequestNewFolder(node.path)) },
                 ),
             )
+            if (autoSuggestFileIcons) {
+                add(
+                    MenuEntry.Action(
+                        label = "Auto-assign icons",
+                        icon = VerseIcons.Sparkles,
+                        onClick = { onEvent(ExplorerEvent.AutoAssignIcons(node)) },
+                    ),
+                )
+            }
         }
         if (!isMobile) {
             add(
@@ -193,6 +203,7 @@ fun FileContextMenu(
     isFavorite: Boolean = false,
     canLinkInCurrentNote: Boolean = false,
     hasCustomIcon: Boolean = false,
+    autoSuggestFileIcons: Boolean = true,
 ) {
     VerseContextMenu(
         entries = fileContextMenuEntries(
@@ -204,6 +215,7 @@ fun FileContextMenu(
             canLinkInCurrentNote = canLinkInCurrentNote,
             showCopyFile = true,
             hasCustomIcon = hasCustomIcon,
+            autoSuggestFileIcons = autoSuggestFileIcons,
         ),
         offset = IntOffset(target.x, target.y),
         onDismiss = { onEvent(ExplorerEvent.DismissContextMenu) },
@@ -220,6 +232,7 @@ fun FileActionsBottomSheet(
     canLinkInCurrentNote: Boolean = false,
     hasCustomIcon: Boolean = false,
     customIcon: String? = null,
+    autoSuggestFileIcons: Boolean = true,
 ) {
     val node = target.node
     VerseBottomSheet(
@@ -250,6 +263,7 @@ fun FileActionsBottomSheet(
                 showCopyFile = false,
                 hasCustomIcon = hasCustomIcon,
                 isMobile = true,
+                autoSuggestFileIcons = autoSuggestFileIcons,
             ),
             onEntryClicked = { onEvent(ExplorerEvent.DismissContextMenu) },
         )

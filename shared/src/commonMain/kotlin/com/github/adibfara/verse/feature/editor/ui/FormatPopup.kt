@@ -35,6 +35,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.github.adibfara.verse.core.designsystem.component.TooltipShowDelayMillis
 import com.github.adibfara.verse.core.designsystem.component.VerseButton
 import com.github.adibfara.verse.core.designsystem.component.VerseDialog
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
@@ -53,6 +56,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseTextField
+import com.github.adibfara.verse.core.designsystem.component.VerseTooltipPopup
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.InlineFormat
@@ -158,6 +162,7 @@ internal fun InlineFormatButtons(
     }
     FormatButton(
         selected = InlineFormat.Bold in state.formats,
+        tooltip = "Bold",
         onClick = { onAction(FormatAction.ToggleInline(state.range, InlineFormat.Bold)) },
     ) { color ->
         VerseText(
@@ -169,6 +174,7 @@ internal fun InlineFormatButtons(
     }
     FormatButton(
         selected = InlineFormat.Italic in state.formats,
+        tooltip = "Italic",
         onClick = { onAction(FormatAction.ToggleInline(state.range, InlineFormat.Italic)) },
     ) { color ->
         VerseText(
@@ -180,6 +186,7 @@ internal fun InlineFormatButtons(
     }
     FormatButton(
         selected = InlineFormat.Strikethrough in state.formats,
+        tooltip = "Strikethrough",
         onClick = { onAction(FormatAction.ToggleInline(state.range, InlineFormat.Strikethrough)) },
     ) { color ->
         VerseText(
@@ -191,6 +198,7 @@ internal fun InlineFormatButtons(
     }
     FormatButton(
         selected = InlineFormat.Highlight in state.formats,
+        tooltip = "Highlight",
         onClick = { onAction(FormatAction.ToggleInline(state.range, InlineFormat.Highlight)) },
     ) { color ->
         VerseIcon(
@@ -202,6 +210,7 @@ internal fun InlineFormatButtons(
     }
     FormatButton(
         selected = InlineFormat.Code in state.formats,
+        tooltip = "Inline code",
         onClick = { onAction(FormatAction.ToggleInline(state.range, InlineFormat.Code)) },
     ) { color ->
         VerseIcon(
@@ -213,6 +222,7 @@ internal fun InlineFormatButtons(
     }
     FormatButton(
         selected = state.isLink,
+        tooltip = if (state.isLink) "Edit link" else "Insert link",
         onClick = {
             if (state.isLink && state.linkRange != null) {
                 editingLink = true
@@ -233,6 +243,7 @@ internal fun InlineFormatButtons(
     if (state.isLink && !state.linkTarget.isNullOrBlank() && onOpenLink != null) {
         FormatButton(
             selected = false,
+            tooltip = "Open URL",
             onClick = { onOpenLink(state.linkTarget) },
         ) { color ->
             VerseIcon(
@@ -265,6 +276,7 @@ internal fun InlineFormatButtons(
 
     FormatButton(
         selected = copied,
+        tooltip = if (copied) "Copied" else "Copy",
         onClick = {
             val copiedRich = onCopyRich?.invoke() == true
             if (!copiedRich) clipboard.setText(AnnotatedString(state.sourceText))
@@ -284,6 +296,7 @@ internal fun InlineFormatButtons(
     (1..3).forEach { level ->
         FormatButton(
             selected = state.headingLevel == level,
+            tooltip = "Heading $level",
             onClick = { onAction(FormatAction.SetHeading(state.range.start, level)) },
         ) { color ->
             VerseText(
@@ -301,6 +314,7 @@ private fun LineMarkerButtons(state: FormatPopupState, onAction: (FormatAction) 
     val typography = VerseTheme.typography
     FormatButton(
         selected = state.lineMarker == LineMarkerKind.Bullet,
+        tooltip = "Bulleted list",
         onClick = {
             onAction(FormatAction.SetLineMarker(LineMarkerKind.Bullet))
         },
@@ -314,6 +328,7 @@ private fun LineMarkerButtons(state: FormatPopupState, onAction: (FormatAction) 
     }
     FormatButton(
         selected = state.lineMarker == LineMarkerKind.Task,
+        tooltip = "Checklist",
         onClick = {
             onAction(FormatAction.SetLineMarker(LineMarkerKind.Task))
         },
@@ -327,6 +342,7 @@ private fun LineMarkerButtons(state: FormatPopupState, onAction: (FormatAction) 
     }
     FormatButton(
         selected = state.lineMarker == LineMarkerKind.Ordered,
+        tooltip = "Numbered list",
         onClick = {
             onAction(FormatAction.SetLineMarker(LineMarkerKind.Ordered))
         },
@@ -340,6 +356,7 @@ private fun LineMarkerButtons(state: FormatPopupState, onAction: (FormatAction) 
     }
     FormatButton(
         selected = state.lineMarker == LineMarkerKind.None,
+        tooltip = "Remove list",
         onClick = {
             onAction(FormatAction.SetLineMarker(LineMarkerKind.None))
         },
@@ -366,6 +383,7 @@ private fun PopupSeparator() {
 @Composable
 private fun FormatButton(
     selected: Boolean,
+    tooltip: String? = null,
     onClick: () -> Unit,
     content: @Composable (Color) -> Unit,
 ) {
@@ -375,10 +393,26 @@ private fun FormatButton(
     val colors = VerseTheme.colors
     val background = if (hovered) colors.surfaceHover else Color.Transparent
     val contentColor = if (selected) colors.accent else colors.textSecondary
+    var showTooltip by remember { mutableStateOf(false) }
+    LaunchedEffect(hovered, tooltip) {
+        if (tooltip != null && hovered) {
+            delay(TooltipShowDelayMillis)
+            showTooltip = true
+        } else {
+            showTooltip = false
+        }
+    }
     Box(
         modifier = Modifier
             .size(VerseTheme.sizes.iconButtonSmall)
             .background(background, VerseTheme.shapes.small)
+            .then(
+                if (tooltip != null) {
+                    Modifier.semantics { contentDescription = tooltip }
+                } else {
+                    Modifier
+                },
+            )
             .hoverable(interactionSource)
             .pointerInput(Unit) {
                 detectTapGestures { currentClick.value() }
@@ -386,6 +420,9 @@ private fun FormatButton(
         contentAlignment = Alignment.Center,
     ) {
         content(contentColor)
+        if (showTooltip && tooltip != null) {
+            VerseTooltipPopup(label = tooltip, shortcut = null)
+        }
     }
 }
 

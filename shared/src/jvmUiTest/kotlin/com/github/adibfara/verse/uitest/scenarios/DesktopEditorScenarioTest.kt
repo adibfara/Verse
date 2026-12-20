@@ -422,4 +422,54 @@ class DesktopEditorScenarioTest {
             "Dragging a selection over visible lines should not scroll: before=${originBefore.y} after=${originAfter.y}",
         )
     }
+
+    @Test
+    fun draggingSelectionIntoLeftContentPaddingKeepsSelection() = verseUiScenario(
+        name = "desktop-selection-drag-outside-content",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Dark
+            editorMode = EditorMode.Preview
+            sidebarVisible = false
+            file(
+                "Select.md",
+                (1..4).joinToString("\n") { "Line $it content here" },
+            )
+            openTabs = listOf("Select.md")
+            activeFile = "Select.md"
+        },
+    ) {
+        val bodyNode = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode()
+        val bodyBounds = bodyNode.boundsInRoot
+        val layouts = mutableListOf<TextLayoutResult>()
+        bodyNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+        val layout = layouts.first()
+
+        val startPhrase = "Line 2 content here"
+        val startEnd = editorText.indexOf(startPhrase) + startPhrase.length
+        val startBox = layout.getBoundingBox(originalToTransformed(startEnd - 1))
+        val startPos = Offset(
+            x = bodyBounds.left + startBox.right,
+            y = bodyBounds.top + (startBox.top + startBox.bottom) / 2f,
+        )
+        val outsideLeft = Offset(bodyBounds.left - 12f, startPos.y)
+
+        uiTest.onRoot().performMouseInput {
+            moveTo(startPos)
+            press()
+            advanceEventTime(60L)
+            moveTo(Offset(startPos.x - 30f, startPos.y))
+            advanceEventTime(60L)
+            moveTo(outsideLeft)
+            advanceEventTime(60L)
+            release()
+        }
+        settle(250L)
+
+        val selection = editorState.value.selection
+        assertTrue(
+            selection.start != selection.end,
+            "Dragging into the left content padding should keep a non-collapsed selection, got $selection",
+        )
+    }
 }

@@ -1093,6 +1093,14 @@ private fun FilesSettings(
                 onCheckedChange = { enabled -> if (enabled != followEnabled) onToggleFollow() },
             )
         }
+        SwitchSettingRow(
+            label = "Auto-suggest file icons",
+            description = "Suggest Lucide icons from file names while creating files and choosing an icon",
+            checked = settings.autoSuggestFileIcons,
+            onCheckedChange = { enabled ->
+                onSettingsChange { it.copy(autoSuggestFileIcons = enabled) }
+            },
+        )
     }
 }
 

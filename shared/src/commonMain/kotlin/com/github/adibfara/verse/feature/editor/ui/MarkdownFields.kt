@@ -61,6 +61,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -221,6 +222,10 @@ fun RenderedMarkdownField(
     onSelectionLayoutReady: ((LayoutCoordinates?, TextLayoutResult?, MaskedDocument, Int) -> Unit)? = null,
     onFocusedCaretChanged: ((Int) -> Unit)? = null,
     onWriteRichClipboard: ((String, String?, String?) -> Unit)? = null,
+    attachActions: AttachActions? = null,
+    onCreateFileOfSelection: (() -> Unit)? = null,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
 ) {
     MaskedMarkdownField(
         value = value,
@@ -257,6 +262,10 @@ fun RenderedMarkdownField(
         onSelectionLayoutReady = onSelectionLayoutReady,
         onFocusedCaretChanged = onFocusedCaretChanged,
         onWriteRichClipboard = onWriteRichClipboard,
+        attachActions = attachActions,
+        onCreateFileOfSelection = onCreateFileOfSelection,
+        canUndo = canUndo,
+        canRedo = canRedo,
     )
 }
 
@@ -297,6 +306,10 @@ private fun MaskedMarkdownField(
     onSelectionLayoutReady: ((LayoutCoordinates?, TextLayoutResult?, MaskedDocument, Int) -> Unit)? = null,
     onFocusedCaretChanged: ((Int) -> Unit)? = null,
     onWriteRichClipboard: ((String, String?, String?) -> Unit)? = null,
+    attachActions: AttachActions? = null,
+    onCreateFileOfSelection: (() -> Unit)? = null,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
 ) {
     val styles = rememberMarkdownStyles()
     val copyParser = remember { MarkdownParser() }
@@ -339,6 +352,7 @@ private fun MaskedMarkdownField(
     val tapCaret = remember { mutableStateOf<Int?>(null) }
     val lastPointerTap = remember { mutableStateOf(false) }
     val copiedBlockStart = remember { mutableStateOf<Int?>(null) }
+    var contextMenu by remember { mutableStateOf<FormatPopupState?>(null) }
     LaunchedEffect(copiedBlockStart.value) {
         if (copiedBlockStart.value != null) {
             delay(CopiedFeedbackMillis)
@@ -363,6 +377,32 @@ private fun MaskedMarkdownField(
     val currentInlineImages = rememberUpdatedState(loadedInlineImages)
 
     val overTarget = remember { mutableStateOf(false) }
+    val contextTaps = remember {
+        Modifier.markdownContextMenu(
+            layoutOf = { layout.value },
+            onRequest = request@{ position ->
+                val result = layout.value ?: return@request
+                val maskedNow = currentMasked.value
+                val valueNow = currentValue.value
+                if (maskedNow.mask.originalText != valueNow.text) return@request
+                val transformedOffset = result.getOffsetForPosition(position)
+                    .coerceIn(0, result.layoutInput.text.length)
+                val originalOffset = maskedNow.mask.transformedToOriginal(transformedOffset)
+                    .coerceIn(0, valueNow.text.length)
+                val selection = valueNow.selection
+                val insideSelection = !selection.collapsed && originalOffset in selection.min..selection.max
+                val effectiveValue = if (insideSelection) {
+                    valueNow
+                } else {
+                    val moved = valueNow.copy(selection = TextRange(originalOffset))
+                    lastCaret.value = originalOffset
+                    currentValueChange.value(moved)
+                    moved
+                }
+                contextMenu = contextMenuStateFor(maskedNow, effectiveValue, position)
+            },
+        )
+    }
     val taps = remember(column, readOnly) {
         Modifier
             .markdownTaps(
@@ -642,6 +682,7 @@ private fun MaskedMarkdownField(
                         column.x = null
                         tapCaret.value = null
                         lastPointerTap.value = false
+                        contextMenu = null
                     }
                     val snapped = snapListMarkerCaret(
                         next = next,
@@ -691,6 +732,7 @@ private fun MaskedMarkdownField(
                         )
                     }
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(contextTaps)
                     .then(taps)
                     .pointerHoverIcon(
                         icon = if (overTarget.value) PointerIcon.Hand else PointerIcon.Default,
@@ -751,7 +793,7 @@ private fun MaskedMarkdownField(
             masked = masked,
             value = value,
             layout = layout,
-            showFormatPopup = showFormatPopup && externalSelection == null,
+            showFormatPopup = showFormatPopup && externalSelection == null && contextMenu == null,
             onFormat = onFormat,
             onOpenLink = onOpenLink,
             onInsertLink = onInsertLink,
@@ -769,6 +811,58 @@ private fun MaskedMarkdownField(
                 }
             },
         )
+        contextMenu?.let { menuState ->
+            val copiedSelection: () -> Unit = {
+                val writer = onWriteRichClipboard
+                val wrote = writer != null && writeRichSelection(
+                    text = value.text,
+                    selection = value.selection,
+                    parser = copyParser,
+                    onWriteRichClipboard = writer,
+                )
+                if (!wrote) {
+                    val start = value.selection.min.coerceIn(0, value.text.length)
+                    val end = value.selection.max.coerceIn(start, value.text.length)
+                    if (end > start) clipboard.setText(AnnotatedString(value.text.substring(start, end)))
+                }
+            }
+            val refocus: () -> Unit = {
+                runCatching { focusRequester?.requestFocus() }
+            }
+            EditorContextMenu(
+                state = menuState,
+                readOnly = readOnly,
+                canUndo = canUndo,
+                canRedo = canRedo,
+                onAction = { action ->
+                    onFormat(action)
+                    refocus()
+                },
+                onCut = {
+                    copiedSelection()
+                    onFormat(FormatAction.InsertText(""))
+                    refocus()
+                },
+                onCopy = {
+                    copiedSelection()
+                    refocus()
+                },
+                onPaste = onPaste?.let { pasteAction ->
+                    {
+                        pasteAction()
+                        refocus()
+                    }
+                },
+                onInsertLink = onInsertLink,
+                attachActions = attachActions,
+                onCreateFileOfSelection = onCreateFileOfSelection,
+                onUndo = onUndo,
+                onRedo = onRedo,
+                onDismiss = {
+                    contextMenu = null
+                },
+            )
+        }
     }
 }
 
@@ -961,9 +1055,16 @@ fun RawMarkdownField(
     scrollState: ScrollState? = null,
     fieldTopPx: () -> Float = { 0f },
     onWriteRichClipboard: ((String, String?, String?) -> Unit)? = null,
+    document: MdDocument = MdDocument.Empty,
+    onInsertLink: (() -> Unit)? = null,
+    attachActions: AttachActions? = null,
+    onCreateFileOfSelection: (() -> Unit)? = null,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
 ) {
     val colors = VerseTheme.colors
     val copyParser = remember { MarkdownParser() }
+    val clipboard = LocalClipboardManager.current
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
     val density = LocalDensity.current
     val caretMargin = with(density) { VerseTheme.spacing.xl.toPx() }
@@ -972,6 +1073,7 @@ fun RawMarkdownField(
     val bringCaretIntoView = remember { BringIntoViewRequester() }
     val lastPointerTap = remember { mutableStateOf(false) }
     val currentValue = rememberUpdatedState(value)
+    val currentValueChange = rememberUpdatedState(onValueChange)
     val currentBackspaceAtStart = rememberUpdatedState(onBackspaceAtStart)
     val currentFormat = rememberUpdatedState(onFormat)
     val currentUndo = rememberUpdatedState(onUndo)
@@ -1040,6 +1142,33 @@ fun RawMarkdownField(
             activeMatchColor = colors.accent.copy(alpha = ActiveMatchHighlightAlpha),
         )
     }
+    var contextMenu by remember { mutableStateOf<FormatPopupState?>(null) }
+    val contextTaps = remember {
+        Modifier.markdownContextMenu(
+            layoutOf = { layout.value },
+            onRequest = request@{ position ->
+                val result = layout.value ?: return@request
+                val valueNow = currentValue.value
+                val offset = result.getOffsetForPosition(position)
+                    .coerceIn(0, result.layoutInput.text.length)
+                val selection = valueNow.selection
+                val insideSelection = !selection.collapsed && offset in selection.min..selection.max
+                val effectiveValue = if (insideSelection) {
+                    valueNow
+                } else {
+                    val moved = valueNow.copy(selection = TextRange(offset))
+                    currentValueChange.value(moved)
+                    moved
+                }
+                val doc = if (document.text == valueNow.text) {
+                    document
+                } else {
+                    copyParser.parse(valueNow.text, includeBlocks = false)
+                }
+                contextMenu = rawContextMenuStateFor(doc, effectiveValue, position)
+            },
+        )
+    }
     val highlight = remember { RevealHighlight() }
     val highlightScope = rememberCoroutineScope()
     var isFocused by remember { mutableStateOf(false) }
@@ -1102,44 +1231,49 @@ fun RawMarkdownField(
             onUpdateDropOffset?.invoke(rawDropOffset)
         }
     }
-    ListAwareImeInput(mirror = imeMirror, enabled = continueLists && !readOnly) {
-        BasicTextField(
-            value = value,
-            onValueChange = { next ->
-                imeMirror.update(next.text, next.selection.start, next.selection.end)
-                if (next.text != value.text) {
-                    lastPointerTap.value = false
-                }
-                if (imeMirror.applyingFixup) onImeFixup(next) else onValueChange(next)
-            },
-            modifier = modifier
-                .onGloballyPositioned { rawOriginInRoot = it.positionInRoot() }
-                .drawWithContent {
-                    drawContent()
-                    val offset = rawDropOffset
-                    val result = layout.value
-                    if (offset != null && result != null) {
-                        val rect = result.getCursorRect(offset.coerceIn(0, result.layoutInput.text.length))
-                        val strokePx = 2.dp.toPx()
-                        drawLine(
-                            color = colors.accent,
-                            start = Offset(rect.left, rect.top),
-                            end = Offset(rect.left, rect.bottom),
-                            strokeWidth = strokePx,
-                        )
+    Box(modifier = modifier) {
+        ListAwareImeInput(mirror = imeMirror, enabled = continueLists && !readOnly) {
+            BasicTextField(
+                value = value,
+                onValueChange = { next ->
+                    imeMirror.update(next.text, next.selection.start, next.selection.end)
+                    if (next.text != value.text) {
+                        lastPointerTap.value = false
+                        contextMenu = null
                     }
-                }
-                .testTag(VerseTestTags.EditorBody)
-                .bringIntoViewRequester(bringCaretIntoView)
-                .swallowChildBringIntoView()
-                .onFocusChanged { isFocused = it.isFocused }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        lastPointerTap.value = true
+                    if (imeMirror.applyingFixup) onImeFixup(next) else onValueChange(next)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { rawOriginInRoot = it.positionInRoot() }
+                    .drawWithContent {
+                        drawContent()
+                        val offset = rawDropOffset
+                        val result = layout.value
+                        if (offset != null && result != null) {
+                            val rect = result.getCursorRect(offset.coerceIn(0, result.layoutInput.text.length))
+                            val strokePx = 2.dp.toPx()
+                            drawLine(
+                                color = colors.accent,
+                                start = Offset(rect.left, rect.top),
+                                end = Offset(rect.left, rect.bottom),
+                                strokeWidth = strokePx,
+                            )
+                        }
                     }
-                }
-                .then(searchHighlights)
+                    .testTag(VerseTestTags.EditorBody)
+                    .bringIntoViewRequester(bringCaretIntoView)
+                    .swallowChildBringIntoView()
+                    .onFocusChanged { isFocused = it.isFocused }
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
+                            lastPointerTap.value = true
+                        }
+                    }
+                    .then(contextTaps)
+                    .then(searchHighlights)
                 .drawRevealHighlight(
                     highlight = highlight,
                     layoutOf = { layout.value },
@@ -1195,6 +1329,59 @@ fun RawMarkdownField(
             },
             readOnly = readOnly,
         )
+        }
+        contextMenu?.let { menuState ->
+            val copiedSelection: () -> Unit = {
+                val writer = onWriteRichClipboard
+                val wrote = writer != null && writeRichSelection(
+                    text = value.text,
+                    selection = value.selection,
+                    parser = copyParser,
+                    onWriteRichClipboard = writer,
+                )
+                if (!wrote) {
+                    val start = value.selection.min.coerceIn(0, value.text.length)
+                    val end = value.selection.max.coerceIn(start, value.text.length)
+                    if (end > start) clipboard.setText(AnnotatedString(value.text.substring(start, end)))
+                }
+            }
+            val refocus: () -> Unit = {
+                runCatching { focusRequester?.requestFocus() }
+            }
+            EditorContextMenu(
+                state = menuState,
+                readOnly = readOnly,
+                canUndo = canUndo,
+                canRedo = canRedo,
+                onAction = { action ->
+                    onFormat(action)
+                    refocus()
+                },
+                onCut = {
+                    copiedSelection()
+                    onFormat(FormatAction.InsertText(""))
+                    refocus()
+                },
+                onCopy = {
+                    copiedSelection()
+                    refocus()
+                },
+                onPaste = onPaste?.let { pasteAction ->
+                    {
+                        pasteAction()
+                        refocus()
+                    }
+                },
+                onInsertLink = onInsertLink,
+                attachActions = attachActions,
+                onCreateFileOfSelection = onCreateFileOfSelection,
+                onUndo = onUndo,
+                onRedo = onRedo,
+                onDismiss = {
+                    contextMenu = null
+                },
+            )
+        }
     }
 }
 
@@ -1270,6 +1457,78 @@ private fun snapListMarkerCaret(
     return next.copy(selection = TextRange(target))
 }
 
+private fun contextMenuStateFor(
+    masked: MaskedDocument,
+    value: TextFieldValue,
+    anchor: Offset,
+): FormatPopupState? {
+    val text = masked.mask.originalText
+    if (text != value.text) return null
+    val start = value.selection.min.coerceIn(0, text.length)
+    val end = value.selection.max.coerceIn(start, text.length)
+    val range = MdRange(start, end)
+    val linkEntry = masked.links.firstOrNull { start in it.range.start..it.range.end && end <= it.range.end }
+    val linkRange = inlineLinkAt(text, start) ?: linkEntry?.range
+    val parsedParts = linkRange?.let { parseLinkParts(text, it) }
+    return FormatPopupState(
+        kind = FormatPopupKind.Inline,
+        range = range,
+        anchor = Rect(anchor.x, anchor.y, anchor.x, anchor.y),
+        formats = inlineFormatsCovering(masked.styles, range),
+        headingLevel = headingLevelAt(masked.styles, range.start),
+        lineMarker = lineMarkerKindAt(text, range.start),
+        sourceText = text.substring(start, end),
+        isLink = linkRange != null,
+        linkRange = linkRange,
+        linkLabel = parsedParts?.first ?: "",
+        linkTarget = parsedParts?.second ?: linkEntry?.target,
+    )
+}
+
+private fun Modifier.markdownContextMenu(
+    layoutOf: () -> TextLayoutResult?,
+    onRequest: (Offset) -> Unit,
+): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.type != PointerEventType.Press || !event.buttons.isSecondaryPressed) continue
+            val change = event.changes.firstOrNull() ?: continue
+            if (layoutOf() != null) {
+                onRequest(change.position)
+                event.changes.forEach { it.consume() }
+            }
+        }
+    }
+}
+
+private fun rawContextMenuStateFor(
+    document: MdDocument,
+    value: TextFieldValue,
+    anchor: Offset,
+): FormatPopupState? {
+    val text = value.text
+    val start = value.selection.min.coerceIn(0, text.length)
+    val end = value.selection.max.coerceIn(start, text.length)
+    val range = MdRange(start, end)
+    val linkEntry = document.links.firstOrNull { start in it.range.start..it.range.end && end <= it.range.end }
+    val linkRange = inlineLinkAt(text, start) ?: linkEntry?.range
+    val parsedParts = linkRange?.let { parseLinkParts(text, it) }
+    return FormatPopupState(
+        kind = FormatPopupKind.Inline,
+        range = range,
+        anchor = Rect(anchor.x, anchor.y, anchor.x, anchor.y),
+        formats = inlineFormatsCovering(document.styles, range),
+        headingLevel = headingLevelAt(document.styles, range.start),
+        lineMarker = lineMarkerKindAt(text, range.start),
+        sourceText = text.substring(start, end),
+        isLink = linkRange != null,
+        linkRange = linkRange,
+        linkLabel = parsedParts?.first ?: "",
+        linkTarget = parsedParts?.second ?: linkEntry?.target,
+    )
+}
+
 private fun Modifier.markdownTaps(
     maskedOf: () -> MaskedDocument,
     layoutOf: () -> TextLayoutResult?,
@@ -1284,6 +1543,7 @@ private fun Modifier.markdownTaps(
     val slop = viewConfiguration.touchSlop
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
         column.x = null
         val layout = layoutOf() ?: return@awaitEachGesture
         val masked = maskedOf()
@@ -1521,7 +1781,7 @@ private fun plainCaretBoundsOf(
     )
 }
 
-private const val BoxSideRatio = 0.96f
+private const val BoxSideRatio = 0.768f
 private const val BoxCornerRatio = 0.28f
 private const val BoxStrokeRatio = 0.115f
 private const val BoxBaselineRatio = 0.33f
@@ -1730,8 +1990,8 @@ private fun Modifier.drawBlockDecorations(
         return@drawWithContent
     }
     val cornerPx = codeBlockCornerRadius.toPx()
-    val codeVerticalPad = 2.dp.toPx()
     val codeHorizPad = 8.dp.toPx()
+    val codeVerticalPad = codeHorizPad
     val inlinePillPadPx = 2.dp.toPx()
     val inlinePillCorner = CornerRadius(4.dp.toPx())
     val barWidthPx = 3.dp.toPx()
@@ -1941,12 +2201,13 @@ private fun Modifier.drawBlockDecorations(
         if (!block.isIndented && !headerRevealed) {
             val label = block.language.ifEmpty { "text" }
             val measured = labelCache.getOrPut(label) { measurer.measure(label, labelStyle) }
+            val labelY = top - codeVerticalPad * 0.75f + (height - measured.size.height) / 2f
             drawText(
                 textLayoutResult = measured,
                 color = labelColor,
                 topLeft = Offset(
                     x = height * CodeGutterRatio,
-                    y = top + (height - measured.size.height) / 2f,
+                    y = labelY.coerceAtLeast((top - codeVerticalPad).coerceAtLeast(0f)),
                 ),
             )
         }

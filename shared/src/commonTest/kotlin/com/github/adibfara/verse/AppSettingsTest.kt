@@ -40,6 +40,16 @@ class AppSettingsTest {
     }
 
     @Test
+    fun autoSuggestFileIconsDefaultsTrueAndRoundTrips() {
+        assertTrue(AppSettings().autoSuggestFileIcons)
+
+        val disabled = VerseJson.decodeFromString<AppSettings>(
+            VerseJson.encodeToString(AppSettings(autoSuggestFileIcons = false)),
+        )
+        assertFalse(disabled.autoSuggestFileIcons)
+    }
+
+    @Test
     fun keyBindingOverridesRoundTripThroughJson() {
         val settings = AppSettings(
             keyBindingOverrides = mapOf(

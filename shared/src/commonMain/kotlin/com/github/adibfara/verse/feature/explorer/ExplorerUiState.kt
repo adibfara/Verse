@@ -24,6 +24,8 @@ sealed interface ExplorerDialog {
         val name: String,
         val errorMessage: String? = null,
         val linkIntoActiveNote: Boolean = false,
+        val manualIcon: String? = null,
+        val iconLocked: Boolean = false,
     ) : ExplorerDialog
 
     data class NewFolder(
@@ -57,6 +59,7 @@ sealed interface ExplorerDialog {
     data class PickIcon(
         val target: FileNode,
         val currentIcon: String?,
+        val suggestedIcons: List<String> = emptyList(),
     ) : ExplorerDialog
 }
 
@@ -81,6 +84,7 @@ data class ExplorerUiState(
     val contextMenu: ContextMenuTarget? = null,
     val emptyAreaMenu: EmptyAreaMenuTarget? = null,
     val errorMessage: String? = null,
+    val infoMessage: String? = null,
     val followEnabled: Boolean = false,
     val layoutMode: ExplorerLayoutMode = ExplorerLayoutMode.Tree,
     val dualPaneFolders: List<FileNode> = emptyList(),

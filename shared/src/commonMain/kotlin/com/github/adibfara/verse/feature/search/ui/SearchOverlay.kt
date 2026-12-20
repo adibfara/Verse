@@ -46,6 +46,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -124,6 +127,7 @@ fun SearchOverlay(
 
     val keyNavigationModifier = Modifier.onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val ctrlOrMeta = (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed
         when (event.key) {
             Key.DirectionDown -> {
                 onMoveSelection(1)
@@ -133,6 +137,20 @@ fun SearchOverlay(
             Key.DirectionUp -> {
                 onMoveSelection(-1)
                 true
+            }
+
+            Key.N -> if (ctrlOrMeta) {
+                onMoveSelection(1)
+                true
+            } else {
+                false
+            }
+
+            Key.P -> if (ctrlOrMeta) {
+                onMoveSelection(-1)
+                true
+            } else {
+                false
             }
 
             Key.PageDown -> {

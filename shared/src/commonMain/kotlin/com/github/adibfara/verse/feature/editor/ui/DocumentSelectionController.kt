@@ -129,12 +129,18 @@ class DocumentSelectionRegistry {
 
     fun hitTest(container: LayoutCoordinates, point: Offset, exactOnly: Boolean = false): DocPosition? {
         if (!container.isAttached || isExcluded(container, point)) return null
+        val width = container.size.width.toFloat().coerceAtLeast(1f)
+        val height = container.size.height.toFloat().coerceAtLeast(1f)
+        val bounded = Offset(
+            x = point.x.coerceIn(0f, width),
+            y = point.y.coerceIn(0f, height),
+        )
         for ((index, entry) in texts.entries.sortedBy { it.key }) {
             val coords = entry.coords ?: continue
             val layout = entry.layout ?: continue
             val masked = entry.masked ?: continue
             if (!coords.isAttached) continue
-            val local = coords.localPositionOf(container, point)
+            val local = coords.localPositionOf(container, bounded)
             if (local.x < 0f || local.y < 0f || local.x > coords.size.width || local.y > coords.size.height) continue
             val clamped = Offset(
                 x = local.x.coerceIn(0f, coords.size.width.toFloat().coerceAtLeast(1f)),
@@ -148,11 +154,11 @@ class DocumentSelectionRegistry {
             if (!exactOnly) {
                 val tableCoords = table.coords
                 if (tableCoords != null && tableCoords.isAttached) {
-                    val local = tableCoords.localPositionOf(container, point)
+                    val local = tableCoords.localPositionOf(container, bounded)
                     if (local.x >= 0f && local.y >= 0f &&
                         local.x <= tableCoords.size.width && local.y <= tableCoords.size.height
                     ) {
-                        snapToNearestCell(container, point, index, table)?.let { return it }
+                        snapToNearestCell(container, bounded, index, table)?.let { return it }
                     }
                 }
             }
@@ -161,7 +167,7 @@ class DocumentSelectionRegistry {
                 val layout = cell.layout ?: continue
                 val masked = cell.masked ?: continue
                 if (!coords.isAttached) continue
-                val local = coords.localPositionOf(container, point)
+                val local = coords.localPositionOf(container, bounded)
                 if (local.x < 0f || local.y < 0f || local.x > coords.size.width || local.y > coords.size.height) continue
                 val clamped = Offset(
                     x = local.x.coerceIn(0f, coords.size.width.toFloat().coerceAtLeast(1f)),
@@ -174,13 +180,13 @@ class DocumentSelectionRegistry {
         }
         for ((index, coords) in embedded.entries.sortedBy { it.key }) {
             if (coords == null || !coords.isAttached) continue
-            val local = coords.localPositionOf(container, point)
+            val local = coords.localPositionOf(container, bounded)
             if (local.x < 0f || local.y < 0f || local.x > coords.size.width || local.y > coords.size.height) continue
             val edge = if (local.y < coords.size.height / 2f) BlockEdge.Start else BlockEdge.End
             return DocPosition.EmbeddedBlock(index, edge)
         }
         if (exactOnly) return null
-        return snapInGap(container, point)
+        return snapInGap(container, bounded)
     }
 
     private fun snapToNearestCell(
@@ -382,20 +388,19 @@ fun Modifier.documentDragSelection(
                                 counter = autoScrollCounter,
                             )
                         }
-                        PointerEventType.Release, PointerEventType.Exit -> {
+                        PointerEventType.Release -> {
                             if (promoted) {
                                 event.changes.forEach { it.consume() }
                             }
-                            if (event.type == PointerEventType.Release) {
-                                val settled = currentSelectionState()
-                                if (settled != null && !settled.isCrossUnit) {
-                                    currentOnSelectionChange(null)
-                                }
-                                anchorCandidate = null
-                                promoted = false
-                                dragId = null
+                            val settled = currentSelectionState()
+                            if (settled != null && !settled.isCrossUnit) {
+                                currentOnSelectionChange(null)
                             }
+                            anchorCandidate = null
+                            promoted = false
+                            dragId = null
                         }
+                        PointerEventType.Exit -> Unit
                         else -> Unit
                     }
                 }

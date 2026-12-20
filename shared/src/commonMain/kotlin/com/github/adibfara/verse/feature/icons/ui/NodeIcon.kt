@@ -14,16 +14,11 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileKind
+import com.github.adibfara.verse.feature.icons.EmojiIconPrefix
+import com.github.adibfara.verse.feature.icons.VectorIconPrefix
 
-const val EmojiIconPrefix = "emoji:"
-const val VectorIconPrefix = "vector:"
-
-fun encodeEmojiIcon(emoji: String): String = "$EmojiIconPrefix$emoji"
-
-fun encodeVectorIcon(name: String): String = "$VectorIconPrefix$name"
-
-val BuiltInVectorIcons: List<Pair<String, ImageVector>> by lazy {
-    listOf(
+private val LegacyVectorIconLookup: Map<String, ImageVector> by lazy {
+    mapOf(
         "star" to VerseIcons.Star,
         "heart" to VerseIcons.Heart,
         "bookmark" to VerseIcons.Bookmark,
@@ -43,10 +38,6 @@ val BuiltInVectorIcons: List<Pair<String, ImageVector>> by lazy {
         "camera" to VerseIcons.Camera,
         "sparkles" to VerseIcons.Sparkles,
     )
-}
-
-private val VectorIconLookup: Map<String, ImageVector> by lazy {
-    BuiltInVectorIcons.toMap()
 }
 
 @Composable
@@ -82,7 +73,7 @@ fun NodeIcon(
 
     if (customIcon != null && customIcon.startsWith(VectorIconPrefix)) {
         val vectorName = customIcon.removePrefix(VectorIconPrefix)
-        val vector = VectorIconLookup[vectorName]
+        val vector = lucideIconVectorOrNull(vectorName) ?: LegacyVectorIconLookup[vectorName]
         if (vector != null) {
             VerseIcon(
                 icon = vector,

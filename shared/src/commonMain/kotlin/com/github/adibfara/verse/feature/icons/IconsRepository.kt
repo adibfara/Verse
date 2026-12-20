@@ -16,7 +16,10 @@ import kotlinx.serialization.encodeToString
 private val IconsPath = FilePath(".icons")
 
 @Serializable
-data class IconsDocument(val icons: Map<String, String> = emptyMap())
+data class IconsDocument(
+    val icons: Map<String, String> = emptyMap(),
+    val autoAssigned: Set<String> = emptySet(),
+)
 
 class IconsRepository(
     private val fileSystem: SpaceFileSystem,
@@ -40,6 +43,14 @@ class IconsRepository(
         resolveIconsLocked()
     }
 
+    suspend fun autoAssignedPaths(): Set<FilePath> = mutex.withLock {
+        loadIfNeeded()
+        val autoIds = requireDocument().autoAssigned
+        if (autoIds.isEmpty()) return@withLock emptySet()
+        val entries = references.entries()
+        autoIds.mapNotNull { id -> entries[id] }.map(::FilePath).toSet()
+    }
+
     suspend fun setIcon(path: FilePath, icon: String?) = mutex.withLock {
         loadIfNeeded()
         val trimmed = icon?.trim()
@@ -48,9 +59,62 @@ class IconsRepository(
             return@withLock
         }
         val id = references.mintId(path)
+        val key = id.toString()
         val current = requireDocument()
-        document = current.copy(icons = current.icons + (id.toString() to trimmed))
+        document = current.copy(
+            icons = current.icons + (key to trimmed),
+            autoAssigned = current.autoAssigned - key,
+        )
         persist()
+    }
+
+    suspend fun setAutoIcon(path: FilePath, icon: String?) = mutex.withLock {
+        loadIfNeeded()
+        val trimmed = icon?.trim()
+        if (trimmed.isNullOrEmpty()) {
+            removeIconLocked(path)
+            return@withLock
+        }
+        val id = references.mintId(path)
+        val key = id.toString()
+        val current = requireDocument()
+        document = current.copy(
+            icons = current.icons + (key to trimmed),
+            autoAssigned = current.autoAssigned + key,
+        )
+        persist()
+    }
+
+    suspend fun applyAutoIcons(assignments: Map<FilePath, String>): Int = mutex.withLock {
+        loadIfNeeded()
+        if (assignments.isEmpty()) return@withLock 0
+        val current = requireDocument()
+        var icons = current.icons
+        var autoAssigned = current.autoAssigned
+        var updated = 0
+        assignments.toSortedMap(compareBy { it.value }).forEach { (path, rawIcon) ->
+            val trimmed = rawIcon.trim()
+            if (trimmed.isEmpty()) return@forEach
+            val existingId = references.idFor(path)
+            val existingKey = existingId?.toString()
+            if (existingKey != null && existingKey in icons && existingKey !in autoAssigned) {
+                return@forEach
+            }
+            val key = existingKey ?: references.mintId(path).toString()
+            if (icons[key] != trimmed) {
+                icons = icons + (key to trimmed)
+                updated++
+            }
+            if (key !in autoAssigned) {
+                autoAssigned = autoAssigned + key
+            }
+        }
+        if (icons == current.icons && autoAssigned == current.autoAssigned) {
+            return@withLock 0
+        }
+        document = current.copy(icons = icons, autoAssigned = autoAssigned)
+        persist()
+        updated
     }
 
     suspend fun removeIcon(path: FilePath) = mutex.withLock {
@@ -74,8 +138,9 @@ class IconsRepository(
         val keysToDrop = ids.map { it.toString() }.toSet()
         val current = requireDocument()
         val updated = current.icons - keysToDrop
-        if (updated.size == current.icons.size) return@withLock
-        document = current.copy(icons = updated)
+        val updatedAuto = current.autoAssigned - keysToDrop
+        if (updated == current.icons && updatedAuto == current.autoAssigned) return@withLock
+        document = current.copy(icons = updated, autoAssigned = updatedAuto)
         persist()
     }
 
@@ -83,8 +148,11 @@ class IconsRepository(
         val id = references.idFor(path) ?: return
         val key = id.toString()
         val current = requireDocument()
-        if (key !in current.icons) return
-        document = current.copy(icons = current.icons - key)
+        if (key !in current.icons && key !in current.autoAssigned) return
+        document = current.copy(
+            icons = current.icons - key,
+            autoAssigned = current.autoAssigned - key,
+        )
         persist()
     }
 

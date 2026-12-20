@@ -1,5 +1,7 @@
 package com.github.adibfara.verse.feature.icons.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,11 +14,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.VerseBottomSheet
 import com.github.adibfara.verse.core.designsystem.component.VerseButton
 import com.github.adibfara.verse.core.designsystem.component.VerseDialog
@@ -33,12 +35,14 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.VerseTextField
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.feature.icons.encodeVectorIcon
 
 private const val VectorColumns = 6
 
 @Composable
 fun IconPickerDialog(
     currentIcon: String?,
+    suggestedIcons: List<String> = emptyList(),
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -64,11 +68,11 @@ fun IconPickerDialog(
     ) {
         IconPickerContent(
             currentIcon = currentIcon,
+            suggestedIcons = suggestedIcons,
             onSelect = { selected ->
                 onSelect(selected)
                 onDismiss()
             },
-            scrollableGrid = false,
         )
     }
 }
@@ -76,6 +80,7 @@ fun IconPickerDialog(
 @Composable
 fun IconPickerBottomSheet(
     currentIcon: String?,
+    suggestedIcons: List<String> = emptyList(),
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -110,11 +115,11 @@ fun IconPickerBottomSheet(
             }
             IconPickerContent(
                 currentIcon = currentIcon,
+                suggestedIcons = suggestedIcons,
                 onSelect = { selected ->
                     onSelect(selected)
                     onDismiss()
                 },
-                scrollableGrid = true,
             )
         }
     }
@@ -123,41 +128,77 @@ fun IconPickerBottomSheet(
 @Composable
 private fun IconPickerContent(
     currentIcon: String?,
+    suggestedIcons: List<String>,
     onSelect: (String?) -> Unit,
-    scrollableGrid: Boolean,
 ) {
     val spacing = VerseTheme.spacing
     var query by remember { mutableStateOf("") }
+    val trimmedQuery = query.trim().lowercase()
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
+        if (suggestedIcons.isNotEmpty() && query.isBlank()) {
+            SuggestedIconSection(
+                suggestedIcons = suggestedIcons,
+                currentIcon = currentIcon,
+                onPick = { name -> onSelect(encodeVectorIcon(name)) },
+            )
+        }
         VerseTextField(
             value = query,
             onValueChange = { query = it },
             placeholder = "Filter icons...",
             modifier = Modifier.fillMaxWidth(),
         )
+        VectorIconGrid(
+            query = trimmedQuery,
+            currentIcon = currentIcon,
+            onPick = { name -> onSelect(encodeVectorIcon(name)) },
+        )
+    }
+}
 
-        val listModifier = if (scrollableGrid) {
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = VerseTheme.sizes.dialogMaxListHeight)
-                .verticalScroll(rememberScrollState())
-        } else {
-            Modifier.fillMaxWidth()
-        }
-
-        Column(
-            modifier = listModifier,
-            verticalArrangement = Arrangement.spacedBy(spacing.md),
-        ) {
-            VectorIconGrid(
-                query = query,
-                currentIcon = currentIcon,
-                onPick = { name -> onSelect(encodeVectorIcon(name)) },
-            )
+@Composable
+private fun SuggestedIconSection(
+    suggestedIcons: List<String>,
+    currentIcon: String?,
+    onPick: (String) -> Unit,
+) {
+    val spacing = VerseTheme.spacing
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        VerseText(
+            text = "Suggested",
+            style = VerseTheme.typography.uiLabel,
+            color = VerseTheme.colors.textMuted,
+        )
+        suggestedIcons.take(VectorColumns).chunked(VectorColumns).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                rowItems.forEach { name ->
+                    val vector = lucideIconVectorOrNull(name)
+                    if (vector != null) {
+                        VectorIconCell(
+                            name = name,
+                            icon = vector,
+                            selected = currentIcon == encodeVectorIcon(name),
+                            onClick = { onPick(name) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                repeat(VectorColumns - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
         }
     }
 }
@@ -168,12 +209,11 @@ private fun VectorIconGrid(
     currentIcon: String?,
     onPick: (String) -> Unit,
 ) {
-    val trimmedQuery = query.trim().lowercase()
-    val filtered = remember(trimmedQuery) {
-        if (trimmedQuery.isEmpty()) {
-            BuiltInVectorIcons
+    val filtered = remember(query) {
+        if (query.isEmpty()) {
+            LucideIconNames
         } else {
-            BuiltInVectorIcons.filter { (name, _) -> name.contains(trimmedQuery) }
+            LucideIconNames.filter { name -> name.contains(query) }
         }
     }
 
@@ -187,25 +227,24 @@ private fun VectorIconGrid(
         return
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs)) {
-        filtered.chunked(VectorColumns).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
-            ) {
-                rowItems.forEach { (name, vector) ->
-                    val selected = currentIcon == encodeVectorIcon(name)
-                    VectorIconCell(
-                        name = name,
-                        icon = vector,
-                        selected = selected,
-                        onClick = { onPick(name) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                repeat(VectorColumns - rowItems.size) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(VectorColumns),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = VerseTheme.sizes.dialogMaxListHeight),
+        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
+    ) {
+        items(items = filtered, key = { it }) { name ->
+            val vector = lucideIconVectorOrNull(name)
+            if (vector != null) {
+                VectorIconCell(
+                    name = name,
+                    icon = vector,
+                    selected = currentIcon == encodeVectorIcon(name),
+                    onClick = { onPick(name) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
@@ -222,17 +261,23 @@ private fun VectorIconCell(
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val colors = VerseTheme.colors
-    val background = when {
-        selected -> colors.accentSubtle
-        hovered -> colors.surfaceHover
-        else -> colors.surfaceHover.copy(alpha = 0f)
-    }
-    val borderColor = if (selected) colors.accent else colors.accent.copy(alpha = 0f)
+    val background by animateColorAsState(
+        targetValue = when {
+            selected -> colors.accentSubtle
+            hovered -> colors.surfaceHover
+            else -> colors.surfaceHover.copy(alpha = 0f)
+        },
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) colors.accent else colors.accent.copy(alpha = 0f),
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
     val tint = if (selected) colors.accent else colors.textPrimary
 
     Box(
         modifier = modifier
-            .size(40.dp)
+            .height(VerseTheme.sizes.iconButton)
             .background(background, VerseTheme.shapes.small)
             .border(VerseTheme.sizes.borderWidth, borderColor, VerseTheme.shapes.small)
             .hoverable(interactionSource)

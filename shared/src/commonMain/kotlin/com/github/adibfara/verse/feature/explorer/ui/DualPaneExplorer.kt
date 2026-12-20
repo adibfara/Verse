@@ -122,6 +122,11 @@ fun DualPaneExplorer(
                 VerseDivider()
             }
 
+            state.infoMessage?.let { message ->
+                ExplorerInfoBanner(message = message)
+                VerseDivider()
+            }
+
             if (isDesktop) {
                 val paneContent: @Composable () -> Unit = {
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

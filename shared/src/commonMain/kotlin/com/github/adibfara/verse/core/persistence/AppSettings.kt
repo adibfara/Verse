@@ -88,6 +88,7 @@ data class AppSettings(
     val liquidGlassEnabled: Boolean? = null,
     val linkPasteStyle: LinkPasteStyle = LinkPasteStyle.TitleUrl,
     val fileOpenBehavior: FileOpenBehavior = FileOpenBehavior.CurrentTab,
+    val autoSuggestFileIcons: Boolean = true,
 ) {
     val commandBindingOverrides: Map<CommandId, KeyBinding?>
         get() = keyBindingOverrides.mapKeys { (id, _) -> CommandId(id) }

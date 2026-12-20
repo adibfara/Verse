@@ -131,6 +131,7 @@ fun DesktopShell(
     onEditorPaste: (() -> Unit)? = null,
     tableCellPasteSupport: TableCellPasteSupport? = null,
     platformClipboard: PlatformClipboard? = null,
+    onCreateFileOfSelection: (() -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     val motion = VerseTheme.motion
@@ -335,6 +336,7 @@ fun DesktopShell(
                         dragPointerInRoot = if (dropHighlighted) dragPointerInRoot else null,
                         onUpdateDropOffset = { dropOffset = it },
                         platformClipboard = platformClipboard,
+                        onCreateFileOfSelection = onCreateFileOfSelection,
                     )
                     if (!editorState.hasFile) {
                         Box(
@@ -368,6 +370,7 @@ fun DesktopShell(
                         editorState.kind.isEditable &&
                         !editorState.isLocked &&
                         target.node.path != editorState.path,
+                autoSuggestFileIcons = appState.settings.autoSuggestFileIcons,
             )
         }
 
@@ -382,6 +385,7 @@ fun DesktopShell(
             ExplorerDialogHost(
                 dialog = dialog,
                 onEvent = onExplorerEvent,
+                autoSuggestFileIcons = appState.settings.autoSuggestFileIcons,
             )
         }
 

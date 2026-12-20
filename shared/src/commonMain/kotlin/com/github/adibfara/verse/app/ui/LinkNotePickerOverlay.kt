@@ -44,6 +44,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -195,6 +198,7 @@ fun LinkNotePickerOverlay(
                     )
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        val ctrlOrMeta = (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed
                         when (event.key) {
                             Key.DirectionDown -> {
                                 moveSelection(1)
@@ -204,6 +208,20 @@ fun LinkNotePickerOverlay(
                             Key.DirectionUp -> {
                                 moveSelection(-1)
                                 true
+                            }
+
+                            Key.N -> if (ctrlOrMeta) {
+                                moveSelection(1)
+                                true
+                            } else {
+                                false
+                            }
+
+                            Key.P -> if (ctrlOrMeta) {
+                                moveSelection(-1)
+                                true
+                            } else {
+                                false
                             }
 
                             Key.Enter -> {

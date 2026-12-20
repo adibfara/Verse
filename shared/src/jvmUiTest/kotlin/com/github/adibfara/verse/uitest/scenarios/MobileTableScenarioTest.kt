@@ -37,9 +37,11 @@ class MobileTableScenarioTest {
         uiTest.onNodeWithTag(VerseTestTags.MobileBottomBar).assertIsDisplayed()
         step("01-initial-empty")
 
-        tapContentDescription("Attach")
+        tapEditor()
+        assertKeyboardOpen(true)
+        tapToolbar("Insert table")
         settle(150L)
-        tapText("New table")
+        closeKeyboard()
         settle(150L)
 
         uiTest.onNodeWithTag(VerseTestTags.TableBlock).assertIsDisplayed()

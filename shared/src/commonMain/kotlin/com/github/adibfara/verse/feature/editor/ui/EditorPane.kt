@@ -177,6 +177,7 @@ fun EditorPane(
     onInsertLink: (() -> Unit)? = null,
     onLongPressLink: ((String) -> Unit)? = null,
     platformClipboard: PlatformClipboard? = null,
+    onCreateFileOfSelection: (() -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     var findState by remember(state.path) { mutableStateOf<FindReplaceUiState?>(null) }
@@ -521,6 +522,8 @@ fun EditorPane(
                                 onInsertLink = attachActions?.onLinkNote,
                                 onLongPressLink = onLongPressLink,
                                 platformClipboard = platformClipboard,
+                                attachActions = attachActions,
+                                onCreateFileOfSelection = onCreateFileOfSelection,
                             )
                         }
                     }
@@ -759,6 +762,8 @@ private fun EditorContent(
     onInsertLink: (() -> Unit)? = null,
     onLongPressLink: ((String) -> Unit)? = null,
     platformClipboard: PlatformClipboard? = null,
+    attachActions: AttachActions? = null,
+    onCreateFileOfSelection: (() -> Unit)? = null,
 ) {
     val path = state.path
     val scrollState = remember(path) {
@@ -961,6 +966,10 @@ private fun EditorContent(
                             onInsertLink = onInsertLink,
                             onLongPressLink = onLongPressLink,
                             onWriteRichClipboard = writeRichClipboard,
+                            attachActions = attachActions,
+                            onCreateFileOfSelection = onCreateFileOfSelection,
+                            canUndo = state.canUndo && !readOnly,
+                            canRedo = state.canRedo && !readOnly,
                         )
                     } else {
                         val fullText = state.value.text
@@ -1314,6 +1323,10 @@ private fun EditorContent(
                                         onInsertLink = onInsertLink,
                                         onLongPressLink = onLongPressLink,
                                         onWriteRichClipboard = writeRichClipboard,
+                                        attachActions = attachActions,
+                                        onCreateFileOfSelection = onCreateFileOfSelection,
+                                        canUndo = state.canUndo && !readOnly,
+                                        canRedo = state.canRedo && !readOnly,
                                     )
                                 }
 
@@ -1438,6 +1451,12 @@ private fun EditorContent(
                         scrollState = scrollState,
                         fieldTopPx = { rawFieldTopPx.floatValue },
                         onWriteRichClipboard = if (state.kind == FileKind.Markdown) writeRichClipboard else null,
+                        document = state.document,
+                        onInsertLink = onInsertLink,
+                        attachActions = attachActions,
+                        onCreateFileOfSelection = onCreateFileOfSelection,
+                        canUndo = state.canUndo && !readOnly,
+                        canRedo = state.canRedo && !readOnly,
                     )
                 }
             }
@@ -1597,6 +1616,7 @@ private fun PersistentFormatToolbar(
         VerseIconButton(
             icon = VerseIcons.Undo,
             contentDescription = "Undo",
+            tooltip = "Undo",
             focusable = false,
             enabled = state.canUndo && !state.isLocked,
             onClick = onUndo,
@@ -1604,6 +1624,7 @@ private fun PersistentFormatToolbar(
         VerseIconButton(
             icon = VerseIcons.Redo,
             contentDescription = "Redo",
+            tooltip = "Redo",
             focusable = false,
             enabled = state.canRedo && !state.isLocked,
             onClick = onRedo,
@@ -1669,6 +1690,7 @@ private fun MobileFormatToolbar(
         VerseIconButton(
             icon = VerseIcons.Undo,
             contentDescription = "Undo",
+            tooltip = "Undo",
             focusable = false,
             enabled = state.canUndo && !state.isLocked,
             onClick = onUndo,
@@ -1676,6 +1698,7 @@ private fun MobileFormatToolbar(
         VerseIconButton(
             icon = VerseIcons.Redo,
             contentDescription = "Redo",
+            tooltip = "Redo",
             focusable = false,
             enabled = state.canRedo && !state.isLocked,
             onClick = onRedo,
@@ -1699,12 +1722,14 @@ private fun MobileFormatToolbar(
                     VerseIconButton(
                         icon = VerseIcons.Paperclip,
                         contentDescription = "Attach",
+                        tooltip = "Attach note or image",
                         onClick = openAttach,
                     )
                 }
                 VerseIconButton(
                     icon = VerseIcons.Heading,
                     contentDescription = "Heading",
+                    tooltip = "Heading",
                     selected = currentHeadingLevel > 0,
                     focusable = false,
                     onClick = { onFormat(FormatAction.SetHeading(caretOffset, nextHeadingLevel)) },
@@ -1712,6 +1737,7 @@ private fun MobileFormatToolbar(
                 VerseIconButton(
                     icon = VerseIcons.CheckSquare,
                     contentDescription = "Checklist",
+                    tooltip = "Checklist",
                     selected = currentLineMarker == LineMarkerKind.Task,
                     focusable = false,
                     onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Task)) },
@@ -1719,6 +1745,7 @@ private fun MobileFormatToolbar(
                 VerseIconButton(
                     icon = VerseIcons.ListBullet,
                     contentDescription = "Bulleted list",
+                    tooltip = "Bulleted list",
                     selected = currentLineMarker == LineMarkerKind.Bullet,
                     focusable = false,
                     onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Bullet)) },
@@ -1726,6 +1753,7 @@ private fun MobileFormatToolbar(
                 VerseIconButton(
                     icon = VerseIcons.ListOrdered,
                     contentDescription = "Numbered list",
+                    tooltip = "Numbered list",
                     selected = currentLineMarker == LineMarkerKind.Ordered,
                     focusable = false,
                     onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Ordered)) },
@@ -1733,18 +1761,21 @@ private fun MobileFormatToolbar(
                 VerseIconButton(
                     icon = VerseIcons.IndentIncrease,
                     contentDescription = "Indent",
+                    tooltip = "Indent",
                     focusable = false,
                     onClick = { onFormat(FormatAction.Indent(outdent = false)) },
                 )
                 VerseIconButton(
                     icon = VerseIcons.IndentDecrease,
                     contentDescription = "Outdent",
+                    tooltip = "Outdent",
                     focusable = false,
                     onClick = { onFormat(FormatAction.Indent(outdent = true)) },
                 )
                 VerseIconButton(
                     icon = VerseIcons.Table,
                     contentDescription = "Insert table",
+                    tooltip = "Insert table",
                     focusable = false,
                     onClick = { onFormat(FormatAction.InsertTable()) },
                 )
@@ -1828,6 +1859,7 @@ private fun FormatToolbarButtons(
     VerseIconButton(
         icon = VerseIcons.ListBullet,
         contentDescription = "Bulleted list",
+        tooltip = "Bulleted list",
         selected = currentLineMarker == LineMarkerKind.Bullet,
         focusable = false,
         onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Bullet)) },
@@ -1835,6 +1867,7 @@ private fun FormatToolbarButtons(
     VerseIconButton(
         icon = VerseIcons.CheckSquare,
         contentDescription = "Checklist",
+        tooltip = "Checklist",
         selected = currentLineMarker == LineMarkerKind.Task,
         focusable = false,
         onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Task)) },
@@ -1842,6 +1875,7 @@ private fun FormatToolbarButtons(
     VerseIconButton(
         icon = VerseIcons.ListOrdered,
         contentDescription = "Numbered list",
+        tooltip = "Numbered list",
         selected = currentLineMarker == LineMarkerKind.Ordered,
         focusable = false,
         onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Ordered)) },
@@ -1849,6 +1883,7 @@ private fun FormatToolbarButtons(
     VerseIconButton(
         icon = VerseIcons.Table,
         contentDescription = "Insert table",
+        tooltip = "Insert table",
         focusable = false,
         onClick = { onFormat(FormatAction.InsertTable()) },
     )

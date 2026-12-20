@@ -245,30 +245,6 @@ private fun AttachMenuSteps(
                             }
                         },
                     )
-                    AttachOptionRow(
-                        icon = VerseIcons.Link,
-                        title = "New link",
-                        subtitle = "Link a note, file, or web URL",
-                        index = 2,
-                        staggered = staggered,
-                        onClick = {
-                            onDismiss()
-                            actions.onLinkNote()
-                        },
-                    )
-                    actions.onInsertTable?.let { insertTable ->
-                        AttachOptionRow(
-                            icon = VerseIcons.Table,
-                            title = "New table",
-                            subtitle = "Insert an editable table",
-                            index = 3,
-                            staggered = staggered,
-                            onClick = {
-                                onDismiss()
-                                insertTable()
-                            },
-                        )
-                    }
                 }
             }
 

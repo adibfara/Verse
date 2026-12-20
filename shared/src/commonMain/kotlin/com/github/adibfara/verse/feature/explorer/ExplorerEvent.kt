@@ -88,6 +88,10 @@ sealed interface ExplorerEvent {
 
     data class SetNodeIcon(val path: FilePath, val icon: String?) : ExplorerEvent
 
+    data class DialogIconSelected(val icon: String?) : ExplorerEvent
+
+    data class AutoAssignIcons(val node: FileNode) : ExplorerEvent
+
     data class CopyFile(val node: FileNode) : ExplorerEvent
 }
 

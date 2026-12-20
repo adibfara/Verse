@@ -1253,6 +1253,12 @@ private fun buildDecorations(
     return decorations
 }
 
+private fun isEmptyBoldRule(text: String, range: MdRange): Boolean {
+    val start = range.start.coerceIn(0, text.length)
+    val end = range.end.coerceIn(start, text.length)
+    return text.substring(start, end).trim() == "****"
+}
+
 private fun leadingSpaceCount(text: String, lineStart: Int, lineEnd: Int): Int {
     var pos = lineStart
     while (pos < lineEnd && text[pos] == ' ') pos++
@@ -2336,8 +2342,11 @@ private class StyleCollector(
             }
 
             MarkdownTokenTypes.HORIZONTAL_RULE -> {
-                rules.add(node.range())
-                markers.add(node.range())
+                val range = node.range()
+                if (!isEmptyBoldRule(source, range)) {
+                    rules.add(range)
+                    markers.add(range)
+                }
             }
 
             GFMElementTypes.TABLE -> collectTable(node)
