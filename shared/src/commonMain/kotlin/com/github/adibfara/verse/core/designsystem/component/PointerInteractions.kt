@@ -15,6 +15,12 @@ expect fun Modifier.onBackgroundSecondaryClick(key: Any?, onClick: (Offset) -> U
 expect fun Modifier.onTertiaryClick(key: Any?, onClick: () -> Unit): Modifier
 
 @Composable
+expect fun Modifier.middleClickAutoScroll(
+    key: Any?,
+    onScrollBy: suspend (Float) -> Unit,
+): Modifier
+
+@Composable
 expect fun Modifier.itemActions(
     key: Any?,
     interactionSource: MutableInteractionSource,

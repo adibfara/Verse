@@ -17,6 +17,8 @@ object IconSuggestionEngine {
     private const val MaxPrefixBonus = 10
     private const val MinimumScore = 15
     private const val MinimumPrefixLength = 3
+    private const val NamePrefixScore = 40
+    private const val NameContainsScore = 20
 
     private val StopWords = setOf(
         "the",
@@ -311,6 +313,41 @@ object IconSuggestionEngine {
         if (limit <= 0) return emptyList()
         val tokens = tokenize(fileName)
         val canonicalBase = canonicalize(stripExtension(fileName))
+        return rankedScores(scoreTokens(tokens, canonicalBase))
+            .take(limit)
+            .map { (icon, score) -> IconSuggestion(icon = icon, score = score) }
+    }
+
+    fun search(query: String, limit: Int = Int.MAX_VALUE): List<String> {
+        if (limit <= 0) return emptyList()
+        val trimmed = query.trim().lowercase()
+        if (trimmed.isEmpty()) return emptyList()
+        val tokens = tokenize(trimmed)
+        val canonicalBase = canonicalize(stripExtension(trimmed))
+        val scores = scoreTokens(tokens, canonicalBase)
+        val nameQuery = canonicalize(trimmed)
+        if (nameQuery.isNotEmpty()) {
+            LucideIconCatalog.icons.keys.forEach { name ->
+                val nameScore = when {
+                    name == nameQuery -> ExactNameScore
+                    name.startsWith(nameQuery) -> NamePrefixScore
+                    name.contains(nameQuery) -> NameContainsScore
+                    else -> 0
+                }
+                if (nameScore > 0) offer(scores, name, nameScore)
+            }
+        }
+        return rankedScores(scores).map { (icon, _) -> icon }.take(limit)
+    }
+
+    fun bestMatch(fileName: String): String? = suggest(fileName, limit = 1).firstOrNull()?.icon
+
+    fun defaultIconFor(fileName: String): String {
+        val extension = fileName.substringAfterLast('.', "").lowercase()
+        return if (FileKind.fromExtension(extension) == FileKind.Image) "image" else "file-text"
+    }
+
+    private fun scoreTokens(tokens: List<String>, canonicalBase: String): MutableMap<String, Int> {
         val allTokenVariants = tokens.flatMap(::tokenVariants).toSet()
         val scores = mutableMapOf<String, Int>()
 
@@ -344,25 +381,19 @@ object IconSuggestionEngine {
             }
             tokenScores.forEach { (icon, score) -> addScore(scores, icon, score) }
         }
+        return scores
+    }
 
-        return scores.asSequence()
+    private fun rankedScores(scores: Map<String, Int>): List<Pair<String, Int>> =
+        scores.asSequence()
             .filter { (_, score) -> score >= MinimumScore }
             .sortedWith(
                 compareByDescending<Map.Entry<String, Int>> { it.value }
                     .thenBy { categoryRank(it.key) }
                     .thenBy { it.key },
             )
-            .take(limit)
-            .map { (icon, score) -> IconSuggestion(icon = icon, score = score) }
+            .map { (icon, score) -> icon to score }
             .toList()
-    }
-
-    fun bestMatch(fileName: String): String? = suggest(fileName, limit = 1).firstOrNull()?.icon
-
-    fun defaultIconFor(fileName: String): String {
-        val extension = fileName.substringAfterLast('.', "").lowercase()
-        return if (FileKind.fromExtension(extension) == FileKind.Image) "image" else "file-text"
-    }
 
     private fun addScore(scores: MutableMap<String, Int>, icon: String, score: Int) {
         if (score <= 0 || icon !in LucideIconCatalog.icons) return

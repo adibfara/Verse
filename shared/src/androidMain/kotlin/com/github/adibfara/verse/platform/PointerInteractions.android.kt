@@ -22,6 +22,12 @@ actual fun Modifier.onBackgroundSecondaryClick(key: Any?, onClick: (Offset) -> U
 actual fun Modifier.onTertiaryClick(key: Any?, onClick: () -> Unit): Modifier = this
 
 @Composable
+actual fun Modifier.middleClickAutoScroll(
+    key: Any?,
+    onScrollBy: suspend (Float) -> Unit,
+): Modifier = this
+
+@Composable
 actual fun Modifier.itemActions(
     key: Any?,
     interactionSource: MutableInteractionSource,

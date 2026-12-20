@@ -6,6 +6,7 @@ import com.github.adibfara.verse.app.StartupPreloader
 import com.github.adibfara.verse.core.common.Debouncer
 import com.github.adibfara.verse.core.common.DispatcherProvider
 import com.github.adibfara.verse.core.filesystem.SpaceFileSystem
+import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
@@ -23,7 +24,14 @@ import com.github.adibfara.verse.feature.explorer.usecase.DeleteNode
 import com.github.adibfara.verse.feature.explorer.usecase.MoveNode
 import com.github.adibfara.verse.feature.explorer.usecase.NameValidation
 import com.github.adibfara.verse.feature.explorer.usecase.RenameNode
+import com.github.adibfara.verse.feature.explorer.usecase.ensureNoteDirectoryPath
+import com.github.adibfara.verse.feature.explorer.usecase.filterNoteFolderOptions
+import com.github.adibfara.verse.feature.explorer.usecase.noteFileName
+import com.github.adibfara.verse.feature.explorer.usecase.noteFolderOptions
+import com.github.adibfara.verse.feature.explorer.usecase.resolveNoteFolder
+import com.github.adibfara.verse.feature.explorer.usecase.stripNoteFolder
 import com.github.adibfara.verse.feature.explorer.usecase.validateName
+import com.github.adibfara.verse.feature.explorer.usecase.validateNoteName
 import com.github.adibfara.verse.feature.icons.AutoAssignIcons
 import com.github.adibfara.verse.feature.icons.IconSuggestionEngine
 import com.github.adibfara.verse.feature.icons.encodeVectorIcon
@@ -82,9 +90,6 @@ class ExplorerViewModel(
     private val favorites
         get() = spaceRepository.current.value?.favorites
 
-    private val locked
-        get() = spaceRepository.current.value?.locked
-
     private val icons
         get() = spaceRepository.current.value?.icons
 
@@ -131,7 +136,6 @@ class ExplorerViewModel(
                     }
                     coroutineScope {
                         launch { refreshFavoritedPaths() }
-                        launch { refreshLockedPaths() }
                         launch { refreshCustomIcons() }
                     }
                     autoAssignIconsOnFirstOpen()
@@ -147,13 +151,6 @@ class ExplorerViewModel(
                     if (favoritesJob != null || mutableState.value.favoritesFilterEnabled) {
                         loadFavorites()
                     }
-                }
-        }
-        viewModelScope.launch {
-            spaceRepository.current
-                .flatMapLatest { opened -> opened?.locked?.paths ?: flowOf(emptySet()) }
-                .collect { paths ->
-                    mutableState.value = mutableState.value.copy(lockedPaths = paths)
                 }
         }
         viewModelScope.launch {
@@ -211,16 +208,19 @@ class ExplorerViewModel(
 
             is ExplorerEvent.ChangeSortOrder -> changeSortOrder(event.order)
             ExplorerEvent.CollapseAll -> collapseAll()
-            is ExplorerEvent.RequestNewNote -> openDialog(
-                ExplorerDialog.NewNote(parent = resolveParent(event.parent), name = "Untitled"),
+            is ExplorerEvent.RequestNewNote -> requestNewNote(event.parent)
+
+            is ExplorerEvent.RequestNewNoteFromSelection -> requestNewNote(
+                requestedParent = event.parent,
+                name = event.name,
+                content = event.content,
+                sourcePath = event.sourcePath,
+                range = event.range,
             )
 
-            is ExplorerEvent.RequestNewLinkedNote -> openDialog(
-                ExplorerDialog.NewNote(
-                    parent = resolveParent(event.parent),
-                    name = "Untitled",
-                    linkIntoActiveNote = true,
-                ),
+            is ExplorerEvent.RequestNewLinkedNote -> requestNewNote(
+                requestedParent = event.parent,
+                linkIntoActiveNote = true,
             )
 
             is ExplorerEvent.RequestNewFolder -> requestNewFolder(event.parent)
@@ -233,6 +233,7 @@ class ExplorerViewModel(
                     } else {
                         event.node.path.nameWithoutExtension
                     },
+                    initialIcon = mutableState.value.customIcons[event.node.path],
                 ),
             )
 
@@ -285,7 +286,11 @@ class ExplorerViewModel(
             is ExplorerEvent.RequestPickIcon -> requestPickIcon(event.node)
 
             is ExplorerEvent.SetNodeIcon -> setNodeIcon(event.path, event.icon)
-            is ExplorerEvent.DialogIconSelected -> updateNewNoteIcon(event.icon)
+            is ExplorerEvent.DialogIconSelected -> updateDialogIcon(event.icon)
+            ExplorerEvent.ToggleNewNoteFolderPicker -> toggleNewNoteFolderPicker()
+            is ExplorerEvent.NewNoteFolderQueryChanged -> updateNewNoteFolderQuery(event.query)
+            is ExplorerEvent.NewNoteFolderHighlighted -> updateNewNoteFolderHighlighted(event.path)
+            is ExplorerEvent.NewNoteFolderSelected -> selectNewNoteFolder(event.path)
             is ExplorerEvent.AutoAssignIcons -> autoAssignIcons(event.node)
             is ExplorerEvent.CopyFile -> copyFile(event.node)
         }
@@ -418,13 +423,6 @@ class ExplorerViewModel(
         }
     }
 
-    private fun refreshLockedPaths() {
-        viewModelScope.launch {
-            val paths = locked?.lockedPaths() ?: emptySet()
-            mutableState.value = mutableState.value.copy(lockedPaths = paths)
-        }
-    }
-
     private fun refreshCustomIcons() {
         viewModelScope.launch {
             val loaded = icons?.allIcons() ?: emptyMap()
@@ -458,15 +456,26 @@ class ExplorerViewModel(
         viewModelScope.launch { repository.setIcon(path, icon) }
     }
 
-    private fun updateNewNoteIcon(icon: String?) {
-        val current = mutableState.value.dialog as? ExplorerDialog.NewNote ?: return
-        mutableState.value = mutableState.value.copy(
-            dialog = current.copy(
-                manualIcon = icon,
-                iconLocked = true,
-                errorMessage = null,
-            ),
-        )
+    private fun updateDialogIcon(icon: String?) {
+        when (val current = mutableState.value.dialog) {
+            is ExplorerDialog.NewNote -> mutableState.value = mutableState.value.copy(
+                dialog = current.copy(
+                    manualIcon = icon,
+                    iconLocked = true,
+                    errorMessage = null,
+                ),
+            )
+
+            is ExplorerDialog.Rename -> mutableState.value = mutableState.value.copy(
+                dialog = current.copy(
+                    selectedIcon = icon,
+                    iconChanged = true,
+                    errorMessage = null,
+                ),
+            )
+
+            else -> Unit
+        }
     }
 
     private suspend fun applyCreatedIcon(path: FilePath, dialog: ExplorerDialog.NewNote) {
@@ -770,6 +779,91 @@ class ExplorerViewModel(
         )
     }
 
+    private fun requestNewNote(
+        requestedParent: FilePath?,
+        name: String = "Untitled",
+        linkIntoActiveNote: Boolean = false,
+        content: String? = null,
+        sourcePath: FilePath? = null,
+        range: MdRange? = null,
+    ) {
+        val initialParent = resolveParent(requestedParent)
+        openDialog(
+            ExplorerDialog.NewNote(
+                parent = initialParent,
+                name = name,
+                linkIntoActiveNote = linkIntoActiveNote,
+                content = content,
+                selectionSourcePath = sourcePath,
+                selectionRange = range,
+            ),
+        )
+        viewModelScope.launch {
+            val folders = listAllFoldersWithRoot()
+            val current = mutableState.value.dialog as? ExplorerDialog.NewNote ?: return@launch
+            mutableState.value = mutableState.value.copy(
+                dialog = current.copy(
+                    availableFolders = folders,
+                    folderHighlighted = current.folderHighlighted
+                        ?: resolveNoteFolder(current.parent, current.name),
+                ),
+            )
+        }
+    }
+
+    private fun toggleNewNoteFolderPicker() {
+        val current = mutableState.value.dialog as? ExplorerDialog.NewNote ?: return
+        val opening = !current.pickingFolder
+        val effectiveFolder = resolveNoteFolder(current.parent, current.name)
+        mutableState.value = mutableState.value.copy(
+            dialog = current.copy(
+                pickingFolder = opening,
+                folderQuery = "",
+                folderHighlighted = if (opening) effectiveFolder else null,
+            ),
+        )
+    }
+
+    private fun updateNewNoteFolderQuery(query: String) {
+        val current = mutableState.value.dialog as? ExplorerDialog.NewNote ?: return
+        val effectiveFolder = resolveNoteFolder(current.parent, current.name)
+        val options = noteFolderOptions(current.availableFolders, effectiveFolder)
+        val filtered = filterNoteFolderOptions(options, query)
+        val highlighted = if (query.isBlank()) {
+            effectiveFolder
+        } else {
+            filtered.firstOrNull { it.folder.path == effectiveFolder }?.folder?.path
+                ?: filtered.firstOrNull()?.folder?.path
+        }
+        mutableState.value = mutableState.value.copy(
+            dialog = current.copy(
+                folderQuery = query,
+                folderHighlighted = highlighted,
+            ),
+        )
+    }
+
+    private fun updateNewNoteFolderHighlighted(path: FilePath?) {
+        val current = mutableState.value.dialog as? ExplorerDialog.NewNote ?: return
+        mutableState.value = mutableState.value.copy(
+            dialog = current.copy(folderHighlighted = path),
+        )
+    }
+
+    private fun selectNewNoteFolder(path: FilePath) {
+        val current = mutableState.value.dialog as? ExplorerDialog.NewNote ?: return
+        mutableState.value = mutableState.value.copy(
+            dialog = current.copy(
+                parent = path,
+                name = stripNoteFolder(current.name),
+                pickingFolder = false,
+                folderQuery = "",
+                folderHighlighted = null,
+                errorMessage = null,
+            ),
+        )
+    }
+
     private fun requestNewFolder(requestedParent: FilePath?) {
         val initialParent = resolveParent(requestedParent)
         openDialog(
@@ -820,6 +914,9 @@ class ExplorerViewModel(
     private suspend fun listAllFoldersWithRoot(): List<FileNode> {
         val target = fileSystem ?: return emptyList()
         val folders = runCatching { target.listDirectoriesRecursively() }.getOrElse { emptyList() }
+            .filterNot { it.path.isRoot }
+            .distinctBy { it.path.value }
+            .sortedBy { it.path.value.lowercase() }
         val root = spaceRootNode(spaceRepository.current.value?.space?.name.orEmpty())
         return listOf(root) + folders
     }
@@ -877,23 +974,7 @@ class ExplorerViewModel(
     private fun confirmDialog() {
         val dialog = mutableState.value.dialog ?: return
         when (dialog) {
-            is ExplorerDialog.NewNote -> confirmNamed(dialog.name) { target, name ->
-                val created = CreateNote(target)(dialog.parent, name)
-                applyCreatedIcon(created, dialog)
-                expanded.add(dialog.parent)
-                loadDirectory(dialog.parent)
-                persistExpanded()
-                rebuildRows()
-                refreshDualPaneIfActive()
-                findNode(created)?.let { node ->
-                    val action = if (dialog.linkIntoActiveNote) {
-                        ExplorerAction.LinkedNoteCreated(node)
-                    } else {
-                        ExplorerAction.OpenFile(node, focusContent = true)
-                    }
-                    mutableActions.tryEmit(action)
-                }
-            }
+            is ExplorerDialog.NewNote -> confirmNewNote(dialog)
 
             is ExplorerDialog.NewFolder -> confirmNamed(dialog.name) { target, name ->
                 CreateFolder(target)(dialog.parent, name)
@@ -914,6 +995,9 @@ class ExplorerViewModel(
                     return@confirmNamed
                 }
                 val renamed = RenameNode(target)(dialog.target, name)
+                if (dialog.iconChanged) {
+                    icons?.setIcon(renamed, dialog.selectedIcon?.let(::encodeVectorIcon))
+                }
                 if (dialog.target.isDirectory) {
                     val wasExpanded = dialog.target.path in expanded
                     pruneDirectoryTree(dialog.target.path)
@@ -966,6 +1050,52 @@ class ExplorerViewModel(
             }
 
             is ExplorerDialog.PickIcon -> Unit
+        }
+    }
+
+    private fun confirmNewNote(dialog: ExplorerDialog.NewNote) {
+        when (val validation = validateNoteName(dialog.name)) {
+            is NameValidation.Invalid -> showDialogError(validation.reason)
+            NameValidation.Valid -> runOperation {
+                val target = fileSystem ?: return@runOperation
+                val folder = resolveNoteFolder(dialog.parent, dialog.name)
+                ensureNoteDirectoryPath(target, folder)
+                val created = CreateNote(target)(folder, noteFileName(dialog.name))
+                dialog.content?.let { target.writeText(created, it) }
+                applyCreatedIcon(created, dialog)
+                val foldersToLoad = generateSequence(folder) { it.parent }
+                    .filterNotNull()
+                    .toList()
+                    .reversed()
+                foldersToLoad.forEach { path ->
+                    if (!path.isRoot) expanded.add(path)
+                    loadDirectory(path)
+                }
+                persistExpanded()
+                rebuildRows()
+                refreshDualPaneIfActive()
+                val node = findNode(created) ?: FileNode(
+                    path = created,
+                    name = created.name,
+                    isDirectory = false,
+                    kind = FileKind.Markdown,
+                    lastModified = 0L,
+                    size = dialog.content?.length?.toLong() ?: 0L,
+                )
+                val action = when {
+                    dialog.selectionSourcePath != null && dialog.selectionRange != null ->
+                        ExplorerAction.NoteCreatedFromSelection(
+                            node = node,
+                            sourcePath = dialog.selectionSourcePath,
+                            range = dialog.selectionRange,
+                        )
+
+                    dialog.linkIntoActiveNote -> ExplorerAction.LinkedNoteCreated(node)
+                    else -> ExplorerAction.OpenFile(node, focusContent = true)
+                }
+                mutableState.value = mutableState.value.copy(dialog = null)
+                mutableActions.tryEmit(action)
+            }
         }
     }
 

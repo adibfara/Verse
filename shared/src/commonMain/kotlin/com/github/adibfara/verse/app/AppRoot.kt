@@ -30,8 +30,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.adibfara.verse.app.di.AppLifecycleFlusher
-import com.github.adibfara.verse.app.ui.CreateFileFromSelectionDialog
-import com.github.adibfara.verse.app.ui.CreateFileFromSelectionDialogState
 import com.github.adibfara.verse.app.ui.DesktopShell
 import com.github.adibfara.verse.app.ui.LinkNotePickerOverlay
 import com.github.adibfara.verse.app.ui.MobileShell
@@ -98,9 +96,6 @@ import com.github.adibfara.verse.feature.editor.ui.TableCellPasteSupport
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerViewModel
 import com.github.adibfara.verse.feature.explorer.usecase.CreateNote
-import com.github.adibfara.verse.feature.explorer.usecase.NameValidation
-import com.github.adibfara.verse.feature.explorer.usecase.validateName
-import com.github.adibfara.verse.feature.explorer.usecase.withMarkdownExtension
 import com.github.adibfara.verse.feature.icons.ui.IconPickerBottomSheet
 import com.github.adibfara.verse.feature.icons.ui.IconPickerDialog
 import com.github.adibfara.verse.feature.search.SearchAction
@@ -347,8 +342,6 @@ private fun WorkspaceScreen(
     var shareSheetVisible by remember { mutableStateOf(false) }
     var isExportingPdf by remember { mutableStateOf(false) }
     var editorIconPickerVisible by remember { mutableStateOf(false) }
-    var createFileRequest by remember { mutableStateOf<CreateFileFromSelectionRequest?>(null) }
-    var createFileDraft by remember { mutableStateOf<CreateFileFromSelectionDialogState?>(null) }
 
     val explorerState by explorerViewModel.state.collectAsStateWithLifecycle()
     val tabsState by tabsViewModel.state.collectAsStateWithLifecycle()
@@ -785,62 +778,15 @@ private fun WorkspaceScreen(
             val end = value.selection.max.coerceIn(start, value.text.length)
             if (end > start) {
                 val content = value.text.substring(start, end)
-                val parent = sourcePath.parent
-                createFileRequest = CreateFileFromSelectionRequest(
-                    sourcePath = sourcePath,
-                    range = MdRange(start, end),
-                    content = content,
+                explorerViewModel.onEvent(
+                    ExplorerEvent.RequestNewNoteFromSelection(
+                        parent = sourcePath.parent,
+                        name = suggestedFileNameForSelection(content),
+                        content = content,
+                        sourcePath = sourcePath,
+                        range = MdRange(start, end),
+                    ),
                 )
-                createFileDraft = CreateFileFromSelectionDialogState(
-                    name = suggestedFileNameForSelection(content),
-                    path = if (parent != null && !parent.isRoot) parent.value else "",
-                )
-            }
-        }
-    }
-
-    val onConfirmCreateFile: () -> Unit = confirm@{
-        val draft = createFileDraft ?: return@confirm
-        val request = createFileRequest ?: return@confirm
-        val nameValidation = validateName(draft.name)
-        if (nameValidation is NameValidation.Invalid) {
-            createFileDraft = draft.copy(errorMessage = nameValidation.reason)
-            return@confirm
-        }
-        val folder = parseFolderPath(draft.path)
-        if (folder == null) {
-            createFileDraft = draft.copy(errorMessage = "Path contains an invalid folder name")
-            return@confirm
-        }
-        actionScope.launch {
-            val fileSystem = spaceRepository.current.value?.fileSystem ?: return@launch
-            val fileName = withMarkdownExtension(draft.name.trim())
-            runCatching {
-                ensureDirectoryPath(fileSystem, folder)
-                val created = fileSystem.createFile(folder, fileName)
-                fileSystem.writeText(created, request.content)
-                created
-            }.onSuccess { created ->
-                searchViewModel.invalidateFileCache()
-                explorerViewModel.onEvent(ExplorerEvent.Refresh(folder))
-                if (folder != FilePath.Root) {
-                    explorerViewModel.onEvent(ExplorerEvent.Refresh(FilePath.Root))
-                }
-                val freshEditor = editorViewModel.state.value
-                if (freshEditor.path == request.sourcePath && !freshEditor.isLocked) {
-                    val snippet = markdownAttachmentFor(
-                        targetPath = created,
-                        kind = FileKind.Markdown,
-                        activeFile = freshEditor.path,
-                        selectedLabel = null,
-                    )
-                    editorViewModel.onEvent(EditorEvent.ReplaceRange(request.range, snippet))
-                    editorViewModel.onEvent(EditorEvent.RequestFocusContent(request.sourcePath))
-                }
-                createFileDraft = null
-                createFileRequest = null
-            }.onFailure { failure ->
-                createFileDraft = draft.copy(errorMessage = failure.message ?: "Could not create file")
             }
         }
     }
@@ -1026,8 +972,7 @@ private fun WorkspaceScreen(
                 hasModalOverlay = settingsVisible ||
                     searchState.isOpen ||
                     linkPickerVisible ||
-                    editorIconPickerVisible ||
-                    createFileDraft != null,
+                    editorIconPickerVisible,
                 shortcuts = resolvedShortcuts,
             ),
         )
@@ -1295,23 +1240,6 @@ private fun WorkspaceScreen(
             )
         }
 
-        if (createFileDraft != null) {
-            CreateFileFromSelectionDialog(
-                state = createFileDraft ?: CreateFileFromSelectionDialogState("", ""),
-                onNameChange = { name ->
-                    createFileDraft = createFileDraft?.copy(name = name, errorMessage = null)
-                },
-                onPathChange = { path ->
-                    createFileDraft = createFileDraft?.copy(path = path, errorMessage = null)
-                },
-                onConfirm = onConfirmCreateFile,
-                onDismiss = {
-                    createFileDraft = null
-                    createFileRequest = null
-                },
-            )
-        }
-
         if (editorIconPickerVisible) {
             if (currentPlatformKind() == PlatformKind.Desktop) {
                 IconPickerDialog(
@@ -1336,12 +1264,6 @@ private fun WorkspaceScreen(
     }
 }
 
-private data class CreateFileFromSelectionRequest(
-    val sourcePath: FilePath,
-    val range: MdRange,
-    val content: String,
-)
-
 private fun suggestedFileNameForSelection(content: String): String {
     val line = content.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
     val cleaned = line
@@ -1352,32 +1274,6 @@ private fun suggestedFileNameForSelection(content: String): String {
         .trim()
         .trimEnd('.')
     return cleaned.ifEmpty { "Untitled" }
-}
-
-private fun parseFolderPath(raw: String): FilePath? {
-    val trimmed = raw.trim().replace('\\', '/').trim('/')
-    if (trimmed.isEmpty()) return FilePath.Root
-    val segments = trimmed.split('/').filter { it.isNotBlank() }
-    if (segments.isEmpty()) return FilePath.Root
-    if (segments.any { validateName(it) is NameValidation.Invalid }) return null
-    return FilePath(segments.joinToString("/"))
-}
-
-private suspend fun ensureDirectoryPath(
-    fileSystem: com.github.adibfara.verse.core.filesystem.SpaceFileSystem,
-    target: FilePath,
-) {
-    if (target == FilePath.Root) return
-    var current = FilePath.Root
-    for (segment in target.segments) {
-        val next = current.child(segment)
-        if (!fileSystem.exists(next)) {
-            runCatching { fileSystem.createDirectory(current, segment) }.getOrElse { failure ->
-                if (!fileSystem.exists(next)) throw failure
-            }
-        }
-        current = next
-    }
 }
 
 private fun isoDateFromMillis(millis: Long): String {

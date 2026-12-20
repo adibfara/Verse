@@ -1,5 +1,6 @@
 package com.github.adibfara.verse.feature.explorer
 
+import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
@@ -36,6 +37,13 @@ sealed interface ExplorerDialog {
         val linkIntoActiveNote: Boolean = false,
         val manualIcon: String? = null,
         val iconLocked: Boolean = false,
+        val availableFolders: List<FileNode> = emptyList(),
+        val pickingFolder: Boolean = false,
+        val folderQuery: String = "",
+        val folderHighlighted: FilePath? = null,
+        val content: String? = null,
+        val selectionSourcePath: FilePath? = null,
+        val selectionRange: MdRange? = null,
     ) : ExplorerDialog
 
     data class NewFolder(
@@ -51,6 +59,9 @@ sealed interface ExplorerDialog {
         val target: FileNode,
         val name: String,
         val errorMessage: String? = null,
+        val initialIcon: String? = null,
+        val selectedIcon: String? = null,
+        val iconChanged: Boolean = false,
     ) : ExplorerDialog
 
     data class Move(
@@ -103,7 +114,6 @@ data class ExplorerUiState(
     val dualPaneFiles: List<FileNode> = emptyList(),
     val favoritesFilterEnabled: Boolean = false,
     val favoritedPaths: Set<FilePath> = emptySet(),
-    val lockedPaths: Set<FilePath> = emptySet(),
     val customIcons: Map<FilePath, String> = emptyMap(),
     val favoriteRows: List<TreeRow> = emptyList(),
     val listMode: ExplorerListMode = ExplorerListMode.All,

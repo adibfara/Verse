@@ -96,6 +96,7 @@ data class VerseSizes(
     val scrollbarWidth: Dp = 4.dp,
     val scrollbarHoverWidth: Dp = 6.dp,
     val scrollbarTrackWidth: Dp = 12.dp,
+    val scrollbarHitPadding: Dp = 4.dp,
     val scrollbarMinThumbLength: Dp = 28.dp,
     val sheetHandleWidth: Dp = 40.dp,
     val sheetHandleHeight: Dp = 4.dp,

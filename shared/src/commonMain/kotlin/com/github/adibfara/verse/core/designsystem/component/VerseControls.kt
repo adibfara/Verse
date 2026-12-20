@@ -47,6 +47,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
@@ -73,6 +76,8 @@ fun VerseTextField(
     onSubmit: (() -> Unit)? = null,
     selectAllOnMount: Boolean = false,
     trailing: @Composable (() -> Unit)? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    onPreviewKeyEvent: ((KeyEvent) -> Boolean)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
@@ -105,6 +110,13 @@ fun VerseTextField(
         },
         modifier = modifier
             .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+            .then(
+                if (onPreviewKeyEvent != null) {
+                    Modifier.onPreviewKeyEvent(onPreviewKeyEvent)
+                } else {
+                    Modifier
+                },
+            )
             .background(colors.surfaceRaised, VerseTheme.shapes.small)
             .border(
                 width = VerseTheme.sizes.borderWidth,
@@ -116,6 +128,7 @@ fun VerseTextField(
         singleLine = singleLine,
         cursorBrush = SolidColor(colors.caret),
         interactionSource = interactionSource,
+        visualTransformation = visualTransformation,
         keyboardOptions = KeyboardOptions(imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default),
         keyboardActions = KeyboardActions(onDone = { onSubmit?.invoke() }),
         decorationBox = { innerTextField ->

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +28,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import com.github.adibfara.verse.core.designsystem.component.VerseButton
 import com.github.adibfara.verse.core.designsystem.component.VerseDialog
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
@@ -41,6 +58,10 @@ import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.explorer.ExplorerDialog
 import com.github.adibfara.verse.feature.explorer.ExplorerEvent
+import com.github.adibfara.verse.feature.explorer.usecase.filterNoteFolderOptions
+import com.github.adibfara.verse.feature.explorer.usecase.noteFolderOptions
+import com.github.adibfara.verse.feature.explorer.usecase.parseNoteName
+import com.github.adibfara.verse.feature.explorer.usecase.resolveNoteFolder
 import com.github.adibfara.verse.feature.icons.IconSuggestionEngine
 import com.github.adibfara.verse.feature.icons.decodeVectorIconName
 import com.github.adibfara.verse.feature.icons.encodeVectorIcon
@@ -56,17 +77,9 @@ fun ExplorerDialogHost(
     autoSuggestFileIcons: Boolean = true,
 ) {
     when (dialog) {
-        is ExplorerDialog.NewNote -> NamedDialog(
-            title = if (dialog.linkIntoActiveNote) "New linked note" else "New note",
-            label = "Name",
-            value = dialog.name,
-            location = dialog.parent,
-            errorMessage = dialog.errorMessage,
-            confirmLabel = if (dialog.linkIntoActiveNote) "Create & link" else "Create",
+        is ExplorerDialog.NewNote -> NewNoteDialog(
+            dialog = dialog,
             onEvent = onEvent,
-            nameForIcon = dialog.name,
-            manualIcon = dialog.manualIcon,
-            iconLocked = dialog.iconLocked,
             autoSuggestFileIcons = autoSuggestFileIcons,
         )
 
@@ -75,13 +88,8 @@ fun ExplorerDialogHost(
             onEvent = onEvent,
         )
 
-        is ExplorerDialog.Rename -> NamedDialog(
-            title = "Rename",
-            label = "New name",
-            value = dialog.name,
-            location = dialog.target.path.parent ?: FilePath.Root,
-            errorMessage = dialog.errorMessage,
-            confirmLabel = "Rename",
+        is ExplorerDialog.Rename -> RenameDialog(
+            dialog = dialog,
             onEvent = onEvent,
         )
 
@@ -113,47 +121,391 @@ fun ExplorerDialogHost(
     }
 }
 
+private class NoteNameVisualTransformation(
+    private val placeholderColor: Color,
+    private val suffixColor: Color,
+) : VisualTransformation {
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        if (raw.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        val trailingSlash = raw.endsWith("/") || raw.endsWith("\\")
+        val transformed = buildAnnotatedString {
+            append(text)
+            if (trailingSlash) {
+                val start = length
+                append("File")
+                addStyle(SpanStyle(color = placeholderColor), start, length)
+            }
+            val suffixStart = length
+            append(".md")
+            addStyle(SpanStyle(color = suffixColor), suffixStart, length)
+        }
+        return TransformedText(
+            text = transformed,
+            offsetMapping = object : OffsetMapping {
+                override fun originalToTransformed(offset: Int): Int = offset.coerceIn(0, raw.length)
+                override fun transformedToOriginal(offset: Int): Int = offset.coerceIn(0, raw.length)
+            },
+        )
+    }
+}
+
 @Composable
-private fun NamedDialog(
-    title: String,
-    label: String,
-    value: String,
-    location: FilePath,
-    errorMessage: String?,
-    confirmLabel: String,
+private fun NewNoteDialog(
+    dialog: ExplorerDialog.NewNote,
     onEvent: (ExplorerEvent) -> Unit,
-    nameForIcon: String? = null,
-    manualIcon: String? = null,
-    iconLocked: Boolean = false,
-    autoSuggestFileIcons: Boolean = true,
+    autoSuggestFileIcons: Boolean,
 ) {
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
-    val suggestions = remember(nameForIcon, autoSuggestFileIcons) {
-        if (autoSuggestFileIcons && nameForIcon != null) {
-            IconSuggestionEngine.suggest(nameForIcon, limit = 5).map { it.icon }
+    val colors = VerseTheme.colors
+    val isDesktop = currentPlatformKind() != PlatformKind.Mobile
+    val nameFocusRequester = remember { FocusRequester() }
+    val iconFocusRequester = remember { FocusRequester() }
+    val folderQueryFocusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    var pickerOpen by remember { mutableStateOf(false) }
+    var pickerWasOpen by remember { mutableStateOf(false) }
+    var pickerSelected by remember { mutableStateOf(false) }
+    var tabOpensFolder by remember { mutableStateOf(false) }
+    var focusAfterPicker by remember { mutableStateOf<FocusRequester?>(null) }
+
+    fun openIconPicker() {
+        pickerSelected = false
+        tabOpensFolder = false
+        pickerOpen = true
+    }
+
+    val parsedName = remember(dialog.name) { parseNoteName(dialog.name) }
+    val suggestions = remember(parsedName.fileName, autoSuggestFileIcons) {
+        if (autoSuggestFileIcons && parsedName.fileName.isNotBlank()) {
+            IconSuggestionEngine.suggest(parsedName.fileName, limit = 5).map { it.icon }
         } else {
             emptyList()
         }
     }
     val effectiveIconName = when {
-        iconLocked -> manualIcon
+        dialog.iconLocked -> dialog.manualIcon
         autoSuggestFileIcons -> suggestions.firstOrNull()
         else -> null
     }
-    val kind = remember(nameForIcon) {
-        val extension = nameForIcon?.substringAfterLast('.', "") ?: ""
-        FileKind.fromExtension(extension)
+    val effectiveFolder = remember(dialog.name, dialog.parent) {
+        resolveNoteFolder(dialog.parent, dialog.name)
     }
-    var pickerOpen by remember { mutableStateOf(false) }
+    val folderOptions = remember(dialog.availableFolders, effectiveFolder) {
+        noteFolderOptions(dialog.availableFolders, effectiveFolder)
+    }
+    val filteredFolders = remember(folderOptions, dialog.folderQuery) {
+        filterNoteFolderOptions(folderOptions, dialog.folderQuery)
+    }
+    val highlightedPath = dialog.folderHighlighted ?: effectiveFolder
+    val highlightedIndex = filteredFolders.indexOfFirst { it.folder.path == highlightedPath }
+    val nameTransformation = remember(colors.textSecondary, colors.textMuted) {
+        NoteNameVisualTransformation(
+            placeholderColor = colors.textSecondary,
+            suffixColor = colors.textMuted.copy(alpha = 0.55f),
+        )
+    }
+
+    fun selectHighlightedFolder() {
+        val option = filteredFolders.getOrNull(highlightedIndex) ?: return
+        onEvent(ExplorerEvent.NewNoteFolderSelected(option.folder.path))
+    }
+
+    fun moveHighlight(delta: Int) {
+        if (filteredFolders.isEmpty()) return
+        val next = if (highlightedIndex < 0) {
+            if (delta >= 0) 0 else filteredFolders.lastIndex
+        } else {
+            ((highlightedIndex + delta) % filteredFolders.size + filteredFolders.size) % filteredFolders.size
+        }
+        onEvent(ExplorerEvent.NewNoteFolderHighlighted(filteredFolders[next].folder.path))
+    }
+
+    LaunchedEffect(dialog.pickingFolder, dialog.folderQuery, folderOptions) {
+        if (!dialog.pickingFolder) return@LaunchedEffect
+        runCatching { folderQueryFocusRequester.requestFocus() }
+        val targetIndex = if (dialog.folderQuery.isBlank()) {
+            val index = filteredFolders.indexOfFirst { it.folder.path == highlightedPath }
+            if (index > 0) (index - 2).coerceAtLeast(0) else 0
+        } else {
+            0
+        }
+        if (filteredFolders.isNotEmpty()) {
+            runCatching { listState.scrollToItem(targetIndex) }
+        }
+    }
 
     VerseDialog(
-        title = title,
+        title = if (dialog.linkIntoActiveNote) "New linked note" else "New note",
         onDismiss = { onEvent(ExplorerEvent.DismissDialog) },
         actions = {
             VerseButton(label = "Cancel", onClick = { onEvent(ExplorerEvent.DismissDialog) })
             VerseButton(
-                label = confirmLabel,
+                label = if (dialog.linkIntoActiveNote) "Create & link" else "Create",
+                onClick = { onEvent(ExplorerEvent.ConfirmDialog) },
+                primary = true,
+            )
+        },
+    ) {
+        LaunchedEffect(Unit) {
+            runCatching { nameFocusRequester.requestFocus() }
+        }
+        LaunchedEffect(pickerOpen) {
+            if (pickerOpen) {
+                pickerWasOpen = true
+            } else if (pickerWasOpen) {
+                pickerWasOpen = false
+                val target = focusAfterPicker
+                focusAfterPicker = null
+                if (target != null) runCatching { target.requestFocus() }
+            }
+        }
+        Column(
+            modifier = Modifier.onPreviewKeyEvent { event ->
+                if (
+                    tabOpensFolder &&
+                    event.type == KeyEventType.KeyDown &&
+                    event.key == Key.Tab &&
+                    !event.isShiftPressed
+                ) {
+                    tabOpensFolder = false
+                    onEvent(ExplorerEvent.ToggleNewNoteFolderPicker)
+                    true
+                } else {
+                    false
+                }
+            },
+            verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+        ) {
+            VerseText(
+                text = "Name",
+                style = VerseTheme.typography.uiLabel,
+                color = colors.textSecondary,
+            )
+            VerseTextField(
+                value = dialog.name,
+                onValueChange = { updatedName ->
+                    if (updatedName != dialog.name) tabOpensFolder = false
+                    onEvent(ExplorerEvent.DialogNameChanged(updatedName))
+                },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "Untitled",
+                focusRequester = nameFocusRequester,
+                onSubmit = { onEvent(ExplorerEvent.ConfirmDialog) },
+                selectAllOnMount = true,
+                visualTransformation = nameTransformation,
+                onPreviewKeyEvent = nameKeys@{ event ->
+                    if (event.type != KeyEventType.KeyDown) return@nameKeys false
+                    when (event.key) {
+                        Key.Tab -> {
+                            if (event.isShiftPressed) {
+                                false
+                            } else {
+                                openIconPicker()
+                                true
+                            }
+                        }
+
+                        Key.DirectionDown -> {
+                            if (!dialog.pickingFolder) onEvent(ExplorerEvent.ToggleNewNoteFolderPicker)
+                            true
+                        }
+
+                        else -> false
+                    }
+                },
+                trailing = {
+                    FileIconSuggestionControl(
+                        customIcon = effectiveIconName?.let(::encodeVectorIcon),
+                        kind = FileKind.Markdown,
+                        focusRequester = iconFocusRequester,
+                        onClick = { openIconPicker() },
+                        onPreviewKeyEvent = iconKeys@{ event ->
+                            if (event.type != KeyEventType.KeyDown) return@iconKeys false
+                            when (event.key) {
+                                Key.Tab -> {
+                                    if (event.isShiftPressed) {
+                                        false
+                                    } else {
+                                        onEvent(ExplorerEvent.ToggleNewNoteFolderPicker)
+                                        true
+                                    }
+                                }
+
+                                Key.Enter, Key.NumPadEnter -> {
+                                    openIconPicker()
+                                    true
+                                }
+
+                                Key.DirectionDown -> {
+                                    onEvent(ExplorerEvent.ToggleNewNoteFolderPicker)
+                                    true
+                                }
+
+                                else -> false
+                            }
+                        },
+                    )
+                },
+            )
+            VerseText(
+                text = "Location",
+                style = VerseTheme.typography.uiLabel,
+                color = colors.textSecondary,
+            )
+            LocationRow(
+                location = effectiveFolder,
+                onClick = { onEvent(ExplorerEvent.ToggleNewNoteFolderPicker) },
+                expanded = dialog.pickingFolder,
+            )
+            if (dialog.pickingFolder) {
+                VerseTextField(
+                    value = dialog.folderQuery,
+                    onValueChange = { onEvent(ExplorerEvent.NewNoteFolderQueryChanged(it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "Search folders",
+                    focusRequester = folderQueryFocusRequester,
+                    onPreviewKeyEvent = folderKeys@{ event ->
+                        if (event.type != KeyEventType.KeyDown) return@folderKeys false
+                        when (event.key) {
+                            Key.DirectionDown -> {
+                                moveHighlight(1)
+                                true
+                            }
+
+                            Key.DirectionUp -> {
+                                moveHighlight(-1)
+                                true
+                            }
+
+                            Key.Enter, Key.NumPadEnter, Key.Tab -> {
+                                selectHighlightedFolder()
+                                true
+                            }
+
+                            Key.Escape -> {
+                                onEvent(ExplorerEvent.ToggleNewNoteFolderPicker)
+                                true
+                            }
+
+                            else -> false
+                        }
+                    },
+                )
+                if (filteredFolders.isEmpty()) {
+                    VerseText(
+                        text = "No matching folders",
+                        style = VerseTheme.typography.uiSmall,
+                        color = colors.textMuted,
+                    )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = VerseTheme.sizes.dialogMaxListHeight)
+                            .border(VerseTheme.sizes.borderWidth, colors.border, VerseTheme.shapes.small),
+                    ) {
+                        items(items = filteredFolders, key = { it.folder.path.value }) { option ->
+                            FolderOption(
+                                folder = option.folder,
+                                isSelected = option.folder.path == highlightedPath,
+                                isNew = option.isNew,
+                                onClick = {
+                                    onEvent(ExplorerEvent.NewNoteFolderSelected(option.folder.path))
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            dialog.errorMessage?.let { message ->
+                VerseText(
+                    text = message,
+                    style = VerseTheme.typography.uiSmall,
+                    color = colors.danger,
+                )
+            }
+        }
+        if (pickerOpen) {
+            val currentEncoded = effectiveIconName?.let(::encodeVectorIcon)
+            val onSelect: (String?) -> Unit = { selected ->
+                onEvent(ExplorerEvent.DialogIconSelected(decodeVectorIconName(selected)))
+                pickerSelected = true
+                tabOpensFolder = true
+                focusAfterPicker = iconFocusRequester
+                pickerOpen = false
+            }
+            val onDismiss: () -> Unit = {
+                if (!pickerSelected) {
+                    tabOpensFolder = false
+                    focusAfterPicker = nameFocusRequester
+                }
+                pickerOpen = false
+            }
+            if (isDesktop) {
+                IconPickerDialog(
+                    currentIcon = currentEncoded,
+                    suggestedIcons = suggestions,
+                    onSelect = onSelect,
+                    onDismiss = onDismiss,
+                )
+            } else {
+                IconPickerBottomSheet(
+                    currentIcon = currentEncoded,
+                    suggestedIcons = suggestions,
+                    onSelect = onSelect,
+                    onDismiss = onDismiss,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenameDialog(
+    dialog: ExplorerDialog.Rename,
+    onEvent: (ExplorerEvent) -> Unit,
+) {
+    val colors = VerseTheme.colors
+    val isDesktop = currentPlatformKind() != PlatformKind.Mobile
+    val nameFocusRequester = remember { FocusRequester() }
+    val iconFocusRequester = remember { FocusRequester() }
+    var pickerOpen by remember { mutableStateOf(false) }
+    var pickerWasOpen by remember { mutableStateOf(false) }
+    var pickerSelected by remember { mutableStateOf(false) }
+    var focusAfterPicker by remember { mutableStateOf<FocusRequester?>(null) }
+    val showIconControl = !dialog.target.path.isRoot
+    val displayIcon = if (dialog.iconChanged) {
+        dialog.selectedIcon?.let(::encodeVectorIcon)
+    } else {
+        dialog.initialIcon
+    }
+
+    fun openIconPicker() {
+        pickerSelected = false
+        pickerOpen = true
+    }
+
+    LaunchedEffect(Unit) { runCatching { nameFocusRequester.requestFocus() } }
+    LaunchedEffect(pickerOpen) {
+        if (pickerOpen) {
+            pickerWasOpen = true
+        } else if (pickerWasOpen) {
+            pickerWasOpen = false
+            val target = focusAfterPicker
+            focusAfterPicker = null
+            if (target != null) runCatching { target.requestFocus() }
+        }
+    }
+
+    VerseDialog(
+        title = "Rename",
+        onDismiss = { onEvent(ExplorerEvent.DismissDialog) },
+        actions = {
+            VerseButton(label = "Cancel", onClick = { onEvent(ExplorerEvent.DismissDialog) })
+            VerseButton(
+                label = "Rename",
                 onClick = { onEvent(ExplorerEvent.ConfirmDialog) },
                 primary = true,
             )
@@ -161,30 +513,47 @@ private fun NamedDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm)) {
             VerseText(
-                text = label,
+                text = "New name",
                 style = VerseTheme.typography.uiLabel,
-                color = VerseTheme.colors.textSecondary,
+                color = colors.textSecondary,
             )
             VerseTextField(
-                value = value,
+                value = dialog.name,
                 onValueChange = { onEvent(ExplorerEvent.DialogNameChanged(it)) },
                 modifier = Modifier.fillMaxWidth(),
-                focusRequester = focusRequester,
+                focusRequester = nameFocusRequester,
                 onSubmit = { onEvent(ExplorerEvent.ConfirmDialog) },
                 selectAllOnMount = true,
-                trailing = if (nameForIcon != null) {
+                onPreviewKeyEvent = if (showIconControl) {
+                    nameKeys@{ event ->
+                        if (event.type != KeyEventType.KeyDown) return@nameKeys false
+                        if (event.key == Key.Tab && !event.isShiftPressed) {
+                            openIconPicker()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                } else {
+                    null
+                },
+                trailing = if (showIconControl) {
                     {
                         FileIconSuggestionControl(
-                            iconName = effectiveIconName,
-                            kind = kind,
-                            onClick = {
-                                if (autoSuggestFileIcons && suggestions.isNotEmpty()) {
-                                    val cycle: List<String?> = suggestions + listOf<String?>(null)
-                                    val currentIndex = cycle.indexOf(effectiveIconName)
-                                    val nextIndex = if (currentIndex < 0) 0 else (currentIndex + 1) % cycle.size
-                                    onEvent(ExplorerEvent.DialogIconSelected(cycle[nextIndex]))
-                                } else {
-                                    pickerOpen = true
+                            customIcon = displayIcon,
+                            isDirectory = dialog.target.isDirectory,
+                            kind = dialog.target.kind,
+                            focusRequester = iconFocusRequester,
+                            onClick = { openIconPicker() },
+                            onPreviewKeyEvent = iconKeys@{ event ->
+                                if (event.type != KeyEventType.KeyDown) return@iconKeys false
+                                when (event.key) {
+                                    Key.Enter, Key.NumPadEnter -> {
+                                        openIconPicker()
+                                        true
+                                    }
+
+                                    else -> false
                                 }
                             },
                         )
@@ -196,47 +565,55 @@ private fun NamedDialog(
             VerseText(
                 text = "Location",
                 style = VerseTheme.typography.uiLabel,
-                color = VerseTheme.colors.textSecondary,
+                color = colors.textSecondary,
             )
-            LocationRow(location = location)
-            errorMessage?.let {
+            LocationRow(location = dialog.target.path.parent ?: FilePath.Root)
+            dialog.errorMessage?.let {
                 VerseText(
                     text = it,
                     style = VerseTheme.typography.uiSmall,
-                    color = VerseTheme.colors.danger,
+                    color = colors.danger,
                 )
             }
         }
-    }
-
-    if (pickerOpen && nameForIcon != null) {
-        val currentEncoded = effectiveIconName?.let(::encodeVectorIcon)
-        val onSelect: (String?) -> Unit = { selected ->
-            onEvent(ExplorerEvent.DialogIconSelected(decodeVectorIconName(selected)))
-            pickerOpen = false
-        }
-        val onDismiss: () -> Unit = { pickerOpen = false }
-        if (currentPlatformKind() == PlatformKind.Mobile) {
-            IconPickerBottomSheet(
-                currentIcon = currentEncoded,
-                onSelect = onSelect,
-                onDismiss = onDismiss,
-            )
-        } else {
-            IconPickerDialog(
-                currentIcon = currentEncoded,
-                onSelect = onSelect,
-                onDismiss = onDismiss,
-            )
+        if (pickerOpen) {
+            val onSelect: (String?) -> Unit = { selected ->
+                onEvent(ExplorerEvent.DialogIconSelected(decodeVectorIconName(selected)))
+                pickerSelected = true
+                focusAfterPicker = iconFocusRequester
+                pickerOpen = false
+            }
+            val onDismiss: () -> Unit = {
+                if (!pickerSelected) {
+                    focusAfterPicker = nameFocusRequester
+                }
+                pickerOpen = false
+            }
+            if (isDesktop) {
+                IconPickerDialog(
+                    currentIcon = displayIcon,
+                    onSelect = onSelect,
+                    onDismiss = onDismiss,
+                )
+            } else {
+                IconPickerBottomSheet(
+                    currentIcon = displayIcon,
+                    onSelect = onSelect,
+                    onDismiss = onDismiss,
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun FileIconSuggestionControl(
-    iconName: String?,
+    customIcon: String?,
     kind: FileKind,
+    isDirectory: Boolean = false,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
+    onPreviewKeyEvent: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -246,7 +623,7 @@ private fun FileIconSuggestionControl(
         animationSpec = tween(VerseTheme.motion.fastMillis),
     )
     val borderColor by animateColorAsState(
-        targetValue = if (iconName != null) colors.accent else colors.border,
+        targetValue = if (customIcon != null) colors.accent else colors.border,
         animationSpec = tween(VerseTheme.motion.fastMillis),
     )
     Box(
@@ -256,15 +633,24 @@ private fun FileIconSuggestionControl(
             .background(background, VerseTheme.shapes.small)
             .border(VerseTheme.sizes.borderWidth, borderColor, VerseTheme.shapes.small)
             .hoverable(interactionSource)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+            .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+            .semantics { contentDescription = "Choose icon" }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .then(
+                if (onPreviewKeyEvent != null) {
+                    Modifier.onPreviewKeyEvent(onPreviewKeyEvent)
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         NodeIcon(
-            customIcon = iconName?.let(::encodeVectorIcon),
-            isDirectory = false,
+            customIcon = customIcon,
+            isDirectory = isDirectory,
             kind = kind,
             size = VerseTheme.sizes.icon,
-            tint = if (iconName != null) colors.accent else colors.textMuted,
+            tint = if (customIcon != null) colors.accent else colors.textMuted,
         )
     }
 }
@@ -463,7 +849,12 @@ private fun MoveDialog(dialog: ExplorerDialog.Move, onEvent: (ExplorerEvent) -> 
 }
 
 @Composable
-private fun FolderOption(folder: FileNode, isSelected: Boolean, onClick: () -> Unit) {
+private fun FolderOption(
+    folder: FileNode,
+    isSelected: Boolean,
+    isNew: Boolean = false,
+    onClick: () -> Unit,
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val colors = VerseTheme.colors
@@ -475,6 +866,11 @@ private fun FolderOption(folder: FileNode, isSelected: Boolean, onClick: () -> U
         },
         animationSpec = tween(VerseTheme.motion.fastMillis),
     )
+    val label = when {
+        isNew -> "${folder.path.value} (+)"
+        folder.path.isRoot -> "Space root (${folder.name})"
+        else -> folder.path.value
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -496,7 +892,7 @@ private fun FolderOption(folder: FileNode, isSelected: Boolean, onClick: () -> U
             size = VerseTheme.sizes.iconSmall,
         )
         VerseText(
-            text = if (folder.path.isRoot) "Space root (${folder.name})" else folder.path.value,
+            text = label,
             style = VerseTheme.typography.uiBody,
             color = colors.textPrimary,
             maxLines = 1,

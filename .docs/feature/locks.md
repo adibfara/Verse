@@ -7,7 +7,7 @@
 ## Seam
 
 - `paths: StateFlow<Set<FilePath>>` (reactive, mirroring `FavoritesRepository.paths`), plus suspend `isLocked(path)`, `setLocked(path, isLocked): Boolean`, `lockedPaths()`, `refresh()`, `onPathsRelocated(old, new)`, `onPathDeleted(path)`, `dropIds(ids)`.
-- Consumed in three places: `SpaceRepository` exposes it as `OpenedSpace.locked`, `EditorViewModel` uses `isLocked`/`setLocked` under `LockBehavior.RememberPerFile`, and `ExplorerViewModel` collects `paths` into `ExplorerUiState.lockedPaths` to render lock badges on rows.
+- Consumed in two places: `SpaceRepository` exposes it as `OpenedSpace.locked`, and `EditorViewModel` uses `isLocked`/`setLocked` under `LockBehavior.RememberPerFile`.
 - Locked records are `Long` reference ids from `feature/references`, not paths. `lockedPaths()` and `paths` reverse-map them through `references.entries()`.
 
 ## Gotchas

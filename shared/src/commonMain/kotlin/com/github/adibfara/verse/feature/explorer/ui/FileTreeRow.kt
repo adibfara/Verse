@@ -90,7 +90,6 @@ fun FileTreeRow(
     onSecondaryClick: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
     isFavorite: Boolean = false,
-    isLocked: Boolean = false,
     customIcon: String? = null,
     onNewNoteInFolder: (() -> Unit)? = null,
     onRevealInFileManager: (() -> Unit)? = null,
@@ -287,15 +286,6 @@ fun FileTreeRow(
                         }
                     }
                 } else {
-                    if (isLocked) {
-                        Spacer(modifier = Modifier.width(spacing.xs))
-                        VerseIcon(
-                            icon = VerseIcons.Lock,
-                            contentDescription = "Locked",
-                            tint = colors.textMuted,
-                            size = sizes.iconSmall,
-                        )
-                    }
                     if (isFavorite) {
                         Spacer(modifier = Modifier.width(spacing.xs))
                         VerseIcon(

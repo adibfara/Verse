@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -135,6 +136,86 @@ private data class LazyScrollbarMetrics(
     val totalItems: Int,
 )
 
+private data class LazyGridScrollbarMetrics(
+    val thumbFraction: Float,
+    val scrollFraction: Float,
+    val maxScrollPx: Float,
+    val rowStep: Float,
+    val totalRows: Int,
+    val totalItems: Int,
+    val columns: Int,
+)
+
+@Composable
+fun VerseLazyGridVerticalScrollbar(
+    gridState: LazyGridState,
+    modifier: Modifier = Modifier,
+) {
+    val metrics by remember(gridState) {
+        derivedStateOf {
+            val layoutInfo = gridState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            val visibleItems = layoutInfo.visibleItemsInfo
+            if (totalItems <= 0 || visibleItems.isEmpty()) {
+                null
+            } else {
+                val columns = layoutInfo.maxSpan.coerceAtLeast(1)
+                val viewport = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset)
+                    .toFloat()
+                    .coerceAtLeast(1f)
+                val averageItemHeight = (visibleItems.sumOf { it.size.height }.toFloat() / visibleItems.size)
+                    .coerceAtLeast(1f)
+                val itemSpacing = layoutInfo.mainAxisItemSpacing.toFloat()
+                val totalRows = (totalItems + columns - 1) / columns
+                val estimatedTotal = (
+                    totalRows * averageItemHeight +
+                        (totalRows - 1).coerceAtLeast(0) * itemSpacing
+                    ).coerceAtLeast(viewport)
+                val maxScroll = estimatedTotal - viewport
+                if (maxScroll <= 1f) {
+                    null
+                } else {
+                    val rowStep = averageItemHeight + itemSpacing
+                    val firstRow = gridState.firstVisibleItemIndex / columns
+                    val currentScroll = (
+                        firstRow * rowStep + gridState.firstVisibleItemScrollOffset
+                        ).coerceIn(0f, maxScroll)
+                    LazyGridScrollbarMetrics(
+                        thumbFraction = (viewport / estimatedTotal).coerceIn(MinThumbFraction, 1f),
+                        scrollFraction = (currentScroll / maxScroll).coerceIn(0f, 1f),
+                        maxScrollPx = maxScroll,
+                        rowStep = rowStep,
+                        totalRows = totalRows,
+                        totalItems = totalItems,
+                        columns = columns,
+                    )
+                }
+            }
+        }
+    }
+    val currentMetrics = metrics ?: return
+    val scope = rememberCoroutineScope()
+
+    VerseOverlayScrollbarTrack(
+        thumbFraction = currentMetrics.thumbFraction,
+        scrollFraction = currentMetrics.scrollFraction,
+        isScrollInProgress = gridState.isScrollInProgress,
+        onSeekFraction = { targetFraction ->
+            val targetPx = targetFraction.coerceIn(0f, 1f) * currentMetrics.maxScrollPx
+            val targetRow = (targetPx / currentMetrics.rowStep)
+                .toInt()
+                .coerceIn(0, currentMetrics.totalRows - 1)
+            val targetIndex = (targetRow * currentMetrics.columns)
+                .coerceIn(0, currentMetrics.totalItems - 1)
+            val targetOffset = (targetPx - targetRow * currentMetrics.rowStep)
+                .toInt()
+                .coerceAtLeast(0)
+            scope.launch { gridState.scrollToItem(targetIndex, targetOffset) }
+        },
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun VerseOverlayScrollbarTrack(
     thumbFraction: Float,
@@ -192,10 +273,11 @@ private fun VerseOverlayScrollbarTrack(
     val minThumbPx = with(density) { sizes.scrollbarMinThumbLength.toPx() }
     val verticalInsetPx = with(density) { spacing.xs.toPx() }
     val endInsetPx = with(density) { spacing.xxs.toPx() }
+    val hitPaddingPx = with(density) { sizes.scrollbarHitPadding.toPx() }
 
     Box(
         modifier = modifier
-            .width(sizes.scrollbarTrackWidth)
+            .width(sizes.scrollbarTrackWidth + sizes.scrollbarHitPadding * 2)
             .fillMaxHeight()
             .onSizeChanged { trackHeightPx = it.height }
             .hoverable(interactionSource)
@@ -230,7 +312,8 @@ private fun VerseOverlayScrollbarTrack(
                 val scrollableRange = (usableTrack - thumbHeight).coerceAtLeast(0f)
                 val thumbTop = verticalInsetPx + scrollableRange * scrollFraction
                 val thumbWidthPx = thumbWidth.toPx()
-                val thumbLeft = (size.width - thumbWidthPx - endInsetPx).coerceAtLeast(0f)
+                val thumbLeft = (size.width - hitPaddingPx - thumbWidthPx - endInsetPx)
+                    .coerceAtLeast(hitPaddingPx)
                 val cornerRadius = thumbWidthPx / 2f
                 drawRoundRect(
                     color = colors.scrollbar.copy(alpha = thumbAlpha),

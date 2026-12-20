@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -148,7 +149,7 @@ fun MobileDrawerPanel(
             DrawerFooter(
                 onOpenDailyNote = onOpenDailyNote,
                 onOpenSettings = onOpenSettings,
-                modifier = Modifier.align(Alignment.BottomEnd),
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }
@@ -218,12 +219,14 @@ private fun DrawerFooter(
     val spacing = VerseTheme.spacing
     Row(
         modifier = modifier
+            .fillMaxWidth()
             .padding(horizontal = spacing.sm, vertical = spacing.sm)
             .verseGlassSurface(shape = VerseTheme.shapes.card, elevated = true)
             .padding(horizontal = spacing.xs, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
+        Spacer(modifier = Modifier.weight(1f))
         if (onOpenDailyNote != null) {
             VerseIconButton(
                 icon = VerseIcons.Calendar,

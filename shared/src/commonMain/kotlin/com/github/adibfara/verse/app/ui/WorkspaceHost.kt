@@ -97,6 +97,20 @@ fun WorkspaceEffects(
                     }
                 }
 
+                is ExplorerAction.NoteCreatedFromSelection -> {
+                    val editor = editorViewModel.state.value
+                    if (editor.path == action.sourcePath && !editor.isLocked) {
+                        val snippet = markdownAttachmentFor(
+                            targetPath = action.node.path,
+                            kind = action.node.kind,
+                            activeFile = editor.path,
+                            selectedLabel = null,
+                        )
+                        editorViewModel.onEvent(EditorEvent.ReplaceRange(action.range, snippet))
+                        editorViewModel.onEvent(EditorEvent.RequestFocusContent(action.sourcePath))
+                    }
+                }
+
                 is ExplorerAction.SpaceRenamed -> {
                     workspaceViewModel.applySpaceRename(action.name, action.location)
                 }

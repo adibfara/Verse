@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -338,6 +337,12 @@ fun FileTree(
                 } else {
                     listContent()
                 }
+                if (!isMobile && listMode == ExplorerListMode.All) {
+                    VerseLazyVerticalScrollbar(
+                        listState = listState,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                }
             }
         }
 
@@ -367,7 +372,7 @@ fun FileTree(
                 SpaceFooter(
                     onOpenDailyNote = onOpenDailyNote,
                     onOpenSettings = onOpenSettings,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier.align(Alignment.BottomEnd),
                 )
             }
         }
@@ -493,7 +498,6 @@ private fun TreeContent(
                         row = row,
                         isSelected = state.selectedPath == row.node.path,
                         isFavorite = row.node.path in state.favoritedPaths,
-                        isLocked = row.node.path in state.lockedPaths,
                         customIcon = state.customIcons[row.node.path],
                         onActivate = {
                             when {
@@ -539,12 +543,6 @@ private fun TreeContent(
                             ),
                     )
                 }
-            }
-            if (!isMobile) {
-                VerseLazyVerticalScrollbar(
-                    listState = listState,
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                )
             }
         }
     }
@@ -604,14 +602,12 @@ internal fun SpaceFooter(
     val spacing = VerseTheme.spacing
     Row(
         modifier = modifier
-            .fillMaxWidth()
             .padding(horizontal = spacing.sm, vertical = spacing.sm)
             .verseGlassSurface(shape = VerseTheme.shapes.card, elevated = true)
             .padding(horizontal = spacing.xs, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
-        Spacer(modifier = Modifier.weight(1f))
         if (onOpenDailyNote != null) {
             VerseIconButton(
                 icon = VerseIcons.Calendar,

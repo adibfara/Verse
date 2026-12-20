@@ -164,6 +164,7 @@ fun DualPaneExplorer(
                                 },
                                 topContentPadding = toolbarTopPadding,
                                 bottomContentPadding = footerPadding,
+                                emptyAreaWrapper = emptyAreaWrapper,
                                 modifier = Modifier.width(folderWidth).fillMaxHeight(),
                             )
                             VerseSplitter(
@@ -175,7 +176,6 @@ fun DualPaneExplorer(
                                 sortOrder = state.sortOrder,
                                 selectedPath = state.selectedPath,
                                 favoritedPaths = state.favoritedPaths,
-                                lockedPaths = state.lockedPaths,
                                 customIcons = state.customIcons,
                                 favoritesOnly = state.favoritesFilterEnabled,
                                 isDesktop = true,
@@ -183,17 +183,14 @@ fun DualPaneExplorer(
                                 dragCallbacks = dragCallbacks,
                                 topContentPadding = toolbarTopPadding,
                                 bottomContentPadding = footerPadding,
+                                emptyAreaWrapper = emptyAreaWrapper,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
                     }
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    if (emptyAreaWrapper != null) {
-                        emptyAreaWrapper { paneContent() }
-                    } else {
-                        paneContent()
-                    }
+                    paneContent()
                 }
             } else {
                 Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -221,7 +218,6 @@ fun DualPaneExplorer(
                         sortOrder = state.sortOrder,
                         selectedPath = state.selectedPath,
                         favoritedPaths = state.favoritedPaths,
-                        lockedPaths = state.lockedPaths,
                         customIcons = state.customIcons,
                         favoritesOnly = state.favoritesFilterEnabled,
                         isDesktop = false,
@@ -255,7 +251,7 @@ fun DualPaneExplorer(
             SpaceFooter(
                 onOpenDailyNote = onOpenDailyNote,
                 onOpenSettings = onOpenSettings,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomEnd),
             )
         }
 
@@ -305,9 +301,10 @@ private fun FolderPane(
     modifier: Modifier = Modifier,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
+    emptyAreaWrapper: (@Composable (@Composable () -> Unit) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
-    Box(modifier = modifier) {
+    val listContent: @Composable () -> Unit = {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -338,6 +335,13 @@ private fun FolderPane(
                     onSecondaryClick = { x, y -> onSecondaryClick(folder, x, y) },
                 )
             }
+        }
+    }
+    Box(modifier = modifier) {
+        if (emptyAreaWrapper != null) {
+            emptyAreaWrapper { listContent() }
+        } else {
+            listContent()
         }
         if (isDesktop) {
             VerseLazyVerticalScrollbar(
@@ -526,7 +530,6 @@ private fun FilePane(
     sortOrder: SortOrder,
     selectedPath: FilePath?,
     favoritedPaths: Set<FilePath>,
-    lockedPaths: Set<FilePath>,
     customIcons: Map<FilePath, String>,
     favoritesOnly: Boolean,
     isDesktop: Boolean,
@@ -535,6 +538,7 @@ private fun FilePane(
     modifier: Modifier = Modifier,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
+    emptyAreaWrapper: (@Composable (@Composable () -> Unit) -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     val notes = remember(files, sortOrder, favoritesOnly, favoritedPaths) {
@@ -554,7 +558,7 @@ private fun FilePane(
         return
     }
     val listState = rememberLazyListState()
-    Box(modifier = modifier) {
+    val listContent: @Composable () -> Unit = {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -568,7 +572,6 @@ private fun FilePane(
                     node = node,
                     isSelected = selectedPath == node.path,
                     isFavorite = node.path in favoritedPaths,
-                    isLocked = node.path in lockedPaths,
                     customIcon = customIcons[node.path],
                     onActivate = { onEvent(ExplorerEvent.Activate(node)) },
                     onOpenInNewTab = if (isDesktop) {
@@ -586,6 +589,13 @@ private fun FilePane(
                 )
             }
         }
+    }
+    Box(modifier = modifier) {
+        if (emptyAreaWrapper != null) {
+            emptyAreaWrapper { listContent() }
+        } else {
+            listContent()
+        }
         if (isDesktop) {
             VerseLazyVerticalScrollbar(
                 listState = listState,
@@ -600,7 +610,6 @@ private fun DualPaneFileRow(
     node: FileNode,
     isSelected: Boolean,
     isFavorite: Boolean,
-    isLocked: Boolean,
     customIcon: String?,
     onActivate: () -> Unit,
     onSecondaryClick: (Int, Int) -> Unit,
@@ -689,15 +698,6 @@ private fun DualPaneFileRow(
                         onClick = onRevealInFileManager,
                     )
                 } else {
-                    if (isLocked) {
-                        Spacer(modifier = Modifier.width(spacing.xs))
-                        VerseIcon(
-                            icon = VerseIcons.Lock,
-                            contentDescription = "Locked",
-                            tint = colors.textMuted,
-                            size = sizes.iconSmall,
-                        )
-                    }
                     if (isFavorite) {
                         Spacer(modifier = Modifier.width(spacing.xs))
                         VerseIcon(

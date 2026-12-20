@@ -1,5 +1,6 @@
 package com.github.adibfara.verse.feature.explorer
 
+import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.SortOrder
@@ -25,6 +26,14 @@ sealed interface ExplorerEvent {
     data object CollapseAll : ExplorerEvent
 
     data class RequestNewNote(val parent: FilePath?) : ExplorerEvent
+
+    data class RequestNewNoteFromSelection(
+        val parent: FilePath?,
+        val name: String,
+        val content: String,
+        val sourcePath: FilePath,
+        val range: MdRange,
+    ) : ExplorerEvent
 
     data class RequestNewLinkedNote(val parent: FilePath?) : ExplorerEvent
 
@@ -92,6 +101,14 @@ sealed interface ExplorerEvent {
 
     data class DialogIconSelected(val icon: String?) : ExplorerEvent
 
+    data object ToggleNewNoteFolderPicker : ExplorerEvent
+
+    data class NewNoteFolderQueryChanged(val query: String) : ExplorerEvent
+
+    data class NewNoteFolderHighlighted(val path: FilePath?) : ExplorerEvent
+
+    data class NewNoteFolderSelected(val path: FilePath) : ExplorerEvent
+
     data class AutoAssignIcons(val node: FileNode) : ExplorerEvent
 
     data class CopyFile(val node: FileNode) : ExplorerEvent
@@ -104,6 +121,11 @@ sealed interface ExplorerAction {
     data class FileDeleted(val path: FilePath) : ExplorerAction
     data class LinkInCurrentNote(val node: FileNode, val atOffset: Int? = null) : ExplorerAction
     data class LinkedNoteCreated(val node: FileNode) : ExplorerAction
+    data class NoteCreatedFromSelection(
+        val node: FileNode,
+        val sourcePath: FilePath,
+        val range: MdRange,
+    ) : ExplorerAction
     data class SpaceRenamed(val name: String, val location: String) : ExplorerAction
     data object ExitSpace : ExplorerAction
 }

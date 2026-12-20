@@ -118,4 +118,30 @@ class IconSuggestionEngineTest {
         assertTrue(first.size <= 3)
         assertEquals(first.sortedByDescending { it.score }, first.sortedByDescending { it.score })
     }
+
+    @Test
+    fun searchMatchesIconsUsedByAutomaticSelection() {
+        val meeting = IconSuggestionEngine.search("meeting")
+        assertTrue(meeting.contains("calendar-clock"))
+        assertTrue(meeting.contains("users"))
+        assertTrue(meeting.indexOf("calendar-clock") < meeting.indexOf("users"))
+
+        assertTrue(IconSuggestionEngine.search("recipe").contains("utensils"))
+        assertTrue(IconSuggestionEngine.search("gym").contains("dumbbell"))
+        assertTrue(IconSuggestionEngine.search("github").contains("git-branch"))
+    }
+
+    @Test
+    fun searchMatchesIconNamesAndKeywords() {
+        val arrows = IconSuggestionEngine.search("arrow")
+        assertTrue(arrows.contains("arrow-down"))
+        assertTrue(arrows.contains("arrow-up-right"))
+
+        val clock = IconSuggestionEngine.search("clock")
+        assertTrue(clock.contains("alarm-clock"))
+        assertTrue(clock.contains("calendar-clock"))
+
+        assertEquals(emptyList(), IconSuggestionEngine.search("   "))
+        assertTrue(IconSuggestionEngine.search("qwxz").isEmpty())
+    }
 }
