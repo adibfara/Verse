@@ -4,6 +4,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.adibfara.verse.app.PreloadedNote
 import com.github.adibfara.verse.app.StartupPreloader
 import com.github.adibfara.verse.core.common.Debouncer
 import com.github.adibfara.verse.core.common.DispatcherProvider
@@ -636,14 +637,7 @@ class EditorViewModel(
             null
         }
         if (preloaded != null) {
-            session.value = TextFieldValue(preloaded.text, TextRange(0))
-            session.savedText = preloaded.text
-            session.document = preloaded.document
-            session.absolutePath = preloaded.absolutePath
-            session.isFavorite = preloaded.isFavorite
-            session.isLocked = preloaded.isLocked
-            session.icon = preloaded.icon
-            session.isLoaded = true
+            applyPreloadedNote(session, preloaded)
             setTabPreview(path, preloaded.text)
             publish(session)
             StartupTimer.mark("first_note_published")
@@ -658,6 +652,22 @@ class EditorViewModel(
         val job = viewModelScope.launch {
             val opened = spaceRepository.current.value ?: return@launch
             val fileSystem = opened.fileSystem
+            val awaited = if (kind.isEditable) {
+                startupPreloader?.awaitActiveNote(opened.space.id, path)
+            } else {
+                null
+            }
+            if (awaited != null) {
+                applyPreloadedNote(session, awaited)
+                setTabPreview(path, awaited.text)
+                if (activePath == path) {
+                    publish(session)
+                    StartupTimer.mark("first_note_published")
+                    consumePendingFocus(path)
+                    applyDeferredLineJumpIfReady(session)
+                }
+                return@launch
+            }
             if (!kind.isEditable) {
                 val (isFavorite, isLocked, icon) = coroutineScope {
                     val favoriteDeferred = async { opened.favorites.isFavorite(path) }
@@ -735,6 +745,17 @@ class EditorViewModel(
         job.invokeOnCompletion {
             if (loadingJobs[path] === job) loadingJobs.remove(path)
         }
+    }
+
+    private fun applyPreloadedNote(session: EditorSession, preloaded: PreloadedNote) {
+        session.value = TextFieldValue(preloaded.text, TextRange(0))
+        session.savedText = preloaded.text
+        session.document = preloaded.document
+        session.absolutePath = preloaded.absolutePath
+        session.isFavorite = preloaded.isFavorite
+        session.isLocked = preloaded.isLocked
+        session.icon = preloaded.icon
+        session.isLoaded = true
     }
 
     private fun defaultModeFor(kind: FileKind): EditorMode = when (kind) {

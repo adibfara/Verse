@@ -24,10 +24,12 @@ import com.github.adibfara.verse.feature.space.OpenedSpace
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -81,11 +83,16 @@ class StartupPreloader(
     private val completed = MutableStateFlow<PreloadedStartup?>(null)
     private val cachedRootChildren = MutableStateFlow<PreloadedRootChildren?>(null)
     private val cachedActiveNote = MutableStateFlow<PreloadedNote?>(null)
+    private val rootChildrenPending = CompletableDeferred<PreloadedRootChildren?>()
+    private val activeNotePending = CompletableDeferred<PreloadedNote?>()
+    private val generation = MutableStateFlow(0)
+    private val secondaryJobs = MutableStateFlow<List<Job>>(emptyList())
 
     fun begin(launchArguments: LaunchArguments) {
         if (started.getAndUpdate { true }) return
+        val token = generation.value
         scope.launch(dispatchers.io) {
-            val result = runCatching { execute(launchArguments) }.getOrElse {
+            val result = runCatching { executeCritical(launchArguments) }.getOrElse {
                 PreloadedStartup(
                     settings = settingsStore.settings.value,
                     openedSpace = null,
@@ -96,6 +103,12 @@ class StartupPreloader(
             completed.value = result
             deferred.complete(result)
             StartupTimer.mark("preload_done")
+            if (result.openedSpace != null && result.workspaceState != null) {
+                startSecondaryPreload(result, token)
+            } else {
+                rootChildrenPending.complete(null)
+                activeNotePending.complete(null)
+            }
         }
     }
 
@@ -122,12 +135,40 @@ class StartupPreloader(
         return if (current?.spaceId == spaceId && current.path == path) current else null
     }
 
-    fun clear() {
-        cachedRootChildren.value = null
-        cachedActiveNote.value = null
+    suspend fun awaitRootChildren(spaceId: SpaceId): List<FileNode>? {
+        consumeRootChildren(spaceId)?.let { return it }
+        if (!started.value) return null
+        val startup = completed.value ?: deferred.await()
+        if (startup.openedSpace?.space?.id != spaceId) return null
+        rootChildrenPending.await()
+        return consumeRootChildren(spaceId)
     }
 
-    private suspend fun execute(launchArguments: LaunchArguments): PreloadedStartup {
+    suspend fun awaitActiveNote(spaceId: SpaceId, path: FilePath): PreloadedNote? {
+        consumeActiveNote(spaceId, path)?.let { return it }
+        if (!started.value) return null
+        val startup = completed.value ?: deferred.await()
+        if (startup.openedSpace?.space?.id != spaceId) return null
+        val restored = startup.workspaceState ?: return null
+        val activePath = startup.initialFile
+            ?: restored.tabs.getOrNull(restored.activeTabIndex)?.path
+            ?: restored.tabs.firstOrNull()?.path
+        if (activePath != path) return null
+        activeNotePending.await()
+        return consumeActiveNote(spaceId, path)
+    }
+
+    fun clear() {
+        generation.update { it + 1 }
+        secondaryJobs.value.forEach { it.cancel() }
+        secondaryJobs.value = emptyList()
+        cachedRootChildren.value = null
+        cachedActiveNote.value = null
+        rootChildrenPending.complete(null)
+        activeNotePending.complete(null)
+    }
+
+    private suspend fun executeCritical(launchArguments: LaunchArguments): PreloadedStartup {
         val settings = settingsStore.load()
         val resolved = resolveInitialSpace(launchArguments, settings)
         if (resolved == null) {
@@ -141,32 +182,48 @@ class StartupPreloader(
         val (opened, rememberSpace, updateDefault) = resolved
         val restored = sessionRepository.attach(opened.space)
         spaceRepository.activate(opened, remember = rememberSpace, updateDefault = updateDefault)
-
-        val activePath = opened.initialFile
-            ?: restored.tabs.getOrNull(restored.activeTabIndex)?.path
-            ?: restored.tabs.firstOrNull()?.path
-
-        coroutineScope {
-            val rootDeferred = async(dispatchers.io) {
-                runCatching { opened.fileSystem.listChildren(FilePath.Root) }.getOrNull()
-            }
-            val noteDeferred = async(dispatchers.io) {
-                activePath?.let { preloadNote(opened, settings, it) }
-            }
-            rootDeferred.await()?.let { nodes ->
-                cachedRootChildren.value = PreloadedRootChildren(opened.space.id, nodes)
-            }
-            noteDeferred.await()?.let { note ->
-                cachedActiveNote.value = note
-            }
-        }
-
         return PreloadedStartup(
             settings = settings,
             openedSpace = opened,
             workspaceState = restored,
             initialFile = opened.initialFile,
         )
+    }
+
+    private fun startSecondaryPreload(startup: PreloadedStartup, token: Int) {
+        val opened = startup.openedSpace ?: return
+        val restored = startup.workspaceState ?: return
+        val activePath = startup.initialFile
+            ?: restored.tabs.getOrNull(restored.activeTabIndex)?.path
+            ?: restored.tabs.firstOrNull()?.path
+        val rootJob = scope.launch(dispatchers.io) {
+            val nodes = runCatching { opened.fileSystem.listChildren(FilePath.Root) }.getOrNull()
+            if (generation.value != token) {
+                rootChildrenPending.complete(null)
+                return@launch
+            }
+            val preloaded = nodes?.let { PreloadedRootChildren(opened.space.id, it) }
+            if (preloaded != null) {
+                cachedRootChildren.value = preloaded
+                StartupTimer.mark("preload_root_done")
+            }
+            rootChildrenPending.complete(preloaded)
+        }
+        val noteJob = scope.launch(dispatchers.io) {
+            val note = activePath?.let { preloadNote(opened, startup.settings, it) }
+            if (generation.value != token) {
+                activeNotePending.complete(null)
+                return@launch
+            }
+            if (note != null) {
+                cachedActiveNote.value = note
+                StartupTimer.mark("preload_note_done")
+            }
+            activeNotePending.complete(note)
+        }
+        val jobs = listOf(rootJob, noteJob)
+        secondaryJobs.value = jobs
+        if (generation.value != token) jobs.forEach { it.cancel() }
     }
 
     private fun resolveInitialSpace(

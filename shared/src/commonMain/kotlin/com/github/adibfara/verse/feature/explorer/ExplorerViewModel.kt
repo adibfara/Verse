@@ -116,7 +116,7 @@ class ExplorerViewModel(
                         favoritesFilterEnabled = session.favoritesFilterEnabled,
                     )
                     restoreExpanded()
-                    val preloadedRoot = startupPreloader?.consumeRootChildren(opened.space.id)
+                    val preloadedRoot = startupPreloader?.awaitRootChildren(opened.space.id)
                     if (preloadedRoot != null) {
                         children[FilePath.Root] = preloadedRoot
                         startWatching(FilePath.Root)

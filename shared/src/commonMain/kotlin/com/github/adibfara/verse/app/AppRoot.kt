@@ -128,9 +128,11 @@ fun AppRoot(
     launchArguments: LaunchArguments = LaunchArguments(),
     windowChrome: WindowChrome? = null,
     menuBridge: DesktopMenuBridge? = null,
+    onFirstContentDrawn: (() -> Unit)? = null,
 ) {
     val workspaceViewModel: WorkspaceViewModel = koinViewModel()
     val appState by workspaceViewModel.state.collectAsStateWithLifecycle()
+    val firstContentDrawnCallback by rememberUpdatedState(onFirstContentDrawn)
     val theme = resolveTheme(appState.themeMode, appState.themeId)
     val liquidGlassSupport = remember { currentLiquidGlassSupport() }
     val liquidGlassActive = appState.settings.isLiquidGlassActive(liquidGlassSupport)
@@ -194,6 +196,7 @@ fun AppRoot(
             Modifier
         }
         val appHazeState = remember { HazeState() }
+        val drawFlags = remember { BooleanArray(2) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -201,8 +204,16 @@ fun AppRoot(
                 .then(windowBackdrop)
                 .then(windowBorder)
                 .drawWithContent {
+                    if (!drawFlags[0]) {
+                        drawFlags[0] = true
+                        StartupTimer.mark("window_frame_drawn")
+                    }
                     drawContent()
-                    StartupTimer.finish("first_frame_drawn")
+                    if (appState.isReady && !appState.hasSpace && !drawFlags[1]) {
+                        drawFlags[1] = true
+                        StartupTimer.finish("first_content_drawn")
+                        firstContentDrawnCallback?.invoke()
+                    }
                 },
         ) {
             CompositionLocalProvider(LocalVerseHazeState provides appHazeState) {
@@ -293,6 +304,7 @@ fun AppRoot(
                             resolvedShortcuts = resolvedShortcuts,
                             menuBridge = menuBridge,
                             appHazeState = appHazeState,
+                            onFirstContentDrawn = onFirstContentDrawn,
                         )
                     }
                 }
@@ -325,6 +337,7 @@ private fun WorkspaceScreen(
     resolvedShortcuts: Map<CommandId, KeyBinding?>,
     menuBridge: DesktopMenuBridge?,
     appHazeState: HazeState,
+    onFirstContentDrawn: (() -> Unit)?,
 ) {
     val explorerViewModel: ExplorerViewModel = koinViewModel()
     val tabsViewModel: TabsViewModel = koinViewModel()
@@ -1036,7 +1049,22 @@ private fun WorkspaceScreen(
         }
     }
 
+    val contentMarked = remember { BooleanArray(1) }
+    val contentDrawnCallback by rememberUpdatedState(onFirstContentDrawn)
+    val contentReady = tabsState.tabs.isEmpty() || (editorState.hasFile && !editorState.isLoading)
     CompositionLocalProvider(LocalSpaceImageLoader provides imageLoader) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    if (contentReady && !contentMarked[0]) {
+                        contentMarked[0] = true
+                        StartupTimer.finish("first_content_drawn")
+                        contentDrawnCallback?.invoke()
+                    }
+                },
+        ) {
         val shellModifier = Modifier
             .fillMaxSize()
             .hazeSource(appHazeState)
@@ -1282,6 +1310,7 @@ private fun WorkspaceScreen(
                     onDismiss = { editorIconPickerVisible = false },
                 )
             }
+        }
         }
     }
 }

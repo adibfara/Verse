@@ -133,7 +133,7 @@ fun main(args: Array<String>) {
         ?.takeIf { it.exists() }
         ?.absolutePath
 
-    if (SingleInstanceBridge.tryNotifyExisting(initialFile)) {
+    if (DesktopFeatures.TrayAndSingleInstanceEnabled && SingleInstanceBridge.tryNotifyExisting(initialFile)) {
         return
     }
 
@@ -150,15 +150,23 @@ fun main(args: Array<String>) {
 
     application {
         val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
-        val windowIcon = painterResource("verse-icon.png")
         val macOs = remember { isMacOs() }
         val windowsOs = remember { isWindowsOs() }
         val menuBridge = remember { DesktopMenuBridge() }
         val menuState by menuBridge.state.collectAsState()
-        val traySupported = remember { runCatching { SystemTray.isSupported() }.getOrDefault(false) }
-        val startupSupported = remember { WindowsStartupManager.isSupported() }
+        val traySupported = remember {
+            DesktopFeatures.TrayAndSingleInstanceEnabled &&
+                runCatching { SystemTray.isSupported() }.getOrDefault(false)
+        }
+        val startupSupported = remember {
+            DesktopFeatures.TrayAndSingleInstanceEnabled && WindowsStartupManager.isSupported()
+        }
+        var firstContentDrawn by remember { mutableStateOf(false) }
+        val needsTrayBeforeContent = startMinimized && traySupported
+        val chromeReady = firstContentDrawn || needsTrayBeforeContent
+        val windowIcon = if (chromeReady) painterResource("verse-icon.png") else null
         var launchAtStartup by remember { mutableStateOf(false) }
-        var windowVisible by remember { mutableStateOf(!(startMinimized && traySupported)) }
+        var windowVisible by remember { mutableStateOf(!needsTrayBeforeContent) }
         var liquidGlassEnabled by remember { mutableStateOf(false) }
         var liquidGlassDark by remember { mutableStateOf(false) }
         var liquidGlassTintArgb by remember { mutableIntStateOf(0) }
@@ -166,8 +174,8 @@ fun main(args: Array<String>) {
         val windowRef = remember { AtomicReference<ComposeWindow?>(null) }
         val serverRef = remember { AtomicReference<AutoCloseable?>(null) }
 
-        LaunchedEffect(startupSupported) {
-            if (startupSupported) {
+        LaunchedEffect(startupSupported, chromeReady) {
+            if (chromeReady && startupSupported) {
                 launchAtStartup = withContext(Dispatchers.IO) {
                     WindowsStartupManager.syncInitialState()
                 }
@@ -197,7 +205,7 @@ fun main(args: Array<String>) {
         }
 
         val hideOrExit: () -> Unit = {
-            if (traySupported) {
+            if (traySupported && chromeReady) {
                 backgroundFlushScope.launch { flushApplicationState() }
                 windowVisible = false
             } else {
@@ -206,15 +214,19 @@ fun main(args: Array<String>) {
         }
 
         DisposableEffect(Unit) {
-            val server = runCatching {
-                SingleInstanceBridge.startServer(
-                    onShow = showWindow,
-                    onOpenFile = { path ->
-                        openRequests.request(path)
-                        showWindow()
-                    },
-                )
-            }.getOrNull()
+            val server = if (!DesktopFeatures.TrayAndSingleInstanceEnabled) {
+                null
+            } else {
+                runCatching {
+                    SingleInstanceBridge.startServer(
+                        onShow = showWindow,
+                        onOpenFile = { path ->
+                            openRequests.request(path)
+                            showWindow()
+                        },
+                    )
+                }.getOrNull()
+            }
             serverRef.set(server)
             onDispose {
                 serverRef.getAndSet(null)?.let { runCatching { it.close() } }
@@ -239,7 +251,7 @@ fun main(args: Array<String>) {
             onDispose {}
         }
 
-        if (traySupported) {
+        if (traySupported && chromeReady && windowIcon != null) {
             Tray(
                 icon = windowIcon,
                 tooltip = "Verse",
@@ -264,6 +276,7 @@ fun main(args: Array<String>) {
             )
         }
 
+        val windowComposedMarked = remember { BooleanArray(1) }
         Window(
             onCloseRequest = hideOrExit,
             visible = windowVisible,
@@ -274,7 +287,10 @@ fun main(args: Array<String>) {
             transparent = true,
             resizable = true,
         ) {
-            StartupTimer.mark("window_composed")
+            if (!windowComposedMarked[0]) {
+                windowComposedMarked[0] = true
+                StartupTimer.mark("window_composed")
+            }
             DisposableEffect(window) {
                 windowRef.set(window)
                 onDispose {
@@ -340,8 +356,9 @@ fun main(args: Array<String>) {
                 liquidGlassDark,
                 liquidGlassTintArgb,
                 isMaximized,
+                chromeReady,
             ) {
-                if (!windowVisible) return@LaunchedEffect
+                if (!chromeReady || !windowVisible) return@LaunchedEffect
                 when {
                     macOs -> window.applyMacLiquidGlass(
                         enabled = liquidGlassEnabled,
@@ -359,7 +376,8 @@ fun main(args: Array<String>) {
                 }
             }
 
-            LaunchedEffect(window) {
+            LaunchedEffect(window, chromeReady) {
+                if (!chromeReady) return@LaunchedEffect
                 window.roundCornersOnWindows()
                 window.dropTarget = DropTarget(
                     window,
@@ -396,6 +414,11 @@ fun main(args: Array<String>) {
                 launchArguments = launchArguments,
                 windowChrome = chrome,
                 menuBridge = menuBridge,
+                onFirstContentDrawn = {
+                    if (!firstContentDrawn) {
+                        SwingUtilities.invokeLater { firstContentDrawn = true }
+                    }
+                },
             )
         }
     }
