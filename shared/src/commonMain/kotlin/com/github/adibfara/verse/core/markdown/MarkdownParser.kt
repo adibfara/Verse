@@ -4,6 +4,8 @@ import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.ast.CompositeASTNode
+import org.intellij.markdown.ast.LeafASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
@@ -17,7 +19,8 @@ class MarkdownParser {
         if (text.isEmpty()) return MdDocument.Empty
         val frontmatter = findFrontmatter(text)
         val frontmatterRanges = listOfNotNull(frontmatter?.range)
-        val tree = IntellijMarkdownParser(flavour).buildMarkdownTreeFromString(text)
+        val rawTree = IntellijMarkdownParser(flavour).buildMarkdownTreeFromString(text)
+        val tree = repairMisparsedAtxSetext(rawTree, text, frontmatter?.range, flavour)
         val blocks = if (includeBlocks) BlockBuilder(text).build(tree.children) else emptyList()
         val linkDefinitions = collectLinkDefinitions(tree, text, frontmatter?.range)
         val collector = StyleCollector(text, linkDefinitions, frontmatter?.range)
@@ -248,6 +251,125 @@ class MarkdownParser {
             softBreakNewlines = softBreakNewlines,
         )
     }
+}
+
+private val AtxHeadingTypes = setOf(
+    MarkdownElementTypes.ATX_1,
+    MarkdownElementTypes.ATX_2,
+    MarkdownElementTypes.ATX_3,
+    MarkdownElementTypes.ATX_4,
+    MarkdownElementTypes.ATX_5,
+    MarkdownElementTypes.ATX_6,
+)
+
+private fun repairMisparsedAtxSetext(
+    tree: ASTNode,
+    source: String,
+    frontmatterRange: MdRange?,
+    flavour: GFMFlavourDescriptor,
+): ASTNode {
+    val children = repairSetextChildren(tree.children, source, frontmatterRange, flavour)
+    return if (children === tree.children) tree else CompositeASTNode(tree.type, children)
+}
+
+private fun repairSetextChildren(
+    children: List<ASTNode>,
+    source: String,
+    frontmatterRange: MdRange?,
+    flavour: GFMFlavourDescriptor,
+): List<ASTNode> {
+    var changed = false
+    val repaired = mutableListOf<ASTNode>()
+    children.forEach { child ->
+        if (child.type == MarkdownElementTypes.SETEXT_1 || child.type == MarkdownElementTypes.SETEXT_2) {
+            val replacement = repairSetextNode(child, source, frontmatterRange, flavour)
+            if (replacement != null) {
+                repaired.addAll(replacement)
+                changed = true
+                return@forEach
+            }
+        }
+        if (child.children.isEmpty()) {
+            repaired.add(child)
+            return@forEach
+        }
+        val nested = repairSetextChildren(child.children, source, frontmatterRange, flavour)
+        if (nested === child.children) {
+            repaired.add(child)
+        } else {
+            repaired.add(CompositeASTNode(child.type, nested))
+            changed = true
+        }
+    }
+    return if (changed) repaired else children
+}
+
+private fun repairSetextNode(
+    node: ASTNode,
+    source: String,
+    frontmatterRange: MdRange?,
+    flavour: GFMFlavourDescriptor,
+): List<ASTNode>? {
+    if (frontmatterRange != null && node.range().overlaps(frontmatterRange)) return null
+    val content = node.firstChildOfType(MarkdownTokenTypes.SETEXT_CONTENT) ?: return null
+    val underline = node.children.lastOrNull {
+        it.type == MarkdownTokenTypes.SETEXT_1 || it.type == MarkdownTokenTypes.SETEXT_2
+    } ?: return null
+    val rawContentText = content.textIn(source)
+    val hasTrailingCarriageReturn = rawContentText.endsWith('\r')
+    val contentText = if (hasTrailingCarriageReturn) rawContentText.dropLast(1) else rawContentText
+    if (contentText.any { it == '\n' || it == '\r' }) return null
+    if (!isAtxHeadingLine(contentText)) return null
+    val heading = parseFragmentNodes(contentText, flavour).singleOrNull() ?: return null
+    if (heading.type !in AtxHeadingTypes) return null
+    val underlineLineStart = lineStartFrom(source, node.endOffset)
+    if (underlineLineStart >= node.endOffset) return null
+    val firstLineStart = lineStartFrom(source, content.startOffset)
+    val prefix = source.substring(firstLineStart, content.startOffset)
+    val underlineContentStart = if (prefix.isNotEmpty() && source.startsWith(prefix, underlineLineStart)) {
+        underlineLineStart + prefix.length
+    } else {
+        underlineLineStart
+    }
+    val underlineText = source.substring(underlineContentStart, node.endOffset)
+    val result = mutableListOf<ASTNode>()
+    result.add(shiftNode(heading, content.startOffset))
+    if (hasTrailingCarriageReturn) {
+        result.add(LeafASTNode(MarkdownTokenTypes.EOL, content.endOffset - 1, content.endOffset))
+    }
+    node.children.forEach { child ->
+        if (child !== content && child !== underline) result.add(child)
+    }
+    if (underlineContentStart > underlineLineStart) {
+        result.add(LeafASTNode(MarkdownTokenTypes.WHITE_SPACE, underlineLineStart, underlineContentStart))
+    }
+    parseFragmentNodes(underlineText, flavour).forEach { fragment ->
+        result.add(shiftNode(fragment, underlineContentStart))
+    }
+    return result
+}
+
+private fun isAtxHeadingLine(line: String): Boolean {
+    var index = 0
+    while (index < line.length && index < 3 && line[index] == ' ') index++
+    var hashes = 0
+    while (index < line.length && line[index] == '#' && hashes < 7) {
+        index++
+        hashes++
+    }
+    if (hashes !in 1..6) return false
+    return index == line.length || line[index] == ' ' || line[index] == '\t'
+}
+
+private fun parseFragmentNodes(fragment: String, flavour: GFMFlavourDescriptor): List<ASTNode> =
+    IntellijMarkdownParser(flavour).buildMarkdownTreeFromString(fragment).children
+
+private fun shiftNode(node: ASTNode, delta: Int): ASTNode {
+    val children = node.children
+    if (children.isEmpty()) {
+        return LeafASTNode(node.type, node.startOffset + delta, node.endOffset + delta)
+    }
+    return CompositeASTNode(node.type, children.map { shiftNode(it, delta) })
 }
 
 private val TaskBoxReplacement = "\u00A0$TaskBoxPlaceholder\u00A0"

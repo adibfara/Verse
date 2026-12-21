@@ -1450,7 +1450,7 @@ private fun EditorContent(
                         onUpdateDropOffset = onUpdateDropOffset,
                         scrollState = scrollState,
                         fieldTopPx = { rawFieldTopPx.floatValue },
-                        onWriteRichClipboard = if (state.kind == FileKind.Markdown) writeRichClipboard else null,
+                        onCopySelection = { selected -> writeRichClipboard(selected, null, null) },
                         document = state.document,
                         onInsertLink = onInsertLink,
                         attachActions = attachActions,

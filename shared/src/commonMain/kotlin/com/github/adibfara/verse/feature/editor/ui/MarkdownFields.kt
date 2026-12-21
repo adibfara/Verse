@@ -168,6 +168,27 @@ private fun handleRichSelectionKey(
     return true
 }
 
+private fun handlePlainCopyKey(
+    event: KeyEvent,
+    text: String,
+    selection: TextRange,
+    readOnly: Boolean,
+    onCopySelection: ((String) -> Unit)?,
+    onFormat: (FormatAction) -> Unit,
+): Boolean {
+    if (onCopySelection == null || event.type != KeyEventType.KeyDown) return false
+    if (!(event.isCtrlPressed || event.isMetaPressed) || event.isAltPressed || event.isShiftPressed) return false
+    val isCopy = event.key == Key.C
+    val isCut = event.key == Key.X && !readOnly
+    if (!isCopy && !isCut) return false
+    val start = selection.min.coerceIn(0, text.length)
+    val end = selection.max.coerceIn(start, text.length)
+    if (end <= start) return false
+    onCopySelection(text.substring(start, end))
+    if (isCut) onFormat(FormatAction.InsertText(""))
+    return true
+}
+
 private fun writeRichSelection(
     text: String,
     selection: TextRange,
@@ -1061,7 +1082,7 @@ fun RawMarkdownField(
     onUpdateDropOffset: ((Int?) -> Unit)? = null,
     scrollState: ScrollState? = null,
     fieldTopPx: () -> Float = { 0f },
-    onWriteRichClipboard: ((String, String?, String?) -> Unit)? = null,
+    onCopySelection: ((String) -> Unit)? = null,
     document: MdDocument = MdDocument.Empty,
     onInsertLink: (() -> Unit)? = null,
     attachActions: AttachActions? = null,
@@ -1294,13 +1315,12 @@ fun RawMarkdownField(
                     color = colors.accent,
                 )
                 .onPreviewKeyEvent { event ->
-                    handleRichSelectionKey(
+                    handlePlainCopyKey(
                         event = event,
                         text = value.text,
                         selection = value.selection,
                         readOnly = readOnly,
-                        parser = copyParser,
-                        onWriteRichClipboard = onWriteRichClipboard,
+                        onCopySelection = onCopySelection,
                         onFormat = onFormat,
                     )
                 }
@@ -1345,17 +1365,16 @@ fun RawMarkdownField(
         }
         contextMenu?.let { menuState ->
             val copiedSelection: () -> Unit = {
-                val writer = onWriteRichClipboard
-                val wrote = writer != null && writeRichSelection(
-                    text = value.text,
-                    selection = value.selection,
-                    parser = copyParser,
-                    onWriteRichClipboard = writer,
-                )
-                if (!wrote) {
-                    val start = value.selection.min.coerceIn(0, value.text.length)
-                    val end = value.selection.max.coerceIn(start, value.text.length)
-                    if (end > start) clipboard.setText(AnnotatedString(value.text.substring(start, end)))
+                val start = value.selection.min.coerceIn(0, value.text.length)
+                val end = value.selection.max.coerceIn(start, value.text.length)
+                if (end > start) {
+                    val selected = value.text.substring(start, end)
+                    val copier = onCopySelection
+                    if (copier != null) {
+                        copier(selected)
+                    } else {
+                        clipboard.setText(AnnotatedString(selected))
+                    }
                 }
             }
             val refocus: () -> Unit = {

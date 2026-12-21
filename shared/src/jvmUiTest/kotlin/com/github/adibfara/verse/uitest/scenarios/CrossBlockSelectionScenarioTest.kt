@@ -13,6 +13,7 @@ import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.uitest.ShellProfile
 import com.github.adibfara.verse.uitest.verseUiScenario
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -112,5 +113,39 @@ class CrossBlockSelectionScenarioTest {
         )
         assertTrue(copied.markdown?.contains("# Heading") == true, "Markdown flavor missing heading: ${copied.markdown}")
         assertTrue(copied.markdown?.contains("**bold**") == true, "Markdown flavor missing bold: ${copied.markdown}")
+    }
+
+    @Test
+    fun desktopRawModeCopyWritesPlainMarkdownText() = verseUiScenario(
+        name = "desktop-raw-mode-plain-copy",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Dark
+            editorMode = EditorMode.Raw
+            sidebarVisible = false
+            file(
+                "RawCopy.md",
+                "# Heading\n\nA **bold** word and [a link](https://example.com) here.",
+            )
+            openTabs = listOf("RawCopy.md")
+            activeFile = "RawCopy.md"
+        },
+    ) {
+        tapEditor()
+        val source = editorText
+        val start = source.indexOf("A **bold**")
+        val end = source.indexOf(" here.") + " here.".length
+        selectRange(start, end)
+        pressShortcut(Key.C, ctrl = true)
+        settle(200L)
+        val copied = env.platformClipboard.written
+        assertNotNull(copied, "Expected raw mode copy to write clipboard content")
+        assertEquals(
+            source.substring(start, end),
+            copied.text,
+            "Raw mode copy should keep the exact markdown source",
+        )
+        assertTrue(copied.html == null, "Raw mode copy should not write HTML: ${copied.html}")
+        assertTrue(copied.markdown == null, "Raw mode copy should not write a markdown flavor: ${copied.markdown}")
     }
 }

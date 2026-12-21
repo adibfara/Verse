@@ -5,6 +5,7 @@ import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.MdBlock
 import com.github.adibfara.verse.core.markdown.MdInline
 import com.github.adibfara.verse.core.markdown.StyleKind
+import com.github.adibfara.verse.core.markdown.TaskBoxPlaceholder
 import com.github.adibfara.verse.core.markdown.buildMaskedText
 import com.github.adibfara.verse.core.markdown.maskEditsFor
 import kotlin.test.Test
@@ -186,6 +187,20 @@ class MarkdownParserTest {
         assertTrue(document.styles.any { it.kind == StyleKind.ImageAlt })
         assertFalse(document.styles.any { it.kind == StyleKind.Link })
         assertTrue(document.links.isEmpty())
+    }
+
+    @Test
+    fun atxHeadingFollowedByEmptyBulletParsesAsHeadingAndList() {
+        val text = "# Key Learnings\n- "
+        val document = parser.parse(text)
+        val heading = document.blocks.filterIsInstance<MdBlock.Heading>().single()
+        assertEquals(1, heading.level)
+        assertEquals("Key Learnings", flattenText(heading.content).trim())
+        val list = document.blocks.filterIsInstance<MdBlock.ListBlock>().single()
+        assertEquals(false, list.ordered)
+        assertEquals(1, list.items.size)
+        val rendered = buildMaskedText(text, maskEditsFor(document)).transformedText
+        assertEquals("Key Learnings\n\u00A0$TaskBoxPlaceholder\u00A0 ", rendered)
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.github.adibfara.verse
 import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.markdown.TaskBoxPlaceholder
+import com.github.adibfara.verse.core.markdown.StyleKind
 import com.github.adibfara.verse.core.markdown.MaskEdit
 import com.github.adibfara.verse.core.markdown.buildMaskedText
 import com.github.adibfara.verse.core.markdown.lineRangeAt
@@ -80,6 +81,40 @@ class MaskReplacementTest {
         val masked = maskDocument(doc, maskEditsFor(doc), text)
         assertEquals("$nbsp$box$nbsp ", masked.mask.transformedText)
         assertEquals(4, masked.mask.originalToTransformed(2))
+    }
+
+    @Test
+    fun emptyBulletAfterHeadingShowsTheBullet() {
+        val texts = listOf(
+            "# Key Learnings\n- ",
+            "## Sub\n- ",
+            "# Key Learnings\n- \n",
+            "para\n# Key Learnings\n- ",
+            "# Key Learnings\n- \n# Next",
+            "# Key Learnings\r\n- ",
+        )
+        texts.forEach { text ->
+            val doc = parser.parse(text)
+            val masked = maskDocument(doc, maskEditsFor(doc), text)
+            val transformed = masked.mask.transformedText
+            assertTrue(transformed.contains("$nbsp$box$nbsp "), "no bullet rendered in <$text>: $transformed")
+            assertTrue(doc.styles.any { it.kind == StyleKind.ListMarker }, "no list marker style in <$text>")
+            assertTrue(doc.styles.any { it.kind == StyleKind.Heading1 || it.kind == StyleKind.Heading2 }, "no heading style in <$text>")
+        }
+        val text = "# Key Learnings\n- "
+        val doc = parser.parse(text)
+        val masked = maskDocument(doc, maskEditsFor(doc), text)
+        assertEquals("Key Learnings\n$nbsp$box$nbsp ", masked.mask.transformedText)
+    }
+
+    @Test
+    fun emptyBulletAfterHeadingInsideQuoteShowsTheBullet() {
+        val text = "> # Key Learnings\n> - "
+        val doc = parser.parse(text)
+        val masked = maskDocument(doc, maskEditsFor(doc), text)
+        assertTrue(masked.mask.transformedText.endsWith("$nbsp$box$nbsp "), masked.mask.transformedText)
+        assertTrue(doc.styles.any { it.kind == StyleKind.ListMarker })
+        assertTrue(doc.styles.any { it.kind == StyleKind.Heading1 })
     }
 
     @Test
