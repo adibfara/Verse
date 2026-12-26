@@ -171,6 +171,28 @@ class ExtendedMarkdownTest {
     }
 
     @Test
+    fun multipleImagesOnOneLineSegmentIntoIndividualFullWidthImageBlocks() {
+        val text = "Intro\n\n" +
+            "![First](https://example.com/1.jpg)![Second](https://example.com/2.jpg) ![Third](https://example.com/3.jpg)\n\n" +
+            "Outro"
+        val doc = parser.parse(text)
+        val segments = segmentDocument(doc)
+
+        assertEquals(5, segments.size)
+        assertIs<DocumentSegment.Text>(segments[0])
+        val img1 = assertIs<DocumentSegment.Image>(segments[1])
+        val img2 = assertIs<DocumentSegment.Image>(segments[2])
+        val img3 = assertIs<DocumentSegment.Image>(segments[3])
+        assertIs<DocumentSegment.Text>(segments[4])
+
+        assertEquals("https://example.com/1.jpg", img1.image.target)
+        assertEquals("https://example.com/2.jpg", img2.image.target)
+        assertEquals("https://example.com/3.jpg", img3.image.target)
+        assertEquals(img1.range.end, img2.range.start)
+        assertEquals(img2.range.end, img3.range.start)
+    }
+
+    @Test
     fun plainDocumentWithoutTablesOrStandaloneImagesReturnsSingleTextSegment() {
         val text = "# Only text\n\nWith inline ![icon](i.png) here."
         val doc = parser.parse(text)

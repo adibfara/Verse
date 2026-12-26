@@ -58,6 +58,7 @@ import dev.chrisbanes.haze.hazeSource
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.model.RecentSpace
+import com.github.adibfara.verse.core.designsystem.theme.folderIconColor
 import com.github.adibfara.verse.core.model.SortOrder
 import com.github.adibfara.verse.core.model.SpaceId
 import com.github.adibfara.verse.core.model.sortedBy
@@ -85,6 +86,7 @@ fun DualPaneExplorer(
     dragCallbacks: FileDragCallbacks? = null,
     onToggleSidebar: (() -> Unit)? = null,
     isDualPane: Boolean = true,
+    colorFolderIcons: Boolean = false,
     toggleSidebarShortcut: String? = null,
     emptyAreaWrapper: (@Composable (@Composable () -> Unit) -> Unit)? = null,
 ) {
@@ -159,6 +161,7 @@ fun DualPaneExplorer(
                                 favoritedPaths = state.favoritedPaths,
                                 customIcons = state.customIcons,
                                 isDesktop = true,
+                                colorFolderIcons = colorFolderIcons,
                                 onSelect = { onEvent(ExplorerEvent.SelectDualPaneFolder(it)) },
                                 onSecondaryClick = { folder, x, y ->
                                     onEvent(ExplorerEvent.OpenContextMenu(folder, x, y))
@@ -201,6 +204,7 @@ fun DualPaneExplorer(
                         favoritedPaths = state.favoritedPaths,
                         customIcons = state.customIcons,
                         isDesktop = false,
+                        colorFolderIcons = colorFolderIcons,
                         onSelect = { onEvent(ExplorerEvent.SelectDualPaneFolder(it)) },
                         onSecondaryClick = { folder, x, y ->
                             onEvent(ExplorerEvent.OpenContextMenu(folder, x, y))
@@ -289,6 +293,7 @@ private fun FolderPane(
     onSelect: (FilePath) -> Unit,
     onSecondaryClick: (FileNode, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
+    colorFolderIcons: Boolean = false,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
     emptyAreaWrapper: (@Composable (@Composable () -> Unit) -> Unit)? = null,
@@ -310,6 +315,7 @@ private fun FolderPane(
                     isSelected = folder.path == selected,
                     isFavorite = folder.path in favoritedPaths,
                     customIcon = customIcons[folder.path],
+                    colorFolderIcons = colorFolderIcons,
                     onClick = { onSelect(folder.path) },
                     onSecondaryClick = { x, y -> onSecondaryClick(folder, x, y) },
                 )
@@ -340,6 +346,7 @@ private fun FolderRow(
     customIcon: String?,
     onClick: () -> Unit,
     onSecondaryClick: (Int, Int) -> Unit,
+    colorFolderIcons: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -396,12 +403,19 @@ private fun FolderRow(
                     .padding(horizontal = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val folderTint = if (colorFolderIcons) {
+                    folderIconColor(folder.path.value, VerseTheme.isDark)
+                } else if (isSelected) {
+                    colors.textPrimary
+                } else {
+                    colors.textMuted
+                }
                 NodeIcon(
                     customIcon = customIcon,
                     isDirectory = true,
                     isExpanded = isSelected,
                     size = sizes.iconSmall,
-                    tint = if (isSelected) colors.textPrimary else colors.textMuted,
+                    tint = folderTint,
                 )
                 Spacer(modifier = Modifier.width(spacing.sm))
                 VerseText(

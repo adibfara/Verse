@@ -45,6 +45,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.itemActions
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.designsystem.theme.folderIconColor
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.feature.explorer.TreeRow
@@ -99,6 +100,7 @@ fun FileTreeRow(
     onOpenMenu: ((Int, Int) -> Unit)? = null,
     onOpenInNewTab: (() -> Unit)? = null,
     dragCallbacks: FileDragCallbacks? = null,
+    colorFolderIcons: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -214,12 +216,19 @@ fun FileTreeRow(
                         modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
                     )
                     Spacer(modifier = Modifier.width(spacing.xs))
+                    val folderTint = if (colorFolderIcons) {
+                        folderIconColor(row.node.path.value, VerseTheme.isDark)
+                    } else if (isSelected) {
+                        colors.textPrimary
+                    } else {
+                        colors.textMuted
+                    }
                     NodeIcon(
                         customIcon = customIcon,
                         isDirectory = true,
                         isExpanded = row.isExpanded,
                         size = sizes.iconSmall,
-                        tint = if (isSelected) colors.textPrimary else colors.textMuted,
+                        tint = folderTint,
                     )
                     Spacer(modifier = Modifier.width(spacing.sm))
                     VerseText(

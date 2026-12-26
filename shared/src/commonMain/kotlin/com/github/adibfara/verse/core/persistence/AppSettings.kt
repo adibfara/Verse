@@ -85,6 +85,7 @@ data class AppSettings(
     val autoSaveDelayMillis: Long = 5000L,
     val showStatusBar: Boolean = true,
     val showFormattingToolbar: Boolean = true,
+    val moreHighlighting: Boolean = false,
     val lockBehavior: LockBehavior = LockBehavior.RememberPerFile,
     val rememberLocked: Boolean = false,
     val keyBindingOverrides: Map<String, KeyBinding?> = emptyMap(),
@@ -93,6 +94,7 @@ data class AppSettings(
     val linkPasteStyle: LinkPasteStyle = LinkPasteStyle.TitleUrl,
     val fileOpenBehavior: FileOpenBehavior = FileOpenBehavior.CurrentTab,
     val autoSuggestFileIcons: Boolean = true,
+    val colorFolderIcons: Boolean = false,
     val journalFolder: String = DefaultJournalFolder,
 ) {
     val commandBindingOverrides: Map<CommandId, KeyBinding?>

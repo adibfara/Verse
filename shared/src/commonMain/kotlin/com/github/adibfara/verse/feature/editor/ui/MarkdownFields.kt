@@ -259,6 +259,7 @@ fun RenderedMarkdownField(
     onCreateFileOfSelection: (() -> Unit)? = null,
     canUndo: Boolean = false,
     canRedo: Boolean = false,
+    moreHighlighting: Boolean = false,
 ) {
     MaskedMarkdownField(
         value = value,
@@ -299,6 +300,7 @@ fun RenderedMarkdownField(
         onCreateFileOfSelection = onCreateFileOfSelection,
         canUndo = canUndo,
         canRedo = canRedo,
+        moreHighlighting = moreHighlighting,
     )
 }
 
@@ -343,8 +345,9 @@ private fun MaskedMarkdownField(
     onCreateFileOfSelection: (() -> Unit)? = null,
     canUndo: Boolean = false,
     canRedo: Boolean = false,
+    moreHighlighting: Boolean = false,
 ) {
-    val styles = rememberMarkdownStyles()
+    val styles = rememberMarkdownStyles(moreHighlighting)
     val copyParser = remember { MarkdownParser() }
     val colors = VerseTheme.colors
     val editorBody = VerseTheme.typography.editorBody
@@ -499,6 +502,7 @@ private fun MaskedMarkdownField(
     val decorations = remember(
         colors,
         styles,
+        moreHighlighting,
         measurer,
         copyPainter,
         checkPainter,
@@ -536,17 +540,17 @@ private fun MaskedMarkdownField(
             codeBorder = colors.border,
             labelColor = colors.textMuted,
             copiedColor = colors.statusSaved,
-            outline = colors.textSecondary,
-            fill = colors.accent,
+            outline = if (moreHighlighting) colors.heading else colors.textSecondary,
+            fill = if (moreHighlighting) colors.heading else colors.accent,
             check = colors.textOnAccent,
-            hoverOutline = colors.accent,
-            hoverFill = colors.accent.copy(alpha = 0.85f),
+            hoverOutline = if (moreHighlighting) colors.heading else colors.accent,
+            hoverFill = if (moreHighlighting) colors.heading.copy(alpha = 0.85f) else colors.accent.copy(alpha = 0.85f),
             hoverSurface = colors.accentSubtle,
             hoveredTaskStartOf = { currentHoveredTaskStart.value },
             taskHoverProgressOf = { currentTaskHoverProgress.value },
-            bullet = colors.listMarker,
-            bulletNested = colors.listMarkerNested,
-            bulletDeep = colors.listMarkerDeep,
+            bullet = if (moreHighlighting) colors.heading else colors.listMarker,
+            bulletNested = if (moreHighlighting) colors.heading else colors.listMarkerNested,
+            bulletDeep = if (moreHighlighting) colors.heading else colors.listMarkerDeep,
             rule = colors.borderStrong,
             quoteBar = colors.quoteBar,
             headingDivider = colors.border.copy(alpha = 0.4f),
@@ -1136,6 +1140,32 @@ private fun MarkdownOverlays(
                     lineBottomPx = lineBottomPx,
                     offsetForAction = caretLine.start,
                     onAction = onFormat,
+                )
+            }
+        }
+        val linkEntry = masked.links.firstOrNull { caret in it.range.start..it.range.end }
+        val linkRange = inlineLinkAt(text, caret) ?: linkEntry?.range
+        val parsedLink = linkRange?.let { parseLinkParts(text, it) }
+        val linkTarget = parsedLink?.second ?: linkEntry?.target
+        if (linkRange != null && !linkTarget.isNullOrBlank()) {
+            val linkBox = boundingBoxOf(
+                result,
+                masked.transformedRangeOf(linkRange),
+                result.layoutInput.text.length,
+            )
+            val visibleTop = viewportTopPx?.invoke()
+            val isLinkVisible = linkBox != null && (
+                visibleTop == null ||
+                    (linkBox.top >= visibleTop && (viewportPx <= 0f || linkBox.bottom <= visibleTop + viewportPx))
+                )
+            if (isLinkVisible && linkBox != null) {
+                LinkCaretBadge(
+                    linkRange = linkRange,
+                    linkLabel = parsedLink?.first.orEmpty(),
+                    linkTarget = linkTarget,
+                    anchor = linkBox,
+                    onAction = onFormat,
+                    onOpenLink = onOpenLink,
                 )
             }
         }

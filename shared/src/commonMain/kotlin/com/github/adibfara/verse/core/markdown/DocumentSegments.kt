@@ -77,13 +77,21 @@ fun segmentDocument(document: MdDocument): List<DocumentSegment> {
         embedded.add(DocumentSegment.Table(range = table.range, data = parsed))
     }
 
-    document.images.forEach { image ->
-        val line = lineRangeAt(text, image.range.start)
-        if (image.range.end > line.end) return@forEach
-        val beforeBlank = isBlankSlice(text, line.start, image.range.start)
-        val afterBlank = isBlankSlice(text, image.range.end, line.end)
-        if (beforeBlank && afterBlank) {
-            embedded.add(DocumentSegment.Image(range = line, image = image))
+    val singleLineImagesByLine = document.images
+        .mapNotNull { image ->
+            val line = lineRangeAt(text, image.range.start)
+            if (image.range.end <= line.end) line to image else null
+        }
+        .groupBy({ it.first }, { it.second })
+
+    singleLineImagesByLine.forEach { (line, lineImages) ->
+        val ordered = lineImages.sortedBy { it.range.start }
+        if (isImageOnlyLine(text, line, ordered)) {
+            ordered.forEachIndexed { index, image ->
+                val segStart = if (index == 0) line.start else ordered[index - 1].range.end
+                val segEnd = if (index == ordered.lastIndex) line.end else image.range.end
+                embedded.add(DocumentSegment.Image(range = MdRange(segStart, segEnd), image = image))
+            }
         }
     }
 
@@ -146,6 +154,17 @@ fun segmentDocument(document: MdDocument): List<DocumentSegment> {
     }
 
     return segments
+}
+
+private fun isImageOnlyLine(text: String, line: MdRange, orderedImages: List<MdImage>): Boolean {
+    if (orderedImages.isEmpty()) return false
+    var cursor = line.start
+    for (image in orderedImages) {
+        if (image.range.start < cursor) return false
+        if (!isBlankSlice(text, cursor, image.range.start)) return false
+        cursor = image.range.end
+    }
+    return isBlankSlice(text, cursor, line.end)
 }
 
 private fun isBlankSlice(text: String, start: Int, end: Int): Boolean {

@@ -108,6 +108,7 @@ fun FileTree(
     dragCallbacks: FileDragCallbacks? = null,
     onToggleSidebar: (() -> Unit)? = null,
     isDualPane: Boolean = false,
+    colorFolderIcons: Boolean = false,
     toggleSidebarShortcut: String? = null,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
@@ -260,6 +261,7 @@ fun FileTree(
                         listState = listState,
                         isMobile = isMobile,
                         favoritesFilterActive = favoritesFilterActive,
+                        colorFolderIcons = colorFolderIcons,
                         topContentPadding = contentTopPadding,
                         bottomContentPadding = footerPadding,
                         onEvent = onEvent,
@@ -480,6 +482,7 @@ private fun TreeContent(
     isMobile: Boolean,
     favoritesFilterActive: Boolean,
     onEvent: (ExplorerEvent) -> Unit,
+    colorFolderIcons: Boolean = false,
     dragCallbacks: FileDragCallbacks? = null,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
@@ -533,6 +536,7 @@ private fun TreeContent(
                             null
                         },
                         dragCallbacks = if (!isMobile) dragCallbacks else null,
+                        colorFolderIcons = colorFolderIcons,
                     )
                 }
             }

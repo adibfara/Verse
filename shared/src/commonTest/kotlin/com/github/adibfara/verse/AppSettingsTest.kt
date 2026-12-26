@@ -5,8 +5,11 @@ import com.github.adibfara.verse.core.command.Commands
 import com.github.adibfara.verse.core.command.KeyBinding
 import com.github.adibfara.verse.core.command.ShortcutKey
 import com.github.adibfara.verse.core.designsystem.theme.BuiltInThemes
+import com.github.adibfara.verse.core.designsystem.theme.DarkFolderIconColors
+import com.github.adibfara.verse.core.designsystem.theme.LightFolderIconColors
 import com.github.adibfara.verse.core.designsystem.theme.VerseFont
 import com.github.adibfara.verse.core.designsystem.theme.VerseTypography
+import com.github.adibfara.verse.core.designsystem.theme.folderIconColor
 import com.github.adibfara.verse.core.persistence.AppSettings
 import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
 import com.github.adibfara.verse.core.persistence.MaxEditorFontSize
@@ -179,5 +182,35 @@ class AppSettingsTest {
 
         assertEquals(codeFamily, typography.editorCode.fontFamily)
         assertEquals(codeFamily, typography.editorRaw.fontFamily)
+    }
+
+    @Test
+    fun highlightingAndFolderColorTogglesDefaultOffAndRoundTrip() {
+        val defaults = AppSettings()
+        assertFalse(defaults.moreHighlighting)
+        assertFalse(defaults.colorFolderIcons)
+
+        val encoded = VerseJson.encodeToString(AppSettings(moreHighlighting = true, colorFolderIcons = true))
+        val decoded = VerseJson.decodeFromString<AppSettings>(encoded)
+        assertTrue(decoded.moreHighlighting)
+        assertTrue(decoded.colorFolderIcons)
+    }
+
+    @Test
+    fun folderIconColorIsDeterministicAndThemed() {
+        assertEquals(10, LightFolderIconColors.size)
+        assertEquals(10, DarkFolderIconColors.size)
+        assertEquals(LightFolderIconColors.toSet().size, LightFolderIconColors.size)
+        assertEquals(DarkFolderIconColors.toSet().size, DarkFolderIconColors.size)
+
+        val path = "Projects/Notes/Ideas"
+        assertEquals(folderIconColor(path, false), folderIconColor(path, false))
+        assertTrue(folderIconColor(path, false) in LightFolderIconColors)
+        assertTrue(folderIconColor(path, true) in DarkFolderIconColors)
+
+        val seenLight = (0 until 200).map { folderIconColor("Folder$it", false) }.toSet()
+        val seenDark = (0 until 200).map { folderIconColor("Folder$it", true) }.toSet()
+        assertEquals(LightFolderIconColors.toSet(), seenLight)
+        assertEquals(DarkFolderIconColors.toSet(), seenDark)
     }
 }

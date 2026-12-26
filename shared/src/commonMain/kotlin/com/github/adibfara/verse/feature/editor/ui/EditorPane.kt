@@ -136,6 +136,7 @@ fun EditorPane(
     showStatusBar: Boolean,
     onOpenImageInNewTab: (String) -> Unit = onOpenLink,
     showFormattingToolbar: Boolean = false,
+    moreHighlighting: Boolean = false,
     showKeyboardToolbar: Boolean = false,
     onCopyPath: () -> Unit,
     onShare: () -> Unit,
@@ -507,6 +508,7 @@ fun EditorPane(
                                 activeFindMatchIndex = findState?.currentMatch ?: -1,
                                 horizontalPadding = contentHorizontalPadding,
                                 showFormatPopup = showFormatPopup,
+                                moreHighlighting = moreHighlighting,
                                 readOnly = state.isLocked,
                                 onPickIcon = if (state.isLocked) null else onPickIcon,
                                 titleTrailing = if (pinTitleBar) null else titleTrailing,
@@ -744,6 +746,7 @@ private fun EditorContent(
     activeFindMatchIndex: Int,
     horizontalPadding: Dp = VerseTheme.sizes.editorHorizontalPadding,
     showFormatPopup: Boolean = true,
+    moreHighlighting: Boolean = false,
     readOnly: Boolean = false,
     onPickIcon: (() -> Unit)? = null,
     titleTrailing: (@Composable () -> Unit)? = null,
@@ -966,6 +969,7 @@ private fun EditorContent(
                             onCreateFileOfSelection = onCreateFileOfSelection,
                             canUndo = state.canUndo && !readOnly,
                             canRedo = state.canRedo && !readOnly,
+                            moreHighlighting = moreHighlighting,
                         )
                     } else {
                         val fullText = state.value.text
@@ -1318,6 +1322,7 @@ private fun EditorContent(
                                         onCreateFileOfSelection = onCreateFileOfSelection,
                                         canUndo = state.canUndo && !readOnly,
                                         canRedo = state.canRedo && !readOnly,
+                                        moreHighlighting = moreHighlighting,
                                     )
                                 }
 
@@ -1353,6 +1358,7 @@ private fun EditorContent(
                                             lastAnchor = DocPosition.TableCell(index, row, col, offset)
                                         },
                                         selectionRegistry = crossRegistry,
+                                        moreHighlighting = moreHighlighting,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }

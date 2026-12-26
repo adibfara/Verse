@@ -243,6 +243,7 @@ fun MobileShell(
                         drawerOpen = false
                         onOpenSearch()
                     },
+                    colorFolderIcons = appState.settings.colorFolderIcons,
                     modifier = Modifier.fillMaxWidth(0.8f).align(Alignment.CenterStart),
                 )
             }
@@ -271,6 +272,7 @@ fun MobileShell(
                                     onOpenImageInNewTab = onOpenImageInNewTab,
                                     onLongPressLink = { target -> longPressedLinkTarget = target },
                                     showStatusBar = false,
+                                    moreHighlighting = appState.settings.moreHighlighting,
                                     showKeyboardToolbar = imeVisible && showKeyboardFormattingToolbar,
                                     onDismissKeyboard = ::dismissKeyboard,
                                     onVerticalScrollDelta = { delta ->

@@ -332,7 +332,8 @@ private fun repairSetextNode(
     }
     val underlineText = source.substring(underlineContentStart, node.endOffset)
     val repairAsEmptyBullet = node.type == MarkdownElementTypes.SETEXT_2 && isEmptyBulletLine(underlineText)
-    val contentNodes = if (repairAsEmptyBullet) {
+    val repairAsPlainLine = node.type == MarkdownElementTypes.SETEXT_1 && isLoneEqualsLine(underlineText)
+    val contentNodes = if (repairAsEmptyBullet || repairAsPlainLine) {
         parseFragmentNodes(contentText, flavour)
     } else {
         if (contentText.any { it == '\n' || it == '\r' }) return null
@@ -378,12 +379,18 @@ private fun isEmptyBulletLine(line: String): Boolean {
     while (index < trimmed.length && (trimmed[index] == ' ' || trimmed[index] == '\t')) index++
     if (index >= trimmed.length || trimmed[index] != '-') return false
     index++
-    if (index >= trimmed.length || trimmed[index] != ' ') return false
+    if (index >= trimmed.length) return true
+    if (trimmed[index] != ' ') return false
     while (index < trimmed.length) {
         if (trimmed[index] != ' ' && trimmed[index] != '\t') return false
         index++
     }
     return true
+}
+
+private fun isLoneEqualsLine(line: String): Boolean {
+    val trimmed = if (line.endsWith('\r')) line.dropLast(1) else line
+    return trimmed.trim() == "="
 }
 
 private fun isAtxHeadingLine(line: String): Boolean {

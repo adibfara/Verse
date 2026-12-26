@@ -25,6 +25,7 @@ private val ListIndentSpaceTracking = 0.45.em
 class MarkdownStyles(
     private val colors: VerseColors,
     private val typography: VerseTypography,
+    private val moreHighlighting: Boolean = false,
 ) {
 
     private val spans: List<SpanStyle> = StyleKind.entries.map(::buildSpan)
@@ -69,7 +70,7 @@ class MarkdownStyles(
         )
 
         StyleKind.Link -> SpanStyle(
-            color = colors.link,
+            color = if (moreHighlighting) colors.link else colors.textSecondary,
             textDecoration = TextDecoration.Underline,
         )
 
@@ -78,9 +79,15 @@ class MarkdownStyles(
             fontStyle = FontStyle.Italic,
         )
 
-        StyleKind.ListMarker -> SpanStyle(color = colors.listMarker)
-        StyleKind.TaskMarker -> SpanStyle(color = colors.textSecondary)
-        StyleKind.TaskMarkerDone -> SpanStyle(color = colors.accent)
+        StyleKind.ListMarker -> SpanStyle(
+            color = if (moreHighlighting) colors.heading else colors.listMarker,
+        )
+        StyleKind.TaskMarker -> SpanStyle(
+            color = if (moreHighlighting) colors.heading else colors.textSecondary,
+        )
+        StyleKind.TaskMarkerDone -> SpanStyle(
+            color = if (moreHighlighting) colors.heading else colors.accent,
+        )
         StyleKind.TaskText -> SpanStyle(
             color = colors.textMuted,
             textDecoration = TextDecoration.LineThrough,
@@ -215,17 +222,24 @@ class MarkdownStyles(
 
     private fun headingSpan(level: Int): SpanStyle {
         val style = typography.headingFor(level)
+        val color = when {
+            moreHighlighting -> colors.heading
+            level == 6 -> colors.textMuted
+            else -> colors.textPrimary
+        }
         return SpanStyle(
             fontSize = style.fontSize,
             fontWeight = style.fontWeight,
-            color = if (level == 6) colors.textMuted else colors.textPrimary,
+            color = color,
         )
     }
 }
 
 @Composable
-fun rememberMarkdownStyles(): MarkdownStyles {
+fun rememberMarkdownStyles(moreHighlighting: Boolean = false): MarkdownStyles {
     val colors = VerseTheme.colors
     val typography = VerseTheme.typography
-    return remember(colors, typography) { MarkdownStyles(colors, typography) }
+    return remember(colors, typography, moreHighlighting) {
+        MarkdownStyles(colors, typography, moreHighlighting)
+    }
 }

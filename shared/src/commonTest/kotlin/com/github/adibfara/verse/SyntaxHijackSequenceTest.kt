@@ -32,6 +32,38 @@ class SyntaxHijackSequenceTest {
     }
 
     @Test
+    fun typingDashSpaceUnderParagraphShowsBulletWithoutHeadingPrevious() {
+        for (start in listOf("Paragraph", "Two words here", "# Title", "**bold** text")) {
+            val harness = EditingSessionHarness(start)
+            harness.enter()
+            harness.type("-")
+            assertFalse(StyleKind.Heading2 in harness.styleKindsOnLine(0), start)
+            assertFalse(harness.staleProjected!!.styles.any { it.kind == StyleKind.Heading2 }, start)
+            harness.type(" ")
+            assertEquals("$start\n- ", harness.text)
+            assertFalse(StyleKind.Heading2 in harness.styleKindsOnLine(0), start)
+            assertFalse(harness.staleProjected!!.styles.any { it.kind == StyleKind.Heading2 }, start)
+            assertTrue(harness.document.styles.any { it.kind == StyleKind.ListMarker }, start)
+        }
+    }
+
+    @Test
+    fun typingLoneEqualsUnderParagraphDoesNotHijackPreviousLineIntoHeading() {
+        for (start in listOf("Paragraph", "Two words here", "**bold** text")) {
+            val harness = EditingSessionHarness(start)
+            harness.enter()
+            harness.type("=")
+            assertEquals("$start\n=", harness.text)
+            assertFalse(StyleKind.Heading1 in harness.styleKindsOnLine(0), start)
+            assertFalse(
+                harness.staleProjected!!.styles.any { it.kind == StyleKind.Heading1 },
+                start,
+            )
+            assertEquals("${start.replace("**", "")}\n=", harness.maskedText)
+        }
+    }
+
+    @Test
     fun indentingListContinuationDoesNotHijackPreviousItemIntoSetextHeading() {
         val harness = EditingSessionHarness("- item")
         val beforeBlocks = harness.blockKindsByLine()

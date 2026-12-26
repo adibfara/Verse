@@ -166,6 +166,7 @@ fun MarkdownTableBlock(
     pendingFocusTarget: TableCellFocusTarget? = null,
     onCellCaretAnchor: ((Int, Int, Int) -> Unit)? = null,
     selectionRegistry: DocumentSelectionRegistry? = null,
+    moreHighlighting: Boolean = false,
 ) {
     if (data.columnCount <= 0) return
 
@@ -176,7 +177,7 @@ fun MarkdownTableBlock(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val cellParser = remember { MarkdownParser() }
-    val markdownStyles = rememberMarkdownStyles()
+    val markdownStyles = rememberMarkdownStyles(moreHighlighting)
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
     val showDesktopHandles = !readOnly && !isMobile
 

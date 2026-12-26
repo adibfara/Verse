@@ -933,6 +933,14 @@ private fun AppearanceSettings(
                 onSettingsChange { it.copy(showFormattingToolbar = shown) }
             },
         )
+        SwitchSettingRow(
+            label = "More highlighting",
+            description = "Color headings, links, lists, and checkboxes using the active theme",
+            checked = settings.moreHighlighting,
+            onCheckedChange = { enabled ->
+                onSettingsChange { it.copy(moreHighlighting = enabled) }
+            },
+        )
     }
 }
 
@@ -1226,6 +1234,14 @@ private fun FilesSettings(
             checked = settings.autoSuggestFileIcons,
             onCheckedChange = { enabled ->
                 onSettingsChange { it.copy(autoSuggestFileIcons = enabled) }
+            },
+        )
+        SwitchSettingRow(
+            label = "Colorful folder icons",
+            description = "Give each folder a consistent color derived from its path",
+            checked = settings.colorFolderIcons,
+            onCheckedChange = { enabled ->
+                onSettingsChange { it.copy(colorFolderIcons = enabled) }
             },
         )
     }

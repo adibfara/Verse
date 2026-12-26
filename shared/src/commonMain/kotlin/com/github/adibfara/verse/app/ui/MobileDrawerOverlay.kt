@@ -62,6 +62,7 @@ fun MobileDrawerPanel(
     onOpenDailyNote: (() -> Unit)? = null,
     onChangeJournalFolder: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
+    colorFolderIcons: Boolean = false,
 ) {
     var actionsOpen by remember { mutableStateOf(false) }
     var journalMenuOpen by remember { mutableStateOf(false) }
@@ -107,6 +108,7 @@ fun MobileDrawerPanel(
             onCloseSpace = onCloseSpace,
             onAddSpace = onAddSpace,
             onOpenSettings = onOpenSettings,
+            colorFolderIcons = colorFolderIcons,
             bottomContentPadding = footerPadding,
         )
 

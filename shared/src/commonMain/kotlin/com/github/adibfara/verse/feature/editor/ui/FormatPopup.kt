@@ -743,6 +743,151 @@ private class LineBlockBadgePositionProvider(
 }
 
 @Composable
+internal fun LinkCaretBadge(
+    linkRange: MdRange,
+    linkLabel: String,
+    linkTarget: String,
+    anchor: Rect,
+    onAction: (FormatAction) -> Unit,
+    onOpenLink: (String) -> Unit,
+) {
+    val density = LocalDensity.current
+    val gap = with(density) { VerseTheme.spacing.xs.roundToPx() }
+    val edgePad = with(density) { VerseTheme.spacing.xs.roundToPx() }
+    val avoidance = LocalEditorPopupAvoidance.current
+    val provider = remember(anchor, gap, edgePad, avoidance) {
+        LinkCaretBadgePositionProvider(anchor, gap, edgePad, avoidance)
+    }
+    var editingLink by remember(linkRange) { mutableStateOf(false) }
+    val appearance = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        appearance.animateTo(1f, tween(durationMillis = PopupFadeMillis))
+    }
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val shape = VerseTheme.shapes.medium
+
+    Popup(
+        popupPositionProvider = provider,
+        properties = PopupProperties(focusable = false, clippingEnabled = false),
+    ) {
+        Row(
+            modifier = Modifier
+                .testTag("link-caret-badge")
+                .graphicsLayer { alpha = appearance.value }
+                .shadow(
+                    elevation = VerseTheme.elevation.popup,
+                    shape = shape,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
+                )
+                .background(colors.surfaceRaised, shape)
+                .border(sizes.borderWidth, colors.border, shape)
+                .padding(horizontal = spacing.xxs, vertical = spacing.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+        ) {
+            FormatButton(
+                selected = editingLink,
+                tooltip = "Edit link",
+                onClick = { editingLink = true },
+            ) { color ->
+                VerseIcon(
+                    icon = VerseIcons.Link,
+                    contentDescription = null,
+                    tint = color,
+                    size = sizes.iconSmall,
+                )
+            }
+            FormatButton(
+                selected = false,
+                tooltip = "Open link",
+                onClick = { onOpenLink(linkTarget) },
+            ) { color ->
+                VerseIcon(
+                    icon = VerseIcons.ExternalLink,
+                    contentDescription = null,
+                    tint = color,
+                    size = sizes.iconSmall,
+                )
+            }
+        }
+    }
+
+    if (editingLink) {
+        EditLinkPopup(
+            initialLabel = linkLabel,
+            initialTarget = linkTarget,
+            anchor = anchor,
+            onSave = { label, target ->
+                editingLink = false
+                onAction(FormatAction.UpdateLink(linkRange, label, target))
+            },
+            onRemove = {
+                editingLink = false
+                onAction(FormatAction.ToggleLink(linkRange))
+            },
+            onDismiss = { editingLink = false },
+        )
+    }
+}
+
+private class LinkCaretBadgePositionProvider(
+    private val anchor: Rect,
+    private val gap: Int,
+    private val edgePad: Int,
+    private val avoidance: EditorPopupAvoidance? = null,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val maxX = maxOf(edgePad, windowSize.width - popupContentSize.width - edgePad)
+        val x = (anchorBounds.left + anchor.left.roundToInt()).coerceIn(edgePad, maxX)
+        val safeArea = avoidance?.safeArea?.takeIf { it.width > 0f && it.height > 0f }
+        val minTop = safeArea?.top?.roundToInt()?.coerceAtLeast(edgePad) ?: edgePad
+        val maxBottom = safeArea?.bottom?.roundToInt()?.coerceAtMost(windowSize.height - edgePad)
+            ?: (windowSize.height - edgePad)
+        val maxTop = maxOf(minTop, maxBottom - popupContentSize.height)
+        val obstacles = avoidance?.obstacles.orEmpty().filter { it.width > 0f && it.height > 0f }
+        val above = anchorBounds.top + anchor.top.roundToInt() - popupContentSize.height - gap
+        val below = anchorBounds.top + anchor.bottom.roundToInt() + gap
+
+        fun overlapAt(y: Int): Rect? {
+            val left = x.toFloat()
+            val right = (x + popupContentSize.width).toFloat()
+            val top = y.toFloat()
+            val bottom = (y + popupContentSize.height).toFloat()
+            return obstacles.firstOrNull { obstacle ->
+                left < obstacle.right && right > obstacle.left && top < obstacle.bottom && bottom > obstacle.top
+            }
+        }
+
+        fun placed(rawY: Int, pushUp: Boolean): Int? {
+            var y = rawY
+            repeat(obstacles.size + 1) {
+                if (y < minTop || y > maxTop) return null
+                val obstacle = overlapAt(y) ?: return y
+                y = if (pushUp) {
+                    obstacle.top.roundToInt() - popupContentSize.height - gap
+                } else {
+                    obstacle.bottom.roundToInt() + gap
+                }
+            }
+            return null
+        }
+
+        val y = placed(above, pushUp = true)
+            ?: placed(below, pushUp = false)
+            ?: if (above >= minTop) above.coerceIn(minTop, maxTop) else below.coerceIn(minTop, maxTop)
+        return IntOffset(x, y)
+    }
+}
+
+@Composable
 private fun ToolbarDropdownButton(
     active: Boolean,
     contentDescription: String,
