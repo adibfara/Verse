@@ -3,6 +3,7 @@ package com.github.adibfara.verse.core.designsystem.component
 object VerseTestTags {
     const val EditorBody = "verse.editor.body"
     const val EditorTitle = "verse.editor.title"
+    const val EditorTitleIcon = "verse.editor.title_icon"
     const val EditorBottomTapArea = "verse.editor.bottom_tap"
     const val MobileFormatToolbar = "verse.editor.mobile_format_toolbar"
     const val PersistentFormatToolbar = "verse.editor.persistent_format_toolbar"

@@ -12,6 +12,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -106,18 +107,21 @@ fun VerseContextMenu(
             Column(
                 modifier = Modifier
                     .widthIn(min = VerseTheme.sizes.menuMinWidth, max = VerseTheme.sizes.menuMaxWidth)
-                    .verseGlassSurface(
-                        shape = shape,
-                        elevated = true,
-                        heavy = true,
+                    .shadow(
                         elevation = VerseTheme.elevation.popup,
+                        shape = shape,
+                        ambientColor = VerseTheme.colors.shadow,
+                        spotColor = VerseTheme.colors.shadow,
                     )
-                    .padding(vertical = VerseTheme.spacing.xs),
+                    .background(VerseTheme.colors.surfaceRaised, shape)
+                    .border(VerseTheme.sizes.borderWidth, VerseTheme.colors.border, shape)
+                    .padding(VerseTheme.spacing.xxs),
+                verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
             ) {
                 entries.forEach { entry ->
                     when (entry) {
                         is MenuEntry.Separator -> MenuSeparator()
-                        is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = animateDismiss)
+                        is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = animateDismiss, compact = true)
                         is MenuEntry.Stepper -> MenuStepperRow(entry = entry)
                     }
                 }
@@ -163,18 +167,21 @@ fun VerseAnchoredContextMenu(
                 modifier = Modifier
                     .widthIn(max = VerseTheme.sizes.menuMaxWidth)
                     .width(IntrinsicSize.Max)
-                    .verseGlassSurface(
-                        shape = shape,
-                        elevated = true,
-                        heavy = true,
+                    .shadow(
                         elevation = VerseTheme.elevation.popup,
+                        shape = shape,
+                        ambientColor = VerseTheme.colors.shadow,
+                        spotColor = VerseTheme.colors.shadow,
                     )
-                    .padding(vertical = VerseTheme.spacing.xs),
+                    .background(VerseTheme.colors.surfaceRaised, shape)
+                    .border(VerseTheme.sizes.borderWidth, VerseTheme.colors.border, shape)
+                    .padding(VerseTheme.spacing.xxs),
+                verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
             ) {
                 entries.forEach { entry ->
                     when (entry) {
                         is MenuEntry.Separator -> MenuSeparator()
-                        is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = animateDismiss)
+                        is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = animateDismiss, compact = true)
                         is MenuEntry.Stepper -> MenuStepperRow(entry = entry)
                     }
                 }
@@ -242,7 +249,7 @@ internal fun MenuSeparator() {
 }
 
 @Composable
-internal fun MenuActionRow(entry: MenuEntry.Action, onDismiss: () -> Unit) {
+internal fun MenuActionRow(entry: MenuEntry.Action, onDismiss: () -> Unit, compact: Boolean = false) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val pressed by interactionSource.collectIsPressedAsState()
@@ -265,7 +272,7 @@ internal fun MenuActionRow(entry: MenuEntry.Action, onDismiss: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = VerseTheme.spacing.xs)
+            .then(if (compact) Modifier else Modifier.padding(horizontal = VerseTheme.spacing.xs))
             .background(background, VerseTheme.shapes.small)
             .hoverable(interactionSource, entry.enabled)
             .clickable(
@@ -276,19 +283,19 @@ internal fun MenuActionRow(entry: MenuEntry.Action, onDismiss: () -> Unit) {
                 onDismiss()
                 entry.onClick()
             }
-            .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.sm),
+            .padding(horizontal = VerseTheme.spacing.sm, vertical = if (compact) VerseTheme.spacing.xs else VerseTheme.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(modifier = Modifier.size(VerseTheme.sizes.icon), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(if (compact) VerseTheme.sizes.iconSmall else VerseTheme.sizes.icon), contentAlignment = Alignment.Center) {
             entry.icon?.let {
-                VerseIcon(icon = it, contentDescription = null, tint = contentColor)
+                VerseIcon(icon = it, contentDescription = null, tint = contentColor, size = if (compact) VerseTheme.sizes.iconSmall else VerseTheme.sizes.icon)
             }
         }
         Spacer(modifier = Modifier.padding(horizontal = VerseTheme.spacing.xs))
         VerseText(
             text = entry.label,
             modifier = Modifier.weight(1f),
-            style = VerseTheme.typography.uiBody,
+            style = if (compact) VerseTheme.typography.uiSmall else VerseTheme.typography.uiBody,
             color = contentColor,
             maxLines = 1,
         )

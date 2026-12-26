@@ -148,4 +148,126 @@ class CrossBlockSelectionScenarioTest {
         assertTrue(copied.html == null, "Raw mode copy should not write HTML: ${copied.html}")
         assertTrue(copied.markdown == null, "Raw mode copy should not write a markdown flavor: ${copied.markdown}")
     }
+
+    @Test
+    fun desktopTypingBelowTableHasNoLayoutJumpAndHidesUnfocusedOffscreenHeadingBadge() = verseUiScenario(
+        name = "desktop-table-below-typing-and-badge",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Dark
+            editorMode = EditorMode.Preview
+            sidebarVisible = false
+            val filler = (1..35).joinToString("\n") { "Line $it" }
+            file(
+                "TableSpacing.md",
+                "# Top heading\n\n$filler\n\n| Column 1 | Column 2 |\n| --- | --- |\n| hello | there |\n| sdf | |\n\n# New bangers\n\n- Vim mode",
+            )
+            openTabs = listOf("TableSpacing.md")
+            activeFile = "TableSpacing.md"
+        },
+    ) {
+        uiTest.onRoot().performMouseInput {
+            moveTo(Offset(640f, 400f))
+            scroll(25f)
+        }
+        settle(200L)
+
+        val bodies = uiTest.onAllNodesWithTag(VerseTestTags.EditorBody).fetchSemanticsNodes()
+        assertTrue(bodies.size >= 2, "Expected text segments above and below table")
+        val lowerBody = bodies.last()
+        val clickTarget = Offset(lowerBody.boundsInRoot.left + 8f, lowerBody.boundsInRoot.top + 8f)
+        uiTest.onRoot().performMouseInput {
+            moveTo(clickTarget)
+            press()
+            release()
+        }
+        settle(200L)
+        step("01-caret-below-table")
+
+        assertEquals(
+            0,
+            uiTest.onAllNodesWithTag("line-block-badge").fetchSemanticsNodes().size,
+            "Off-screen unfocused heading above table should not display a line block badge",
+        )
+
+        val beforeTableBottom = uiTest.onNodeWithTag(VerseTestTags.TableBlock)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val beforeLowerTop = uiTest.onAllNodesWithTag(VerseTestTags.EditorBody)
+            .fetchSemanticsNodes().last().boundsInRoot.top
+
+        typeText("s")
+        settle(300L)
+        step("02-typed-below-table")
+
+        val afterTableBottom = uiTest.onNodeWithTag(VerseTestTags.TableBlock)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val afterLowerTop = uiTest.onAllNodesWithTag(VerseTestTags.EditorBody)
+            .fetchSemanticsNodes().last().boundsInRoot.top
+
+        assertEquals(
+            beforeTableBottom,
+            afterTableBottom,
+            "Table bottom should not jump when typing first character below table",
+        )
+        assertEquals(
+            beforeLowerTop,
+            afterLowerTop,
+            "Text below table should not jump when typing first character on blank line",
+        )
+        assertEquals(
+            0,
+            uiTest.onAllNodesWithTag("line-block-badge").fetchSemanticsNodes().size,
+            "Line block badge should remain hidden while typing plain text below table",
+        )
+    }
+
+    @Test
+    fun clickingPartiallyClippedTopLineScrollsWithoutShiftingCaretEarlier() = verseUiScenario(
+        name = "desktop-click-partially-clipped-line",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Dark
+            editorMode = EditorMode.Preview
+            sidebarVisible = false
+            val above = (1..10).joinToString("\n") { "Above line $it" }
+            val below = (1..40).joinToString("\n") { "Below line $it" }
+            file(
+                "Clipped.md",
+                "$above\n# New featurese\n$below",
+            )
+            openTabs = listOf("Clipped.md")
+            activeFile = "Clipped.md"
+        },
+    ) {
+        val targetLineStart = editorText.indexOf("# New featurese")
+        val targetLineEnd = targetLineStart + "# New featurese".length
+
+        uiTest.onRoot().performMouseInput {
+            moveTo(Offset(640f, 400f))
+            scroll(5.2f)
+        }
+        settle(200L)
+        step("01-partially-clipped")
+
+        val bodyBefore = uiTest.onNodeWithTag(VerseTestTags.EditorBody)
+            .fetchSemanticsNode().boundsInRoot
+        val clickPoint = Offset(bodyBefore.left + 260f, 108f)
+        uiTest.onRoot().performMouseInput {
+            moveTo(clickPoint)
+            press()
+            advanceEventTime(60L)
+            moveTo(Offset(clickPoint.x + 1f, clickPoint.y))
+            advanceEventTime(60L)
+            release()
+        }
+        settle(250L)
+        step("02-after-click")
+
+        val sel = editorState.value.selection
+        assertTrue(sel.collapsed, "Expected collapsed caret after click, got $sel")
+        assertTrue(
+            sel.start in targetLineStart..targetLineEnd,
+            "Expected caret on '# New featurese' ($targetLineStart..$targetLineEnd), got $sel",
+        )
+    }
 }

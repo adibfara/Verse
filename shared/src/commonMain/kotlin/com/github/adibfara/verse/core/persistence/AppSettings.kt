@@ -3,6 +3,7 @@ package com.github.adibfara.verse.core.persistence
 import com.github.adibfara.verse.core.command.CommandId
 import com.github.adibfara.verse.core.command.KeyBinding
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
+import com.github.adibfara.verse.core.designsystem.theme.VerseFont
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.model.SortOrder
@@ -77,6 +78,8 @@ data class AppSettings(
     val startupBehavior: StartupBehavior = StartupBehavior.RestoreSession,
     val startupFilePath: String? = null,
     val editorFontSize: Float = 13.5f,
+    val appFont: VerseFont = VerseFont.Inter,
+    val documentFont: VerseFont = VerseFont.Inter,
     val defaultEditorMode: EditorMode = EditorMode.Preview,
     val sortOrder: SortOrder = SortOrder.NameAscending,
     val autoSaveDelayMillis: Long = 5000L,

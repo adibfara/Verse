@@ -12,6 +12,7 @@ class MaskedDocument(
     val tables: List<MdTableGrid>,
     val callouts: List<MdCallout> = emptyList(),
     val abbreviations: List<MdAbbreviation> = emptyList(),
+    val alignments: List<MdAlignedLine> = emptyList(),
 ) {
     fun transformedRangeOf(range: MdRange): MdRange {
         val start = mask.originalToTransformed(range.start)
@@ -93,7 +94,12 @@ fun maskDocument(
             document.styles
         } else {
             document.styles.mapNotNull { styled ->
-                revision.stretch(styled.range)?.let { styled.copy(range = it) }
+                val projected = if (isLineScopedStyle(styled.kind)) {
+                    revision.stretchWithinLine(styled.range, text)
+                } else {
+                    revision.stretch(styled.range)
+                }
+                projected?.let { styled.copy(range = it) }
             }
         },
         tasks = if (revision == null) {
@@ -157,8 +163,22 @@ fun maskDocument(
                 revision.shift(abbr.range)?.let { abbr.copy(range = it) }
             }
         },
+        alignments = if (revision == null) {
+            document.alignments
+        } else {
+            document.alignments.mapNotNull { aligned ->
+                revision.stretchWithinLine(aligned.range, text)?.let { aligned.copy(range = it) }
+            }
+        },
     )
 }
+
+private fun isLineScopedStyle(kind: StyleKind): Boolean =
+    kind.isHeading ||
+        kind == StyleKind.Quote ||
+        kind == StyleKind.ListMarker ||
+        kind == StyleKind.TaskMarker ||
+        kind == StyleKind.TaskMarkerDone
 
 private fun TextRevision.shiftTable(table: MdTableGrid): MdTableGrid? {
     val range = stretch(table.range) ?: return null

@@ -85,13 +85,14 @@ fun VerseMorphMenu(
         Column(
             modifier = Modifier
                 .width(width)
-                .verseGlassSurface(
-                    shape = shape,
-                    elevated = true,
-                    heavy = true,
+                .shadow(
                     elevation = elevation,
-                    borderColor = borderColor,
-                ),
+                    shape = shape,
+                    ambientColor = colors.shadow,
+                    spotColor = colors.shadow,
+                )
+                .background(colors.surfaceRaised, shape)
+                .border(VerseTheme.sizes.borderWidth, borderColor, shape),
         ) {
             Box(
                 modifier = Modifier
@@ -117,11 +118,11 @@ fun VerseMorphMenu(
                     shrinkTowards = Alignment.Top,
                 ) + fadeOut(tween(durationMillis = fadeMillis)),
             ) {
-                Column(modifier = Modifier.padding(bottom = VerseTheme.spacing.xs)) {
+                Column(modifier = Modifier.padding(horizontal = VerseTheme.spacing.xxs).padding(bottom = VerseTheme.spacing.xxs)) {
                     entries.forEach { entry ->
                         when (entry) {
                             is MenuEntry.Separator -> MenuSeparator()
-                            is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = dismiss)
+                            is MenuEntry.Action -> MenuActionRow(entry = entry, onDismiss = dismiss, compact = true)
                             is MenuEntry.Stepper -> MenuStepperRow(entry = entry)
                         }
                     }

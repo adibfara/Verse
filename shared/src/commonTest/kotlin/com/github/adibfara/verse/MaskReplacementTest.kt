@@ -84,6 +84,23 @@ class MaskReplacementTest {
     }
 
     @Test
+    fun aBareListMarkerStaysLiteralUntilTheSpaceIsTyped() {
+        val texts = listOf("-", "*", "+", "1.", "1)", "\n-", "note\n\n-", "note\n\n*", "note\n\n1.")
+        texts.forEach { text ->
+            val doc = parser.parse(text)
+            val masked = maskDocument(doc, maskEditsFor(doc), text)
+            assertEquals(text, masked.mask.transformedText)
+            assertTrue(
+                doc.styles.none { it.kind == StyleKind.ListMarker },
+                "bare marker styled as a list in <$text>",
+            )
+        }
+        val dashThenTwo = "note\n\n-2"
+        val doc = parser.parse(dashThenTwo)
+        assertEquals(dashThenTwo, maskDocument(doc, maskEditsFor(doc), dashThenTwo).mask.transformedText)
+    }
+
+    @Test
     fun emptyBulletAfterHeadingShowsTheBullet() {
         val texts = listOf(
             "# Key Learnings\n- ",

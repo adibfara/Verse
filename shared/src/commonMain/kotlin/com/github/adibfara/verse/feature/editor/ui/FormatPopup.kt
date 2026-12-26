@@ -1,7 +1,11 @@
 package com.github.adibfara.verse.feature.editor.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -11,7 +15,9 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -62,24 +69,52 @@ import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.InlineFormat
 import com.github.adibfara.verse.core.markdown.LineMarkerKind
 import com.github.adibfara.verse.core.markdown.MdRange
+import com.github.adibfara.verse.core.markdown.TextAlignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private const val PopupFadeMillis = 130
 private const val PopupCopiedFeedbackMillis = 1200L
 
-internal enum class FormatPopupKind {
-    Inline,
-    LineMarker,
+private enum class ToolbarDropdown {
+    List,
+    TextType,
+    Attach,
+    Alignment,
+}
+
+private class MenuDismissGuard<T> {
+    private var dismissed: T? = null
+    var generation by mutableIntStateOf(0)
+        private set
+
+    fun recordDismiss(menu: T) {
+        dismissed = menu
+        generation++
+    }
+
+    fun consumeIfDismissed(menu: T): Boolean {
+        if (dismissed == menu) {
+            dismissed = null
+            return true
+        }
+        return false
+    }
+
+    fun clear() {
+        dismissed = null
+    }
 }
 
 internal data class FormatPopupState(
-    val kind: FormatPopupKind,
     val range: MdRange,
     val anchor: Rect,
     val formats: Set<InlineFormat>,
     val headingLevel: Int,
     val lineMarker: LineMarkerKind,
+    val alignment: TextAlignment = TextAlignment.Left,
     val sourceText: String = "",
     val isLink: Boolean = false,
     val linkRange: MdRange? = null,
@@ -93,7 +128,7 @@ internal fun FormatPopup(
     onAction: (FormatAction) -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
     onInsertLink: (() -> Unit)? = null,
-    onCopyRich: (() -> Boolean)? = null,
+    attachActions: AttachActions? = null,
 ) {
     val gap = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
     val avoidance = LocalEditorPopupAvoidance.current
@@ -127,16 +162,794 @@ internal fun FormatPopup(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
         ) {
-            when (state.kind) {
-                FormatPopupKind.Inline -> InlineFormatButtons(
-                    state = state,
-                    onAction = onAction,
-                    onOpenLink = onOpenLink,
-                    onInsertLink = onInsertLink,
-                    onCopyRich = onCopyRich,
+            UnifiedFormatToolbarContent(
+                state = state,
+                onAction = onAction,
+                onOpenLink = onOpenLink,
+                onInsertLink = onInsertLink,
+                attachActions = attachActions,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun UnifiedFormatToolbarContent(
+    state: FormatPopupState,
+    onAction: (FormatAction) -> Unit,
+    onOpenLink: ((String) -> Unit)? = null,
+    onInsertLink: (() -> Unit)? = null,
+    attachActions: AttachActions? = null,
+) {
+    val typography = VerseTheme.typography
+    val sizes = VerseTheme.sizes
+    var openMenu by remember { mutableStateOf<ToolbarDropdown?>(null) }
+    val dismissGuard = remember { MenuDismissGuard<ToolbarDropdown>() }
+    LaunchedEffect(dismissGuard.generation) {
+        dismissGuard.clear()
+    }
+    var editingLink by remember(state.linkRange) { mutableStateOf(false) }
+
+    val listIcon = when (state.lineMarker) {
+        LineMarkerKind.Task -> VerseIcons.CheckSquare
+        LineMarkerKind.Ordered -> VerseIcons.ListOrdered
+        else -> VerseIcons.ListBullet
+    }
+    Box {
+        ToolbarDropdownButton(
+            active = openMenu == ToolbarDropdown.List || state.lineMarker != LineMarkerKind.None,
+            contentDescription = "List",
+            testTag = "toolbar-list-selector",
+            onPress = { dismissGuard.consumeIfDismissed(ToolbarDropdown.List) },
+            onClick = {
+                openMenu = if (openMenu == ToolbarDropdown.List) null else ToolbarDropdown.List
+            },
+        ) { color ->
+            VerseIcon(
+                icon = listIcon,
+                contentDescription = null,
+                tint = color,
+                size = sizes.iconSmall,
+            )
+        }
+        ToolbarDropdownPopup(
+            visible = openMenu == ToolbarDropdown.List,
+            onDismiss = {
+                dismissGuard.recordDismiss(ToolbarDropdown.List)
+                openMenu = null
+            },
+        ) {
+            ToolbarDropdownRow(
+                icon = VerseIcons.ListBullet,
+                label = "Bulleted list",
+                selected = state.lineMarker == LineMarkerKind.Bullet,
+                onClick = {
+                    openMenu = null
+                    onAction(FormatAction.SetLineMarker(LineMarkerKind.Bullet))
+                },
+            )
+            ToolbarDropdownRow(
+                icon = VerseIcons.CheckSquare,
+                label = "Checklist",
+                selected = state.lineMarker == LineMarkerKind.Task,
+                onClick = {
+                    openMenu = null
+                    onAction(FormatAction.SetLineMarker(LineMarkerKind.Task))
+                },
+            )
+            ToolbarDropdownRow(
+                icon = VerseIcons.ListOrdered,
+                label = "Numbered list",
+                selected = state.lineMarker == LineMarkerKind.Ordered,
+                onClick = {
+                    openMenu = null
+                    onAction(FormatAction.SetLineMarker(LineMarkerKind.Ordered))
+                },
+            )
+        }
+    }
+
+    PopupSeparator()
+
+    val textTypeLabel = if (state.headingLevel in 1..6) "H${state.headingLevel}" else "T"
+    Box {
+        ToolbarDropdownButton(
+            active = openMenu == ToolbarDropdown.TextType || state.headingLevel in 1..6,
+            contentDescription = "Text type",
+            testTag = "toolbar-text-type",
+            onPress = { dismissGuard.consumeIfDismissed(ToolbarDropdown.TextType) },
+            onClick = {
+                openMenu = if (openMenu == ToolbarDropdown.TextType) null else ToolbarDropdown.TextType
+            },
+        ) { color ->
+            VerseText(
+                text = textTypeLabel,
+                style = typography.uiLabel.copy(fontWeight = FontWeight.SemiBold),
+                color = color,
+                maxLines = 1,
+            )
+        }
+        ToolbarDropdownPopup(
+            visible = openMenu == ToolbarDropdown.TextType,
+            onDismiss = {
+                dismissGuard.recordDismiss(ToolbarDropdown.TextType)
+                openMenu = null
+            },
+        ) {
+            ToolbarDropdownTextRow(
+                badge = "T",
+                label = "Text",
+                selected = state.headingLevel == 0,
+                onClick = {
+                    openMenu = null
+                    onAction(FormatAction.SetHeading(state.range.start, 0))
+                },
+            )
+            (1..6).forEach { level ->
+                ToolbarDropdownTextRow(
+                    badge = "H$level",
+                    label = "Heading $level",
+                    selected = state.headingLevel == level,
+                    onClick = {
+                        openMenu = null
+                        onAction(FormatAction.SetHeading(state.range.start, level))
+                    },
                 )
-                FormatPopupKind.LineMarker -> LineMarkerButtons(state = state, onAction = onAction)
             }
+        }
+    }
+
+    PopupSeparator()
+
+    FormatButton(
+        selected = InlineFormat.Bold in state.formats,
+        tooltip = "Bold",
+        onClick = {
+            openMenu = null
+            onAction(FormatAction.ToggleInline(state.range, InlineFormat.Bold))
+        },
+    ) { color ->
+        VerseIcon(
+            icon = VerseIcons.Bold,
+            contentDescription = null,
+            tint = color,
+            size = sizes.iconSmall,
+        )
+    }
+    FormatButton(
+        selected = InlineFormat.Italic in state.formats,
+        tooltip = "Italic",
+        onClick = {
+            openMenu = null
+            onAction(FormatAction.ToggleInline(state.range, InlineFormat.Italic))
+        },
+    ) { color ->
+        VerseIcon(
+            icon = VerseIcons.Italic,
+            contentDescription = null,
+            tint = color,
+            size = sizes.iconSmall,
+        )
+    }
+    FormatButton(
+        selected = InlineFormat.Strikethrough in state.formats,
+        tooltip = "Strikethrough",
+        onClick = {
+            openMenu = null
+            onAction(FormatAction.ToggleInline(state.range, InlineFormat.Strikethrough))
+        },
+    ) { color ->
+        VerseIcon(
+            icon = VerseIcons.Strikethrough,
+            contentDescription = null,
+            tint = color,
+            size = sizes.iconSmall,
+        )
+    }
+    FormatButton(
+        selected = InlineFormat.Highlight in state.formats,
+        tooltip = "Highlight",
+        onClick = {
+            openMenu = null
+            onAction(FormatAction.ToggleInline(state.range, InlineFormat.Highlight))
+        },
+    ) { color ->
+        VerseIcon(
+            icon = VerseIcons.Highlighter,
+            contentDescription = null,
+            tint = color,
+            size = sizes.iconSmall,
+        )
+    }
+    FormatButton(
+        selected = InlineFormat.Code in state.formats,
+        tooltip = "Inline code",
+        onClick = {
+            openMenu = null
+            onAction(FormatAction.ToggleInline(state.range, InlineFormat.Code))
+        },
+    ) { color ->
+        VerseIcon(
+            icon = VerseIcons.Code,
+            contentDescription = null,
+            tint = color,
+            size = sizes.iconSmall,
+        )
+    }
+
+    PopupSeparator()
+
+    FormatButton(
+        selected = state.isLink,
+        tooltip = if (state.isLink) "Edit link" else "Link",
+        onClick = {
+            openMenu = null
+            if (state.isLink && state.linkRange != null) {
+                editingLink = true
+            } else if (onInsertLink != null) {
+                onInsertLink()
+            } else {
+                onAction(FormatAction.ToggleLink(state.range))
+            }
+        },
+    ) { color ->
+        VerseIcon(
+            icon = VerseIcons.Link,
+            contentDescription = null,
+            tint = color,
+            size = sizes.iconSmall,
+        )
+    }
+    if (attachActions != null) {
+        Box {
+            FormatButton(
+                selected = openMenu == ToolbarDropdown.Attach,
+                tooltip = "Attach",
+                onPress = { dismissGuard.consumeIfDismissed(ToolbarDropdown.Attach) },
+                onClick = {
+                    openMenu = if (openMenu == ToolbarDropdown.Attach) null else ToolbarDropdown.Attach
+                },
+            ) { color ->
+                VerseIcon(
+                    icon = VerseIcons.Paperclip,
+                    contentDescription = null,
+                    tint = color,
+                    size = sizes.iconSmall,
+                )
+            }
+            ToolbarDropdownPopup(
+                visible = openMenu == ToolbarDropdown.Attach,
+                onDismiss = {
+                    dismissGuard.recordDismiss(ToolbarDropdown.Attach)
+                    openMenu = null
+                },
+            ) {
+                ToolbarDropdownRow(
+                    icon = VerseIcons.FilePlus,
+                    label = "New note",
+                    selected = false,
+                    onClick = {
+                        openMenu = null
+                        attachActions.onNewNote()
+                    },
+                )
+                ToolbarDropdownRow(
+                    icon = VerseIcons.Link,
+                    label = "Link note",
+                    selected = false,
+                    onClick = {
+                        openMenu = null
+                        attachActions.onLinkNote()
+                    },
+                )
+                ToolbarDropdownRow(
+                    icon = VerseIcons.Image,
+                    label = "Insert image",
+                    selected = false,
+                    onClick = {
+                        openMenu = null
+                        attachActions.onPickImage()
+                    },
+                )
+                attachActions.onTakePhoto?.let { onTakePhoto ->
+                    ToolbarDropdownRow(
+                        icon = VerseIcons.Camera,
+                        label = "Take photo",
+                        selected = false,
+                        onClick = {
+                            openMenu = null
+                            onTakePhoto()
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    PopupSeparator()
+
+    val alignmentIcon = when (state.alignment) {
+        TextAlignment.Left -> VerseIcons.AlignLeft
+        TextAlignment.Center -> VerseIcons.AlignCenter
+        TextAlignment.Right -> VerseIcons.AlignRight
+        TextAlignment.Justify -> VerseIcons.AlignJustify
+    }
+    Box {
+        ToolbarDropdownButton(
+            active = openMenu == ToolbarDropdown.Alignment || state.alignment != TextAlignment.Left,
+            contentDescription = "Alignment",
+            testTag = "toolbar-alignment",
+            onPress = { dismissGuard.consumeIfDismissed(ToolbarDropdown.Alignment) },
+            onClick = {
+                openMenu = if (openMenu == ToolbarDropdown.Alignment) null else ToolbarDropdown.Alignment
+            },
+        ) { color ->
+            VerseIcon(
+                icon = alignmentIcon,
+                contentDescription = null,
+                tint = color,
+                size = sizes.iconSmall,
+            )
+        }
+        ToolbarDropdownPopup(
+            visible = openMenu == ToolbarDropdown.Alignment,
+            onDismiss = {
+                dismissGuard.recordDismiss(ToolbarDropdown.Alignment)
+                openMenu = null
+            },
+        ) {
+            ToolbarDropdownRow(
+                icon = VerseIcons.AlignLeft,
+                label = "Align left",
+                selected = state.alignment == TextAlignment.Left,
+                onClick = {
+                    openMenu = null
+                    onAction(FormatAction.SetAlignment(TextAlignment.Left))
+                },
+            )
+            ToolbarDropdownRow(
+                icon = VerseIcons.AlignCenter,
+                label = "Align center",
+                selected = state.alignment == TextAlignment.Center,
+                onClick = {
+                    openMenu = null
+                    onAction(FormatAction.SetAlignment(TextAlignment.Center))
+                },
+            )
+            ToolbarDropdownRow(
+                icon = VerseIcons.AlignRight,
+                label = "Align right",
+                selected = state.alignment == TextAlignment.Right,
+                onClick = {
+                    openMenu = null
+                    onAction(FormatAction.SetAlignment(TextAlignment.Right))
+                },
+            )
+            ToolbarDropdownRow(
+                icon = VerseIcons.AlignJustify,
+                label = "Justify",
+                selected = state.alignment == TextAlignment.Justify,
+                onClick = {
+                    openMenu = null
+                    onAction(FormatAction.SetAlignment(TextAlignment.Justify))
+                },
+            )
+        }
+    }
+
+    if (editingLink && state.linkRange != null) {
+        EditLinkPopup(
+            initialLabel = state.linkLabel,
+            initialTarget = state.linkTarget.orEmpty(),
+            anchor = state.anchor,
+            onSave = { label, target ->
+                editingLink = false
+                onAction(FormatAction.UpdateLink(state.linkRange, label, target))
+            },
+            onRemove = {
+                editingLink = false
+                onAction(FormatAction.ToggleLink(state.linkRange))
+            },
+            onDismiss = { editingLink = false },
+        )
+    }
+}
+
+@Composable
+internal fun LineBlockBadge(
+    headingLevel: Int,
+    lineMarker: LineMarkerKind,
+    lineLeftPx: Float,
+    lineTopPx: Float,
+    lineBottomPx: Float,
+    offsetForAction: Int,
+    onAction: (FormatAction) -> Unit,
+) {
+    val density = LocalDensity.current
+    val marginX = with(density) { VerseTheme.spacing.sm.roundToPx() }
+    val edgePad = with(density) { VerseTheme.spacing.xs.roundToPx() }
+    val provider = remember(lineLeftPx, lineTopPx, lineBottomPx, marginX, edgePad) {
+        LineBlockBadgePositionProvider(lineLeftPx, lineTopPx, lineBottomPx, marginX, edgePad)
+    }
+    var menuOpen by remember { mutableStateOf(false) }
+    val dismissGuard = remember { MenuDismissGuard<Unit>() }
+    LaunchedEffect(dismissGuard.generation) {
+        dismissGuard.clear()
+    }
+    val appearance = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        appearance.animateTo(1f, tween(durationMillis = PopupFadeMillis))
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val colors = VerseTheme.colors
+    val spacing = VerseTheme.spacing
+    val sizes = VerseTheme.sizes
+    val shape = VerseTheme.shapes.medium
+    val badgeDescription = when {
+        headingLevel in 1..6 -> "Heading $headingLevel"
+        lineMarker == LineMarkerKind.Bullet -> "Bulleted list"
+        lineMarker == LineMarkerKind.Task -> "Checklist"
+        lineMarker == LineMarkerKind.Ordered -> "Numbered list"
+        else -> "Block type"
+    }
+
+    Popup(
+        popupPositionProvider = provider,
+        properties = PopupProperties(focusable = false, clippingEnabled = false),
+    ) {
+        Box {
+            Row(
+                modifier = Modifier
+                    .testTag("line-block-badge")
+                    .graphicsLayer { alpha = appearance.value }
+                    .semantics { contentDescription = badgeDescription }
+                    .defaultMinSize(minWidth = sizes.iconButton, minHeight = sizes.iconButton)
+                    .shadow(
+                        elevation = VerseTheme.elevation.popup,
+                        shape = shape,
+                        ambientColor = colors.shadow,
+                        spotColor = colors.shadow,
+                    )
+                    .background(if (hovered || menuOpen) colors.surfaceHover else colors.surfaceRaised, shape)
+                    .border(sizes.borderWidth, colors.border, shape)
+                    .hoverable(interactionSource)
+                    .pointerInput(Unit) {
+                        var suppressed = false
+                        detectTapGestures(
+                            onPress = { suppressed = dismissGuard.consumeIfDismissed(Unit) },
+                            onTap = { if (!suppressed) menuOpen = !menuOpen },
+                        )
+                    }
+                    .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+            ) {
+                when {
+                    headingLevel in 1..6 -> VerseText(
+                        text = "H$headingLevel",
+                        style = VerseTheme.typography.uiBody.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.accent,
+                        maxLines = 1,
+                    )
+                    lineMarker == LineMarkerKind.Bullet -> VerseIcon(
+                        icon = VerseIcons.ListBullet,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        size = sizes.icon,
+                    )
+                    lineMarker == LineMarkerKind.Task -> VerseIcon(
+                        icon = VerseIcons.CheckSquare,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        size = sizes.icon,
+                    )
+                    lineMarker == LineMarkerKind.Ordered -> VerseIcon(
+                        icon = VerseIcons.ListOrdered,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        size = sizes.icon,
+                    )
+                }
+                VerseIcon(
+                    icon = VerseIcons.ChevronDown,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    size = sizes.iconSmall,
+                )
+            }
+            ToolbarDropdownPopup(
+                visible = menuOpen,
+                onDismiss = {
+                    dismissGuard.recordDismiss(Unit)
+                    menuOpen = false
+                },
+            ) {
+                ToolbarDropdownTextRow(
+                    badge = "T",
+                    label = "Text",
+                    selected = headingLevel == 0 && lineMarker == LineMarkerKind.None,
+                    onClick = {
+                        menuOpen = false
+                        if (headingLevel > 0) onAction(FormatAction.SetHeading(offsetForAction, 0))
+                        if (lineMarker != LineMarkerKind.None) onAction(FormatAction.SetLineMarker(LineMarkerKind.None))
+                    },
+                )
+                (1..6).forEach { level ->
+                    ToolbarDropdownTextRow(
+                        badge = "H$level",
+                        label = "Heading $level",
+                        selected = headingLevel == level,
+                        onClick = {
+                            menuOpen = false
+                            onAction(FormatAction.SetHeading(offsetForAction, level))
+                        },
+                    )
+                }
+                ToolbarDropdownRow(
+                    icon = VerseIcons.ListBullet,
+                    label = "Bulleted list",
+                    selected = lineMarker == LineMarkerKind.Bullet,
+                    onClick = {
+                        menuOpen = false
+                        onAction(FormatAction.SetLineMarker(LineMarkerKind.Bullet))
+                    },
+                )
+                ToolbarDropdownRow(
+                    icon = VerseIcons.CheckSquare,
+                    label = "Checklist",
+                    selected = lineMarker == LineMarkerKind.Task,
+                    onClick = {
+                        menuOpen = false
+                        onAction(FormatAction.SetLineMarker(LineMarkerKind.Task))
+                    },
+                )
+                ToolbarDropdownRow(
+                    icon = VerseIcons.ListOrdered,
+                    label = "Numbered list",
+                    selected = lineMarker == LineMarkerKind.Ordered,
+                    onClick = {
+                        menuOpen = false
+                        onAction(FormatAction.SetLineMarker(LineMarkerKind.Ordered))
+                    },
+                )
+            }
+        }
+    }
+}
+
+private class LineBlockBadgePositionProvider(
+    private val lineLeftPx: Float,
+    private val lineTopPx: Float,
+    private val lineBottomPx: Float,
+    private val marginX: Int,
+    private val edgePad: Int,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val maxX = maxOf(edgePad, windowSize.width - popupContentSize.width - edgePad)
+        val maxY = maxOf(edgePad, windowSize.height - popupContentSize.height - edgePad)
+        val x = (anchorBounds.left + lineLeftPx.roundToInt() - popupContentSize.width - marginX)
+            .coerceIn(edgePad, maxX)
+        val lineCenterY = ((lineTopPx + lineBottomPx) / 2f).roundToInt()
+        val y = (anchorBounds.top + lineCenterY - popupContentSize.height / 2)
+            .coerceIn(edgePad, maxY)
+        return IntOffset(x, y)
+    }
+}
+
+@Composable
+private fun ToolbarDropdownButton(
+    active: Boolean,
+    contentDescription: String,
+    testTag: String,
+    onPress: () -> Boolean = { false },
+    onClick: () -> Unit,
+    content: @Composable (Color) -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val currentPress = rememberUpdatedState(onPress)
+    val currentClick = rememberUpdatedState(onClick)
+    val colors = VerseTheme.colors
+    val background = if (hovered) colors.surfaceHover else Color.Transparent
+    val contentColor = if (active) colors.accent else colors.textSecondary
+    Row(
+        modifier = Modifier
+            .testTag(testTag)
+            .height(VerseTheme.sizes.iconButtonSmall)
+            .background(background, VerseTheme.shapes.small)
+            .semantics { this.contentDescription = contentDescription }
+            .hoverable(interactionSource)
+            .pointerInput(Unit) {
+                var suppressed = false
+                detectTapGestures(
+                    onPress = { suppressed = currentPress.value() },
+                    onTap = { if (!suppressed) currentClick.value() },
+                )
+            }
+            .padding(horizontal = VerseTheme.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
+    ) {
+        content(contentColor)
+        VerseIcon(
+            icon = VerseIcons.ChevronDown,
+            contentDescription = null,
+            tint = contentColor,
+            size = 12.dp,
+        )
+    }
+}
+
+@Composable
+private fun ToolbarDropdownPopup(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val transitionState = remember { MutableTransitionState(false) }
+    transitionState.targetState = visible
+    if (!transitionState.currentState && !transitionState.targetState) return
+
+    val colors = VerseTheme.colors
+    val shape = VerseTheme.shapes.medium
+    val gapPx = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
+    val provider = remember(gapPx) { ToolbarDropdownPositionProvider(gapPx) }
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = { if (visible) onDismiss() },
+        properties = PopupProperties(focusable = false),
+    ) {
+        AnimatedVisibility(
+            visibleState = transitionState,
+            enter = fadeIn(tween(durationMillis = PopupFadeMillis)),
+            exit = fadeOut(tween(durationMillis = PopupFadeMillis)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 160.dp, max = 210.dp)
+                    .width(IntrinsicSize.Max)
+                    .shadow(
+                        elevation = VerseTheme.elevation.popup,
+                        shape = shape,
+                        ambientColor = colors.shadow,
+                        spotColor = colors.shadow,
+                    )
+                    .background(colors.surfaceRaised, shape)
+                    .border(VerseTheme.sizes.borderWidth, colors.border, shape)
+                    .padding(VerseTheme.spacing.xxs),
+                verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xxs),
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+private class ToolbarDropdownPositionProvider(
+    private val gap: Int,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val x = anchorBounds.left
+            .coerceIn(gap, maxOf(gap, windowSize.width - popupContentSize.width - gap))
+        val belowY = anchorBounds.bottom + gap
+        val aboveY = anchorBounds.top - popupContentSize.height - gap
+        val y = if (belowY + popupContentSize.height <= windowSize.height - gap) {
+            belowY
+        } else {
+            aboveY.coerceAtLeast(gap)
+        }
+        return IntOffset(x, y)
+    }
+}
+
+@Composable
+private fun ToolbarDropdownRow(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val currentClick = rememberUpdatedState(onClick)
+    val colors = VerseTheme.colors
+    val contentColor = if (selected) colors.accent else colors.textPrimary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (hovered) colors.surfaceHover else Color.Transparent, VerseTheme.shapes.small)
+            .hoverable(interactionSource)
+            .pointerInput(Unit) {
+                detectTapGestures { currentClick.value() }
+            }
+            .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+    ) {
+        VerseIcon(
+            icon = icon,
+            contentDescription = null,
+            tint = contentColor,
+            size = VerseTheme.sizes.iconSmall,
+        )
+        VerseText(
+            text = label,
+            style = VerseTheme.typography.uiSmall,
+            color = contentColor,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            VerseIcon(
+                icon = VerseIcons.Check,
+                contentDescription = null,
+                tint = colors.accent,
+                size = VerseTheme.sizes.iconSmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolbarDropdownTextRow(
+    badge: String,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val currentClick = rememberUpdatedState(onClick)
+    val colors = VerseTheme.colors
+    val contentColor = if (selected) colors.accent else colors.textPrimary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (hovered) colors.surfaceHover else Color.Transparent, VerseTheme.shapes.small)
+            .hoverable(interactionSource)
+            .pointerInput(Unit) {
+                detectTapGestures { currentClick.value() }
+            }
+            .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+    ) {
+        Box(
+            modifier = Modifier.width(VerseTheme.sizes.iconLarge),
+            contentAlignment = Alignment.Center,
+        ) {
+            VerseText(
+                text = badge,
+                style = VerseTheme.typography.uiSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = contentColor,
+                maxLines = 1,
+            )
+        }
+        VerseText(
+            text = label,
+            style = VerseTheme.typography.uiSmall,
+            color = contentColor,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            VerseIcon(
+                icon = VerseIcons.Check,
+                contentDescription = null,
+                tint = colors.accent,
+                size = VerseTheme.sizes.iconSmall,
+            )
         }
     }
 }
@@ -310,67 +1123,6 @@ internal fun InlineFormatButtons(
 }
 
 @Composable
-private fun LineMarkerButtons(state: FormatPopupState, onAction: (FormatAction) -> Unit) {
-    val typography = VerseTheme.typography
-    FormatButton(
-        selected = state.lineMarker == LineMarkerKind.Bullet,
-        tooltip = "Bulleted list",
-        onClick = {
-            onAction(FormatAction.SetLineMarker(LineMarkerKind.Bullet))
-        },
-    ) { color ->
-        VerseIcon(
-            icon = VerseIcons.Bullet,
-            contentDescription = "Bulleted list",
-            tint = color,
-            size = VerseTheme.sizes.iconSmall,
-        )
-    }
-    FormatButton(
-        selected = state.lineMarker == LineMarkerKind.Task,
-        tooltip = "Checklist",
-        onClick = {
-            onAction(FormatAction.SetLineMarker(LineMarkerKind.Task))
-        },
-    ) { color ->
-        VerseIcon(
-            icon = VerseIcons.CheckSquare,
-            contentDescription = "Checkbox",
-            tint = color,
-            size = VerseTheme.sizes.iconSmall,
-        )
-    }
-    FormatButton(
-        selected = state.lineMarker == LineMarkerKind.Ordered,
-        tooltip = "Numbered list",
-        onClick = {
-            onAction(FormatAction.SetLineMarker(LineMarkerKind.Ordered))
-        },
-    ) { color ->
-        VerseIcon(
-            icon = VerseIcons.Hash,
-            contentDescription = "Numbered list",
-            tint = color,
-            size = VerseTheme.sizes.iconSmall,
-        )
-    }
-    FormatButton(
-        selected = state.lineMarker == LineMarkerKind.None,
-        tooltip = "Remove list",
-        onClick = {
-            onAction(FormatAction.SetLineMarker(LineMarkerKind.None))
-        },
-    ) { color ->
-        VerseText(
-            text = "—",
-            style = typography.uiLabel,
-            color = color,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
 private fun PopupSeparator() {
     Box(
         modifier = Modifier
@@ -384,11 +1136,13 @@ private fun PopupSeparator() {
 private fun FormatButton(
     selected: Boolean,
     tooltip: String? = null,
+    onPress: () -> Boolean = { false },
     onClick: () -> Unit,
     content: @Composable (Color) -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val currentPress = rememberUpdatedState(onPress)
     val currentClick = rememberUpdatedState(onClick)
     val colors = VerseTheme.colors
     val background = if (hovered) colors.surfaceHover else Color.Transparent
@@ -415,7 +1169,11 @@ private fun FormatButton(
             )
             .hoverable(interactionSource)
             .pointerInput(Unit) {
-                detectTapGestures { currentClick.value() }
+                var suppressed = false
+                detectTapGestures(
+                    onPress = { suppressed = currentPress.value() },
+                    onTap = { if (!suppressed) currentClick.value() },
+                )
             },
         contentAlignment = Alignment.Center,
     ) {

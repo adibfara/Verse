@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -532,7 +533,6 @@ private fun TreeContent(
                             null
                         },
                         dragCallbacks = if (!isMobile) dragCallbacks else null,
-                        modifier = Modifier.animateItem(),
                     )
                 }
             }
@@ -617,7 +617,7 @@ internal fun SpaceSwitcherPopup(
 ) {
     val colors = VerseTheme.colors
     val spacing = VerseTheme.spacing
-    val shape = VerseTheme.shapes.card
+    val shape = VerseTheme.shapes.medium
     val motion = VerseTheme.motion
     var visible by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -653,13 +653,16 @@ internal fun SpaceSwitcherPopup(
         ) {
             Column(
                 modifier = widthModifier
-                    .verseGlassSurface(
-                        shape = shape,
-                        elevated = true,
-                        heavy = true,
+                    .shadow(
                         elevation = VerseTheme.elevation.popup,
+                        shape = shape,
+                        ambientColor = colors.shadow,
+                        spotColor = colors.shadow,
                     )
-                    .padding(vertical = spacing.xs),
+                    .background(colors.surfaceRaised, shape)
+                    .border(VerseTheme.sizes.borderWidth, colors.border, shape)
+                    .padding(spacing.xxs),
+                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
             ) {
             recentSpaces.forEach { space ->
                 val isCurrent = space.id == currentSpaceId
@@ -668,7 +671,6 @@ internal fun SpaceSwitcherPopup(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = spacing.xs)
                         .background(
                             if (rowHovered) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
                             VerseTheme.shapes.small,
@@ -692,7 +694,7 @@ internal fun SpaceSwitcherPopup(
                     VerseText(
                         text = space.name,
                         modifier = Modifier.weight(1f),
-                        style = VerseTheme.typography.uiBody.copy(
+                        style = VerseTheme.typography.uiSmall.copy(
                             fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
                         ),
                         color = if (isCurrent) colors.textPrimary else colors.textSecondary,
@@ -717,7 +719,6 @@ internal fun SpaceSwitcherPopup(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spacing.xs)
                     .background(
                         if (addHovered) colors.surfaceHover else colors.surfaceHover.copy(alpha = 0f),
                         VerseTheme.shapes.small,
@@ -728,7 +729,7 @@ internal fun SpaceSwitcherPopup(
                         indication = null,
                         onClick = onAddSpace,
                     )
-                    .padding(horizontal = spacing.sm, vertical = spacing.sm),
+                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
@@ -740,7 +741,7 @@ internal fun SpaceSwitcherPopup(
                 )
                 VerseText(
                     text = "Add a space...",
-                    style = VerseTheme.typography.uiBody,
+                    style = VerseTheme.typography.uiSmall,
                     color = colors.textPrimary,
                     maxLines = 1,
                 )

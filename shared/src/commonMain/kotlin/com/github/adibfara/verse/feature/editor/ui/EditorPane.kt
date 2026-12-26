@@ -87,10 +87,9 @@ import com.github.adibfara.verse.core.markdown.LineMarkerKind
 import com.github.adibfara.verse.core.markdown.MarkdownParser
 import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.markdown.OutlineEntry
-import com.github.adibfara.verse.core.markdown.SpacingBlockKind
+import com.github.adibfara.verse.core.markdown.alignmentAt
 import com.github.adibfara.verse.core.markdown.applySelectionReplacement
 import com.github.adibfara.verse.core.markdown.cellSelectionFor
-import com.github.adibfara.verse.core.markdown.collapsedGapEm
 import com.github.adibfara.verse.core.markdown.firstDocPosition
 import com.github.adibfara.verse.core.markdown.htmlToMarkdown
 import com.github.adibfara.verse.core.markdown.isEmbeddedBlockSelected
@@ -152,7 +151,7 @@ fun EditorPane(
     onVoiceInput: (() -> Unit)? = null,
     centerBreadcrumb: Boolean = false,
     emptyStateTitle: String? = null,
-    contentHorizontalPadding: Dp = VerseTheme.spacing.xl,
+    contentHorizontalPadding: Dp = VerseTheme.sizes.editorHorizontalPadding,
     compactHeader: Boolean = false,
     showFormatPopup: Boolean = true,
     onOpenSettings: (() -> Unit)? = null,
@@ -527,6 +526,16 @@ fun EditorPane(
                             )
                         }
                     }
+                    if (!compactHeader && hasOutline) {
+                        DocumentOutline(
+                            entries = outline,
+                            onJump = { onEvent(EditorEvent.JumpToHeading(it.offset)) },
+                            activeOffset = state.value.selection.start,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = VerseTheme.spacing.md, end = VerseTheme.spacing.md),
+                        )
+                    }
                 }
             }
 
@@ -612,17 +621,6 @@ fun EditorPane(
                     onOpenOutline = { mobileOutlineOpen = true },
                 )
             }
-            if (!compactHeader && hasOutline) {
-                val topOffset = if (titleTrailing != null) VerseTheme.sizes.mobileTopBarHeight else VerseTheme.spacing.sm
-                DocumentOutline(
-                    entries = outline,
-                    onJump = { onEvent(EditorEvent.JumpToHeading(it.offset)) },
-                    activeOffset = state.value.selection.start,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = topOffset, end = VerseTheme.spacing.sm),
-                )
-            }
             findState?.let { current ->
                 FindReplaceBar(
                     state = current,
@@ -660,14 +658,13 @@ fun EditorPane(
             if (showFormattingToolbar &&
                 state.hasFile &&
                 state.kind == FileKind.Markdown &&
-                !state.isLocked
+                !state.isLocked &&
+                state.value.selection.collapsed
             ) {
                 val statusBarInset = if (showStatusBar) VerseTheme.sizes.statusBarHeight else 0.dp
                 PersistentFormatToolbar(
                     state = state,
                     onFormat = { onEvent(EditorEvent.ApplyFormat(it)) },
-                    onUndo = { onEvent(EditorEvent.Undo) },
-                    onRedo = { onEvent(EditorEvent.Redo) },
                     onOpenLink = { target ->
                         if (isAnchorTarget(target)) {
                             onEvent(EditorEvent.JumpToAnchor(target))
@@ -745,7 +742,7 @@ private fun EditorContent(
     scrollPositions: SnapshotStateMap<FilePath, Int>,
     findMatches: List<IntRange>,
     activeFindMatchIndex: Int,
-    horizontalPadding: Dp = VerseTheme.spacing.xl,
+    horizontalPadding: Dp = VerseTheme.sizes.editorHorizontalPadding,
     showFormatPopup: Boolean = true,
     readOnly: Boolean = false,
     onPickIcon: (() -> Unit)? = null,
@@ -823,7 +820,6 @@ private fun EditorContent(
     val onRedo: () -> Unit = { onEvent(EditorEvent.Redo) }
     val scrollContentOrigin = remember(path) { CoordinatesHolder() }
     val segmentParser = remember { MarkdownParser() }
-    val bodyFontSizeSp = VerseTheme.typography.editorBody.fontSize.value
     val bottomFocusRequester = remember(path) { FocusRequester() }
     var pendingBottomFocus by remember(path) { mutableStateOf(false) }
 
@@ -1149,12 +1145,7 @@ private fun EditorContent(
                         ) {
                         segments.forEachIndexed { index, segment ->
                             if (index > 0) {
-                                val prevKind = trailingKindOf(segments[index - 1])
-                                val currKind = leadingKindOf(segment)
-                                val gapEm = collapsedGapEm(prevKind, currKind)
-                                if (gapEm > 0f) {
-                                    Spacer(modifier = Modifier.height((bodyFontSizeSp * gapEm).dp))
-                                }
+                                Spacer(modifier = Modifier.height(VerseTheme.spacing.sm))
                             }
                             when (segment) {
                                 is DocumentSegment.Text -> {
@@ -1517,22 +1508,6 @@ private fun Modifier.trackOffsetIn(
     }
 }
 
-private fun leadingKindOf(segment: DocumentSegment): SpacingBlockKind? = when (segment) {
-    is DocumentSegment.Text -> segment.leadingKind
-    is DocumentSegment.Table -> SpacingBlockKind.Table
-    is DocumentSegment.Image -> SpacingBlockKind.BlockImage
-    is DocumentSegment.Frontmatter -> SpacingBlockKind.Frontmatter
-    is DocumentSegment.Details -> SpacingBlockKind.Details
-}
-
-private fun trailingKindOf(segment: DocumentSegment): SpacingBlockKind? = when (segment) {
-    is DocumentSegment.Text -> segment.trailingKind
-    is DocumentSegment.Table -> SpacingBlockKind.Table
-    is DocumentSegment.Image -> SpacingBlockKind.BlockImage
-    is DocumentSegment.Frontmatter -> SpacingBlockKind.Frontmatter
-    is DocumentSegment.Details -> SpacingBlockKind.Details
-}
-
 private fun offsetFormatAction(action: FormatAction, offset: Int): FormatAction = when (action) {
     is FormatAction.ToggleInline -> action.copy(
         range = MdRange(offset + action.range.start, offset + action.range.end),
@@ -1567,12 +1542,12 @@ private fun rememberInlineToolbarState(state: EditorUiState): FormatPopupState {
         val linkRange = inlineLinkAt(text, range.start) ?: linkEntry?.range
         val parsedParts = linkRange?.let { parseLinkParts(text, it) }
         FormatPopupState(
-            kind = FormatPopupKind.Inline,
             range = range,
             anchor = Rect.Zero,
             formats = inlineFormatsCovering(styles, range),
             headingLevel = headingLevelAt(styles, range.start),
-            lineMarker = LineMarkerKind.None,
+            lineMarker = lineMarkerKindAt(text, range.start),
+            alignment = alignmentAt(text, range.start),
             sourceText = text.substring(range.start, range.end),
             isLink = linkRange != null,
             linkRange = linkRange,
@@ -1586,8 +1561,6 @@ private fun rememberInlineToolbarState(state: EditorUiState): FormatPopupState {
 private fun PersistentFormatToolbar(
     state: EditorUiState,
     onFormat: (FormatAction) -> Unit,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
     attachActions: AttachActions? = null,
     onInsertLink: (() -> Unit)? = null,
@@ -1597,6 +1570,7 @@ private fun PersistentFormatToolbar(
     val spacing = VerseTheme.spacing
     val sizes = VerseTheme.sizes
     val shape = VerseTheme.shapes.pill
+    val popupState = rememberInlineToolbarState(state)
     Row(
         modifier = modifier
             .testTag(VerseTestTags.PersistentFormatToolbar)
@@ -1608,43 +1582,17 @@ private fun PersistentFormatToolbar(
             )
             .background(colors.surfaceRaised, shape)
             .border(sizes.borderWidth, colors.border, shape)
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = spacing.xs, vertical = spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
-        VerseIconButton(
-            icon = VerseIcons.Undo,
-            contentDescription = "Undo",
-            tooltip = "Undo",
-            focusable = false,
-            enabled = state.canUndo && !state.isLocked,
-            onClick = onUndo,
-        )
-        VerseIconButton(
-            icon = VerseIcons.Redo,
-            contentDescription = "Redo",
-            tooltip = "Redo",
-            focusable = false,
-            enabled = state.canRedo && !state.isLocked,
-            onClick = onRedo,
-        )
-        Box(
-            modifier = Modifier
-                .padding(horizontal = spacing.xxs)
-                .width(sizes.borderWidth)
-                .height(sizes.iconSmall)
-                .background(colors.border),
-        )
-        FormatToolbarButtons(
-            state = state,
-            onFormat = onFormat,
+        UnifiedFormatToolbarContent(
+            state = popupState,
+            onAction = onFormat,
             onOpenLink = onOpenLink,
             onInsertLink = onInsertLink,
+            attachActions = attachActions,
         )
-        attachActions?.let { actions ->
-            EditorAttachButton(actions = actions)
-        }
     }
 }
 

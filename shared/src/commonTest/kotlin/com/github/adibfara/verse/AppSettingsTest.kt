@@ -1,9 +1,12 @@
 package com.github.adibfara.verse
 
+import androidx.compose.ui.text.font.FontFamily
 import com.github.adibfara.verse.core.command.Commands
 import com.github.adibfara.verse.core.command.KeyBinding
 import com.github.adibfara.verse.core.command.ShortcutKey
 import com.github.adibfara.verse.core.designsystem.theme.BuiltInThemes
+import com.github.adibfara.verse.core.designsystem.theme.VerseFont
+import com.github.adibfara.verse.core.designsystem.theme.VerseTypography
 import com.github.adibfara.verse.core.persistence.AppSettings
 import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
 import com.github.adibfara.verse.core.persistence.MaxEditorFontSize
@@ -129,5 +132,52 @@ class AppSettingsTest {
         assertEquals(BuiltInThemes.Charcoal, BuiltInThemes.byId("mds-dark"))
         assertEquals(BuiltInThemes.VerseLight, BuiltInThemes.byId("verse-light"))
         assertEquals(BuiltInThemes.VerseDark, BuiltInThemes.byId("verse-dark"))
+    }
+
+    @Test
+    fun fontsDefaultToInterAndRoundTripThroughJson() {
+        val defaults = AppSettings()
+        assertEquals(VerseFont.Inter, defaults.appFont)
+        assertEquals(VerseFont.Inter, defaults.documentFont)
+
+        for (font in VerseFont.entries) {
+            val encoded = VerseJson.encodeToString(AppSettings(appFont = font, documentFont = font))
+            val decoded = VerseJson.decodeFromString<AppSettings>(encoded)
+            assertEquals(font, decoded.appFont)
+            assertEquals(font, decoded.documentFont)
+        }
+    }
+
+    @Test
+    fun verseTypographyAppliesAppDocumentAndCodeFontFamilies() {
+        val appFamily = FontFamily.Serif
+        val documentFamily = FontFamily.Cursive
+        val codeFamily = FontFamily.Monospace
+        val typography = VerseTypography(
+            appFontFamily = appFamily,
+            documentFontFamily = documentFamily,
+            codeFontFamily = codeFamily,
+        )
+
+        assertEquals(appFamily, typography.brandTitle.fontFamily)
+        assertEquals(appFamily, typography.uiTitle.fontFamily)
+        assertEquals(appFamily, typography.uiBody.fontFamily)
+        assertEquals(appFamily, typography.uiLabel.fontFamily)
+        assertEquals(appFamily, typography.uiSmall.fontFamily)
+        assertEquals(appFamily, typography.tabTitle.fontFamily)
+        assertEquals(appFamily, typography.treeItem.fontFamily)
+
+        assertEquals(documentFamily, typography.noteTitle.fontFamily)
+        assertEquals(documentFamily, typography.editorBody.fontFamily)
+        assertEquals(documentFamily, typography.editorHeading1.fontFamily)
+        assertEquals(documentFamily, typography.editorHeading2.fontFamily)
+        assertEquals(documentFamily, typography.editorHeading3.fontFamily)
+        assertEquals(documentFamily, typography.editorHeading4.fontFamily)
+        assertEquals(documentFamily, typography.editorHeading5.fontFamily)
+        assertEquals(documentFamily, typography.editorHeading6.fontFamily)
+        assertEquals(documentFamily, typography.editorTable.fontFamily)
+
+        assertEquals(codeFamily, typography.editorCode.fontFamily)
+        assertEquals(codeFamily, typography.editorRaw.fontFamily)
     }
 }

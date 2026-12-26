@@ -1,14 +1,17 @@
 package com.github.adibfara.verse.feature.editor.ui
 
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import com.github.adibfara.verse.core.markdown.MarkerMask
 import com.github.adibfara.verse.core.markdown.MaskedDocument
 import com.github.adibfara.verse.core.markdown.StyleKind
 import com.github.adibfara.verse.core.markdown.TaskBoxPlaceholder
+import com.github.adibfara.verse.core.markdown.TextAlignment
 
 class MarkdownVisualTransformation(
     private val masked: MaskedDocument,
@@ -85,6 +88,27 @@ class MarkdownVisualTransformation(
                     }
                 }
             }
+            if (masked.alignments.isNotEmpty() && textLength > 0) {
+                var lastParagraphEnd = 0
+                masked.alignments
+                    .sortedBy { it.range.start }
+                    .forEach { aligned ->
+                        val textAlign = when (aligned.alignment) {
+                            TextAlignment.Left -> null
+                            TextAlignment.Center -> TextAlign.Center
+                            TextAlignment.Right -> TextAlign.End
+                            TextAlignment.Justify -> TextAlign.Justify
+                        } ?: return@forEach
+                        val rawStart = mask.originalToTransformed(aligned.range.start).coerceIn(0, textLength)
+                        val rawEnd = mask.originalToTransformed(aligned.range.end).coerceIn(rawStart, textLength)
+                        val start = lineStartAt(transformedText, rawStart).coerceAtLeast(lastParagraphEnd)
+                        val end = lineEndAt(transformedText, rawEnd).coerceIn(start, textLength)
+                        if (end > start) {
+                            addStyle(ParagraphStyle(textAlign = textAlign), start, end)
+                            lastParagraphEnd = end
+                        }
+                    }
+            }
         }
         return TransformedText(annotated, MaskOffsetMapping(mask))
     }
@@ -98,6 +122,12 @@ private fun isListMarkerKind(kind: StyleKind): Boolean =
 private fun lineStartAt(text: String, offset: Int): Int {
     var cursor = offset.coerceIn(0, text.length)
     while (cursor > 0 && text[cursor - 1] != '\n') cursor--
+    return cursor
+}
+
+private fun lineEndAt(text: String, offset: Int): Int {
+    var cursor = offset.coerceIn(0, text.length)
+    while (cursor < text.length && text[cursor] != '\n') cursor++
     return cursor
 }
 

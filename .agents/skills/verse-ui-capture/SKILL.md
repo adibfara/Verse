@@ -23,6 +23,7 @@ Use `:shared:uiTest` (`shared/src/jvmUiTest`) to boot the real `AppRoot` in head
 2. **Inspect the captures** under `shared/build/ui-captures/<scenario-name>/`:
    - Read `manifest.json` for the ordered step list, keyboard state, active file, and selection.
    - Call `read_file` directly on `<nn>-<label>.png` to visually verify layout, popups, checkboxes, or simulated keyboard positioning.
+   - Always inspect PNGs at `MediaResolution = "high"` when verifying popups, dropdowns, badges, or text alignment—semantics assertions alone do not catch full-width popup expansion, glyph clipping, or subtle overlap.
    - Read `<nn>-<label>.json` for exact raw markdown text, caret/selection offsets, parsed task states, and visible `interactiveNodes` pixel bounds.
 3. **Authoring a new scenario** (see [.docs/testing-ui.md](../../../.docs/testing-ui.md) for the full DSL reference):
    - Use `verseUiScenario(name = "...", profile = ShellProfile.Mobile /* or Desktop */) { ... }`.

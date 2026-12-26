@@ -57,6 +57,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseSplitter
 import com.github.adibfara.verse.core.designsystem.component.VerseText
+import com.github.adibfara.verse.core.designsystem.component.onMouseNavigationButtons
 import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.EditorMode
@@ -192,6 +193,10 @@ fun DesktopShell(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onMouseNavigationButtons(
+                onBack = { onTabsEvent(TabsEvent.NavigateBack) },
+                onForward = { onTabsEvent(TabsEvent.NavigateForward) },
+            )
             .onGloballyPositioned { shellOrigin = it.positionInRoot() }
             .then(if (isLiquidGlass) Modifier else Modifier.background(colors.window)),
     ) {
@@ -311,7 +316,7 @@ fun DesktopShell(
                         onRevealInFileManager = onRevealInFileManager,
                         onOpenLink = onOpenLink,
                         onOpenImageInNewTab = onOpenImageInNewTab,
-                        showStatusBar = appState.settings.showStatusBar,
+                        showStatusBar = false,
                         showFormattingToolbar = appState.settings.showFormattingToolbar,
                         centerBreadcrumb = true,
                         onCopyPath = onEditorCopyPath,

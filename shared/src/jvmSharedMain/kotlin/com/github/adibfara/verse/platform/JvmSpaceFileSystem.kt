@@ -367,7 +367,8 @@ open class JvmSpaceFileSystem(
     }
 
     override suspend fun exists(path: FilePath): Boolean = withContext(Dispatchers.IO) {
-        Files.exists(resolve(path))
+        val resolved = runCatching { resolve(path) }.getOrNull() ?: return@withContext false
+        Files.exists(resolved)
     }
 
     override suspend fun metadata(path: FilePath): FileNode? = withContext(Dispatchers.IO) {

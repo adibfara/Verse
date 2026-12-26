@@ -95,6 +95,8 @@ fun VerseTheme(
     spacing: VerseSpacing = VerseSpacing(),
     sizes: VerseSizes = VerseSizes(),
     liquidGlass: Boolean = false,
+    appFont: VerseFont = VerseFont.Inter,
+    documentFont: VerseFont = VerseFont.Inter,
     content: @Composable () -> Unit,
 ) {
     val resolved = BuiltInThemes.byId(themeId)
@@ -106,6 +108,8 @@ fun VerseTheme(
         spacing = spacing,
         sizes = sizes,
         liquidGlass = liquidGlass,
+        appFont = appFont,
+        documentFont = documentFont,
         content = content,
     )
 }
@@ -119,13 +123,26 @@ fun VerseTheme(
     sizes: VerseSizes = VerseSizes(),
     themeId: String? = null,
     liquidGlass: Boolean = false,
+    appFont: VerseFont = VerseFont.Inter,
+    documentFont: VerseFont = VerseFont.Inter,
     content: @Composable () -> Unit,
 ) {
     val activeTheme = BuiltInThemes.byId(themeId) ?: theme
     val colors = remember(activeTheme, liquidGlass) {
         if (liquidGlass) activeTheme.colors.withLiquidGlass(activeTheme.isDark) else activeTheme.colors
     }
-    val typography = remember(editorFontSize, uiScale) { VerseTypography(editorFontSize, uiScale) }
+    val appFontFamily = rememberVerseFontFamily(appFont)
+    val documentFontFamily = rememberVerseFontFamily(documentFont)
+    val codeFontFamily = rememberVerseFontFamily(VerseFont.JetBrainsMono)
+    val typography = remember(editorFontSize, uiScale, appFontFamily, documentFontFamily, codeFontFamily) {
+        VerseTypography(
+            editorFontSize = editorFontSize,
+            uiScale = uiScale,
+            appFontFamily = appFontFamily,
+            documentFontFamily = documentFontFamily,
+            codeFontFamily = codeFontFamily,
+        )
+    }
     val shapes = remember { VerseShapes() }
     val motion = remember { VerseMotion() }
     val elevation = remember { VerseElevation() }

@@ -8,11 +8,15 @@ import androidx.compose.ui.input.pointer.PointerIcon
 
 expect val HorizontalResizePointerIcon: PointerIcon
 
+expect val MovePointerIcon: PointerIcon
+
 expect fun Modifier.onSecondaryClick(key: Any?, onClick: (Offset) -> Unit): Modifier
 
 expect fun Modifier.onBackgroundSecondaryClick(key: Any?, onClick: (Offset) -> Unit): Modifier
 
 expect fun Modifier.onTertiaryClick(key: Any?, onClick: () -> Unit): Modifier
+
+expect fun Modifier.onMouseNavigationButtons(onBack: () -> Unit, onForward: () -> Unit): Modifier
 
 @Composable
 expect fun Modifier.middleClickAutoScroll(

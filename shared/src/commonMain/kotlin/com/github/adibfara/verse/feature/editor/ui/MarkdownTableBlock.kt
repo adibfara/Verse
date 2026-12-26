@@ -102,6 +102,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
@@ -241,6 +243,8 @@ fun MarkdownTableBlock(
     val minusButtonInteraction = remember { MutableInteractionSource() }
     val isMinusButtonHovered by minusButtonInteraction.collectIsHoveredAsState()
     val isMinusHovered = isMinusGutterHovered || isMinusButtonHovered
+    val addRowButtonInteraction = remember { MutableInteractionSource() }
+    val isAddRowHovered by addRowButtonInteraction.collectIsHoveredAsState()
     var hoveredRowIndex by remember { mutableStateOf<Int?>(null) }
     var activeRowIndex by remember { mutableStateOf<Int?>(null) }
     var lingeringRemoveRow by remember { mutableStateOf<Int?>(null) }
@@ -277,11 +281,16 @@ fun MarkdownTableBlock(
         List(data.rows.size + 1) { List(data.columnCount) { FocusRequester() } }
     }
 
-    fun addRowAndFocus() {
-        val nextRow = currentData.rows.size + 1
-        pendingFocusCell = nextRow to 0
+    fun insertRowAfterAndFocus(gridRow: Int) {
+        if (readOnly) return
+        val insertAt = gridRow.coerceIn(0, currentData.rows.size)
+        pendingFocusCell = (insertAt + 1) to 0
         pendingScrollToStart = true
-        currentOnDataChange(currentData.withRowAdded())
+        currentOnDataChange(currentData.withRowAdded(insertAt))
+    }
+
+    fun addRowAndFocus() {
+        insertRowAfterAndFocus(currentData.rows.size)
     }
 
     fun addColumnAndFocus() {
@@ -300,13 +309,6 @@ fun MarkdownTableBlock(
             val nextRow = flat / cols
             val nextCol = flat % cols
             runCatching { focusGrid[nextRow][nextCol].requestFocus() }
-        }
-    }
-
-    fun moveFocusDown(gridRow: Int, col: Int) {
-        val nextRow = gridRow + 1
-        if (nextRow < focusGrid.size && col in 0 until data.columnCount) {
-            runCatching { focusGrid[nextRow][col].requestFocus() }
         }
     }
 
@@ -331,19 +333,20 @@ fun MarkdownTableBlock(
     ) {
         if (!pendingScrollToEnd && !pendingScrollToStart && pendingFocusCell == null) return@LaunchedEffect
         withFrameNanos { }
+        val focusTarget = pendingFocusCell
+        if (focusTarget != null) {
+            val requester = focusGrid.getOrNull(focusTarget.first)?.getOrNull(focusTarget.second)
+            if (requester != null) {
+                pendingFocusCell = null
+                runCatching { requester.requestFocus() }
+            }
+        }
         if (pendingScrollToEnd) {
             pendingScrollToEnd = false
             horizontalScrollState.animateScrollTo(horizontalScrollState.maxValue)
         } else if (pendingScrollToStart) {
             pendingScrollToStart = false
             horizontalScrollState.animateScrollTo(0)
-        }
-        val focusTarget = pendingFocusCell
-        if (focusTarget != null) {
-            pendingFocusCell = null
-            focusGrid.getOrNull(focusTarget.first)?.getOrNull(focusTarget.second)?.let { requester ->
-                runCatching { requester.requestFocus() }
-            }
         }
     }
 
@@ -374,7 +377,7 @@ fun MarkdownTableBlock(
         }
     }
 
-    val isTableActive = isWrapperHovered || activeRowIndex != null || headerFocused || isMinusHovered
+    val isTableActive = isWrapperHovered || activeRowIndex != null || headerFocused || isMinusHovered || isAddRowHovered
     val showPlusButtons = showDesktopHandles && isTableActive
     val removeRowTarget = lingeringRemoveRow?.takeIf {
         showDesktopHandles && draggedRow == null && it in data.rows.indices
@@ -484,24 +487,6 @@ fun MarkdownTableBlock(
         )
 
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (showDesktopHandles) {
-                Box(
-                    modifier = Modifier
-                        .width((renderedTableWidth + rightGutter).coerceAtMost(containerMaxWidth))
-                        .height(controlSize + controlGap),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    TableControlButton(
-                        icon = VerseIcons.Plus,
-                        contentDescription = "Add column",
-                        size = controlSize,
-                        alpha = plusAlpha,
-                        enabled = showPlusButtons,
-                        onClick = { currentOnDataChange(currentData.withColumnAdded()) },
-                    )
-                }
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
@@ -614,7 +599,7 @@ fun MarkdownTableBlock(
                                                 currentOnDataChange(currentData.withCellUpdated(-1, col, updated))
                                             },
                                             onTab = { shift -> moveFocus(0, col, forward = !shift) },
-                                            onEnter = { moveFocusDown(0, col) },
+                                            onEnter = { insertRowAfterAndFocus(0) },
                                             onImeNext = { advanceImeCell(0, col) },
                                             cellSelection = cellSelectionOf?.invoke(-1, col) ?: TableCellSelection.None,
                                             pendingCaretOffset = pendingFocusTarget
@@ -925,7 +910,7 @@ fun MarkdownTableBlock(
                                                 currentOnDataChange(currentData.withCellUpdated(rowIndex, col, updated))
                                             },
                                             onTab = { shift -> moveFocus(rowIndex + 1, col, forward = !shift) },
-                                            onEnter = { moveFocusDown(rowIndex + 1, col) },
+                                            onEnter = { insertRowAfterAndFocus(rowIndex + 1) },
                                             onImeNext = { advanceImeCell(rowIndex + 1, col) },
                                             cellSelection = cellSelectionOf?.invoke(rowIndex, col) ?: TableCellSelection.None,
                                             pendingCaretOffset = pendingFocusTarget
@@ -1014,8 +999,22 @@ fun MarkdownTableBlock(
                             .hoverable(minusGutterInteraction)
                             .padding(start = controlGap),
                     ) {
+                        val controlPx = with(density) { controlSize.toPx() }
+                        if (showPlusButtons || plusAlpha > 0.01f) {
+                            val addColYOffsetPx = ((headerHeightPx - controlPx) / 2f)
+                                .coerceAtLeast(0f)
+                                .roundToInt()
+                            TableControlButton(
+                                icon = VerseIcons.Plus,
+                                contentDescription = "Add column",
+                                size = controlSize,
+                                alpha = plusAlpha,
+                                enabled = showPlusButtons,
+                                onClick = { currentOnDataChange(currentData.withColumnAdded()) },
+                                modifier = Modifier.offset { IntOffset(0, addColYOffsetPx) },
+                            )
+                        }
                         if (displayBand != null && (showMinusButton || minusAlpha > 0.01f)) {
-                            val controlPx = with(density) { controlSize.toPx() }
                             val yOffsetPx = (displayBand.topPx + (displayBand.heightPx - controlPx) / 2f)
                                 .coerceAtLeast(headerHeightPx)
                                 .roundToInt()
@@ -1050,20 +1049,28 @@ fun MarkdownTableBlock(
             }
 
             if (showDesktopHandles) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(controlSize + controlGap),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    TableControlButton(
-                        icon = VerseIcons.Plus,
-                        contentDescription = "Add row",
-                        size = controlSize,
-                        alpha = plusAlpha,
-                        enabled = showPlusButtons,
-                        onClick = { currentOnDataChange(currentData.withRowAdded()) },
-                    )
+                if (showPlusButtons || plusAlpha > 0.01f) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Popup(
+                            alignment = Alignment.TopStart,
+                            properties = PopupProperties(focusable = false),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .hoverable(addRowButtonInteraction)
+                                    .padding(top = controlGap),
+                            ) {
+                                TableControlButton(
+                                    icon = VerseIcons.Plus,
+                                    contentDescription = "Add row",
+                                    size = controlSize,
+                                    alpha = plusAlpha,
+                                    enabled = showPlusButtons,
+                                    onClick = { currentOnDataChange(currentData.withRowAdded()) },
+                                )
+                            }
+                        }
+                    }
                 }
             } else if (isMobile && !readOnly) {
                 val showExpandedBar = activeCell != null || tableExpanded
@@ -1572,18 +1579,20 @@ private fun TableCellInput(
     }
     val currentOnRegisterCell = rememberUpdatedState(onRegisterCell)
     val currentOnCaretAnchor = rememberUpdatedState(onCaretAnchor)
-    SideEffect {
-        currentOnRegisterCell.value?.invoke(cellCoords, layout.value, masked, value.length)
-        if (isFocused) {
-            currentOnCaretAnchor.value?.invoke(cellFieldValue.selection.start)
-        }
-    }
     val displayedCellValue = if (cellSelection is TableCellSelection.None) {
         cellFieldValue
     } else {
         cellFieldValue.copy(
             selection = TextRange(cellFieldValue.selection.start.coerceIn(0, cellFieldValue.text.length)),
         )
+    }
+    val cellDragGuard = remember { MouseDragSelectionGuard() }
+    SideEffect {
+        currentOnRegisterCell.value?.invoke(cellCoords, layout.value, masked, value.length)
+        if (isFocused) {
+            currentOnCaretAnchor.value?.invoke(cellFieldValue.selection.start)
+        }
+        cellDragGuard.onComposed(displayedCellValue.selection)
     }
     val overLink = remember { mutableStateOf(false) }
     val currentMasked = rememberUpdatedState(masked)
@@ -1705,13 +1714,14 @@ private fun TableCellInput(
                     value = displayedCellValue,
                     onValueChange = { nextValue ->
                         if (!readOnly) {
+                            val guarded = cellDragGuard.reconcile(cellFieldValue.text, nextValue)
                             cellPastePrompt = null
-                            val next = nextValue.text
-                            cellFieldValue = nextValue
-                            onCaretAnchor?.invoke(nextValue.selection.start)
+                            val next = guarded.text
                             if (next.length == value.length + 1 && next.contains('\n')) {
-                                onImeNext()
+                                onEnter()
                             } else {
+                                cellFieldValue = guarded
+                                onCaretAnchor?.invoke(guarded.selection.start)
                                 onValueChange(next.replace('\n', ' ').replace('\r', ' '))
                             }
                         }
@@ -1838,6 +1848,7 @@ private fun TableCellInput(
                             }
                             drawContent()
                         }
+                        .trackMouseSelectionDrag(cellDragGuard)
                         .pointerInput(Unit) {
                             val slop = viewConfiguration.touchSlop
                             awaitEachGesture {
@@ -1924,7 +1935,7 @@ private fun TableCellInput(
                     }
 
                     Key.Enter, Key.NumPadEnter -> {
-                        if (isMobile) onImeNext() else onEnter()
+                        onEnter()
                         true
                     }
 

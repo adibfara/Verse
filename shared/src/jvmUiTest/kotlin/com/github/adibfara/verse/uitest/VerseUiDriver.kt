@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -302,7 +303,7 @@ class VerseUiDriver(
     }
 
     fun pressEscape() {
-        val target = focusedInputNode() ?: uiTest.onRoot()
+        val target = focusedInputNode() ?: uiTest.onAllNodes(isRoot()).onFirst()
         target.performKeyInput { pressKey(Key.Escape) }
         settle(100L)
     }
@@ -314,7 +315,7 @@ class VerseUiDriver(
         alt: Boolean = false,
         meta: Boolean = false,
     ) {
-        val target = focusedInputNode() ?: uiTest.onRoot()
+        val target = focusedInputNode() ?: uiTest.onAllNodes(isRoot()).onFirst()
         target.performKeyInput {
             fun runWithModifiers(depth: Int) {
                 when {

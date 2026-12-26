@@ -211,6 +211,18 @@ data class MdTableDivider(
     val replacementLength: Int get() = leadingSpaces + gutterSpaces
 }
 
+enum class TextAlignment {
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+data class MdAlignedLine(
+    val range: MdRange,
+    val alignment: TextAlignment,
+)
+
 data class MdTableGrid(
     val range: MdRange,
     val headerRange: MdRange?,
@@ -240,6 +252,7 @@ data class MdDocument(
     val detailsBlocks: List<MdDetailsBlock> = emptyList(),
     val abbreviations: List<MdAbbreviation> = emptyList(),
     val softBreakNewlines: List<MdRange> = emptyList(),
+    val alignments: List<MdAlignedLine> = emptyList(),
 ) {
     companion object {
         val Empty = MdDocument(

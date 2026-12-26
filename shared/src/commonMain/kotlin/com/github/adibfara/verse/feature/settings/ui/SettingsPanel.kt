@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,6 +15,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -33,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,8 +45,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.github.adibfara.verse.core.command.Command
@@ -50,6 +67,7 @@ import com.github.adibfara.verse.core.command.Commands
 import com.github.adibfara.verse.core.command.KeyBinding
 import com.github.adibfara.verse.core.command.ShortcutKey
 import com.github.adibfara.verse.core.command.toBinding
+import com.github.adibfara.verse.core.designsystem.component.MovePointerIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseButton
 import com.github.adibfara.verse.core.designsystem.component.VerseDivider
 import com.github.adibfara.verse.core.designsystem.component.VerseIcon
@@ -66,7 +84,9 @@ import com.github.adibfara.verse.core.designsystem.component.verseGlassSurface
 import com.github.adibfara.verse.core.designsystem.theme.BuiltInThemes
 import com.github.adibfara.verse.core.designsystem.theme.ThemeDefinition
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
+import com.github.adibfara.verse.core.designsystem.theme.VerseFont
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
+import com.github.adibfara.verse.core.designsystem.theme.rememberVerseFontFamily
 import com.github.adibfara.verse.core.designsystem.theme.resolveTheme
 import com.github.adibfara.verse.core.model.EditorMode
 import com.github.adibfara.verse.core.model.SortOrder
@@ -86,6 +106,20 @@ import com.github.adibfara.verse.core.platform.LiquidGlassSupport
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentLiquidGlassSupport
 import com.github.adibfara.verse.core.platform.currentPlatformKind
+import kotlin.math.roundToInt
+
+internal fun clampSettingsPanelOffset(
+    offset: Offset,
+    containerSize: IntSize,
+    panelSize: IntSize,
+): Offset {
+    val maxX = ((containerSize.width - panelSize.width) / 2f).coerceAtLeast(0f)
+    val maxY = ((containerSize.height - panelSize.height) / 2f).coerceAtLeast(0f)
+    return Offset(
+        x = if (maxX == 0f) 0f else offset.x.coerceIn(-maxX, maxX),
+        y = if (maxY == 0f) 0f else offset.y.coerceIn(-maxY, maxY),
+    )
+}
 
 private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     Appearance("Appearance", VerseIcons.Sun),
@@ -179,7 +213,10 @@ fun SettingsPanel(
     val contentScrollState = rememberScrollState()
 
     LaunchedEffect(recording) {
-        if (recording != null) recorderFocus.requestFocus()
+        if (recording != null) {
+            androidx.compose.runtime.withFrameNanos {}
+            runCatching { recorderFocus.requestFocus() }
+        }
     }
 
     LaunchedEffect(selectedCategory) {
@@ -244,29 +281,14 @@ fun SettingsPanel(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        val dialogModifier = if (isMobile) {
-            Modifier
-                .fillMaxSize()
-                .background(colors.surface)
-                .safeDrawingPadding()
-        } else {
-            Modifier
-                .safeDrawingPadding()
-                .padding(spacing.lg)
-                .widthIn(min = sizes.dialogMaxWidth, max = sizes.searchPanelWidth)
-                .heightIn(min = sizes.dialogMaxListHeight, max = sizes.pickerMaxWidth)
-                .verseGlassSurface(
-                    shape = shapes.large,
-                    elevated = true,
-                    heavy = true,
-                    elevation = VerseTheme.elevation.dialog,
-                )
-        }
-
-        Box(
-            modifier = dialogModifier.then(keyCaptureModifier),
-        ) {
-            if (isMobile) {
+        if (isMobile) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.surface)
+                    .safeDrawingPadding()
+                    .then(keyCaptureModifier),
+            ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     MobileSettingsHeader(onClose = onDismiss)
                     MobileCategoryBar(
@@ -326,72 +348,127 @@ fun SettingsPanel(
                         )
                     }
                 }
-            } else {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    DesktopCategorySidebar(
-                        selected = selectedCategory,
-                        onSelect = { selectedCategory = it },
-                    )
-                    VerseDivider(vertical = true)
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        SettingsDialogHeader(
-                            title = selectedCategory.label,
-                            onClose = onDismiss,
-                        )
-                        VerseDivider()
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(contentScrollState)
-                                    .padding(horizontal = spacing.xl, vertical = spacing.lg),
-                                verticalArrangement = Arrangement.spacedBy(spacing.lg),
-                            ) {
-                                SettingsCategoryContent(
-                                    category = selectedCategory,
-                                    settings = settings,
-                                    activeTheme = activeTheme,
-                                    liquidGlassSupport = liquidGlassSupport,
-                                    availableCommands = availableCommands,
-                                    sortOrder = sortOrder,
-                                    followEnabled = followEnabled,
-                                    isMobile = false,
-                                    keybindingQuery = keybindingQuery,
-                                    onKeybindingQueryChange = {
-                                        recording = null
-                                        keybindingQuery = it
-                                    },
-                                    recording = recording,
-                                    overrides = overrides,
-                                    effectiveBinding = effectiveBinding,
-                                    onSettingsChange = onSettingsChange,
-                                    onSortOrderChange = onSortOrderChange,
-                                    onToggleFollow = onToggleFollow,
-                                    onStartRecording = { recording = it },
-                                    onClearBinding = ::clearBinding,
-                                    onResetBinding = { command ->
-                                        onSettingsChange { current ->
-                                            current.copy(
-                                                keyBindingOverrides = current.keyBindingOverrides - command.id.value,
-                                            )
-                                        }
-                                    },
-                                    onResetAllBindings = {
-                                        recording = null
-                                        onSettingsChange { it.copy(keyBindingOverrides = emptyMap()) }
-                                    },
-                                    onAddSpace = onAddSpace,
-                                    onCloseSpace = onCloseSpace,
-                                    onChangeJournalFolder = onChangeJournalFolder,
+            }
+        } else {
+            var dragOffset by remember { mutableStateOf(Offset.Zero) }
+            var panelSize by remember { mutableStateOf(IntSize.Zero) }
+            val latestOnDismiss by rememberUpdatedState(onDismiss)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures { latestOnDismiss() }
+                    },
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(spacing.lg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val containerSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+                    val clampedOffset = clampSettingsPanelOffset(dragOffset, containerSize, panelSize)
+                    val onDragBy: (Offset) -> Unit = { delta ->
+                        val base = clampSettingsPanelOffset(dragOffset, containerSize, panelSize)
+                        dragOffset = clampSettingsPanelOffset(base + delta, containerSize, panelSize)
+                    }
+                    val onResetPosition: () -> Unit = { dragOffset = Offset.Zero }
+
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = clampedOffset.x.roundToInt(),
+                                    y = clampedOffset.y.roundToInt(),
                                 )
                             }
-                            VerseVerticalScrollbar(
-                                scrollState = contentScrollState,
-                                modifier = Modifier.align(Alignment.CenterEnd),
+                            .onSizeChanged { panelSize = it }
+                            .widthIn(min = sizes.dialogMaxWidth, max = sizes.searchPanelWidth)
+                            .heightIn(min = sizes.dialogMaxListHeight, max = sizes.pickerMaxWidth)
+                            .verseGlassSurface(
+                                shape = shapes.large,
+                                elevated = true,
+                                heavy = true,
+                                elevation = VerseTheme.elevation.dialog,
                             )
+                            .pointerInput(Unit) {
+                                detectTapGestures { }
+                            }
+                            .then(keyCaptureModifier),
+                    ) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            DesktopCategorySidebar(
+                                selected = selectedCategory,
+                                onSelect = { selectedCategory = it },
+                                onDrag = onDragBy,
+                                onResetPosition = onResetPosition,
+                            )
+                            VerseDivider(vertical = true)
+                            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                SettingsDialogHeader(
+                                    title = selectedCategory.label,
+                                    onClose = onDismiss,
+                                    onDrag = onDragBy,
+                                    onResetPosition = onResetPosition,
+                                )
+                                VerseDivider()
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(contentScrollState)
+                                            .padding(horizontal = spacing.xl, vertical = spacing.lg),
+                                        verticalArrangement = Arrangement.spacedBy(spacing.lg),
+                                    ) {
+                                        SettingsCategoryContent(
+                                            category = selectedCategory,
+                                            settings = settings,
+                                            activeTheme = activeTheme,
+                                            liquidGlassSupport = liquidGlassSupport,
+                                            availableCommands = availableCommands,
+                                            sortOrder = sortOrder,
+                                            followEnabled = followEnabled,
+                                            isMobile = false,
+                                            keybindingQuery = keybindingQuery,
+                                            onKeybindingQueryChange = {
+                                                recording = null
+                                                keybindingQuery = it
+                                            },
+                                            recording = recording,
+                                            overrides = overrides,
+                                            effectiveBinding = effectiveBinding,
+                                            onSettingsChange = onSettingsChange,
+                                            onSortOrderChange = onSortOrderChange,
+                                            onToggleFollow = onToggleFollow,
+                                            onStartRecording = { recording = it },
+                                            onClearBinding = ::clearBinding,
+                                            onResetBinding = { command ->
+                                                onSettingsChange { current ->
+                                                    current.copy(
+                                                        keyBindingOverrides = current.keyBindingOverrides - command.id.value,
+                                                    )
+                                                }
+                                            },
+                                            onResetAllBindings = {
+                                                recording = null
+                                                onSettingsChange { it.copy(keyBindingOverrides = emptyMap()) }
+                                            },
+                                            onAddSpace = onAddSpace,
+                                            onCloseSpace = onCloseSpace,
+                                            onChangeJournalFolder = onChangeJournalFolder,
+                                        )
+                                    }
+                                    VerseVerticalScrollbar(
+                                        scrollState = contentScrollState,
+                                        modifier = Modifier.align(Alignment.CenterEnd),
+                                    )
+                                }
+                                VerseDivider()
+                                SettingsDialogFooter(onDismiss = onDismiss)
+                            }
                         }
-                        VerseDivider()
-                        SettingsDialogFooter(onDismiss = onDismiss)
                     }
                 }
             }
@@ -400,9 +477,31 @@ fun SettingsPanel(
 }
 
 @Composable
+private fun Modifier.settingsDragHandle(
+    onDrag: (Offset) -> Unit,
+    onDoubleTap: () -> Unit,
+): Modifier {
+    val latestOnDrag by rememberUpdatedState(onDrag)
+    val latestOnDoubleTap by rememberUpdatedState(onDoubleTap)
+    return this
+        .pointerHoverIcon(MovePointerIcon)
+        .pointerInput(Unit) {
+            detectDragGestures { change, dragAmount ->
+                change.consume()
+                latestOnDrag(dragAmount)
+            }
+        }
+        .pointerInput(Unit) {
+            detectTapGestures(onDoubleTap = { latestOnDoubleTap() })
+        }
+}
+
+@Composable
 private fun DesktopCategorySidebar(
     selected: SettingsCategory,
     onSelect: (SettingsCategory) -> Unit,
+    onDrag: (Offset) -> Unit,
+    onResetPosition: () -> Unit,
 ) {
     val colors = VerseTheme.colors
     val sizes = VerseTheme.sizes
@@ -415,12 +514,18 @@ private fun DesktopCategorySidebar(
             .padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        VerseText(
-            text = "Settings",
-            modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xs),
-            style = VerseTheme.typography.uiTitle,
-            color = colors.textPrimary,
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .settingsDragHandle(onDrag = onDrag, onDoubleTap = onResetPosition)
+                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+        ) {
+            VerseText(
+                text = "Settings",
+                style = VerseTheme.typography.uiTitle,
+                color = colors.textPrimary,
+            )
+        }
         Spacer(modifier = Modifier.height(spacing.xs))
         SettingsCategory.entries.forEach { category ->
             SidebarCategoryItem(
@@ -605,11 +710,14 @@ private fun MobileCategoryBar(
 private fun SettingsDialogHeader(
     title: String,
     onClose: () -> Unit,
+    onDrag: (Offset) -> Unit,
+    onResetPosition: () -> Unit,
 ) {
     val spacing = VerseTheme.spacing
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsDragHandle(onDrag = onDrag, onDoubleTap = onResetPosition)
             .padding(horizontal = spacing.xl, vertical = spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -624,6 +732,7 @@ private fun SettingsDialogHeader(
             icon = VerseIcons.Close,
             contentDescription = "Close settings",
             onClick = onClose,
+            modifier = Modifier.pointerHoverIcon(PointerIcon.Default),
             iconSize = VerseTheme.sizes.iconSmall,
         )
     }
@@ -766,6 +875,18 @@ private fun AppearanceSettings(
     VerseDivider()
 
     SettingsGroup(title = "Typography & chrome") {
+        FontPickerSection(
+            label = "App font",
+            description = "Interface, sidebar, and menus",
+            selected = settings.appFont,
+            onSelect = { font -> onSettingsChange { it.copy(appFont = font) } },
+        )
+        FontPickerSection(
+            label = "Document font",
+            description = "Note title, body, and headings",
+            selected = settings.documentFont,
+            onSelect = { font -> onSettingsChange { it.copy(documentFont = font) } },
+        )
         FontSizeRow(
             value = settings.editorFontSize,
             onAdjust = { delta ->
@@ -1287,6 +1408,156 @@ private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
             color = VerseTheme.colors.textMuted,
         )
         content()
+    }
+}
+
+@Composable
+private fun FontPickerSection(
+    label: String,
+    description: String,
+    selected: VerseFont,
+    onSelect: (VerseFont) -> Unit,
+) {
+    val spacing = VerseTheme.spacing
+    val colors = VerseTheme.colors
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+            VerseText(
+                text = label,
+                style = VerseTheme.typography.uiBody,
+                color = colors.textPrimary,
+            )
+            VerseText(
+                text = description,
+                style = VerseTheme.typography.uiSmall,
+                color = colors.textMuted,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            VerseFont.entries.forEach { font ->
+                FontOptionCard(
+                    font = font,
+                    groupLabel = label,
+                    selected = font == selected,
+                    onClick = { onSelect(font) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FontOptionCard(
+    font: VerseFont,
+    groupLabel: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val colors = VerseTheme.colors
+    val sizes = VerseTheme.sizes
+    val spacing = VerseTheme.spacing
+    val shapes = VerseTheme.shapes
+    val motion = VerseTheme.motion
+    val fontFamily = rememberVerseFontFamily(font)
+
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            selected -> colors.accent
+            hovered -> colors.borderStrong
+            else -> colors.border
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val cardBackground by animateColorAsState(
+        targetValue = when {
+            pressed -> colors.surfaceSelected
+            selected -> colors.accentSubtle
+            hovered -> colors.surfaceHover
+            else -> colors.surface
+        },
+        animationSpec = tween(motion.fastMillis),
+    )
+    val badgeBackground by animateColorAsState(
+        targetValue = if (selected) colors.accent else colors.accent.copy(alpha = 0f),
+        animationSpec = tween(motion.fastMillis),
+    )
+    val badgeTint by animateColorAsState(
+        targetValue = if (selected) colors.textOnAccent else colors.textOnAccent.copy(alpha = 0f),
+        animationSpec = tween(motion.fastMillis),
+    )
+
+    Column(
+        modifier = modifier
+            .clip(shapes.medium)
+            .background(cardBackground, shapes.medium)
+            .border(sizes.borderWidth, borderColor, shapes.medium)
+            .hoverable(interactionSource)
+            .semantics(mergeDescendants = true) {
+                this.selected = selected
+                contentDescription = "$groupLabel: ${font.label}"
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(horizontal = spacing.sm, vertical = spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            VerseText(
+                text = "Ag",
+                style = VerseTheme.typography.brandTitle.copy(fontFamily = fontFamily),
+                color = if (selected) colors.textPrimary else colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                modifier = Modifier
+                    .size(sizes.iconSmall + spacing.xs)
+                    .background(badgeBackground, shapes.round),
+                contentAlignment = Alignment.Center,
+            ) {
+                VerseIcon(
+                    icon = VerseIcons.Check,
+                    contentDescription = null,
+                    tint = badgeTint,
+                    size = sizes.iconSmall - spacing.xxs,
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+            VerseText(
+                text = font.label,
+                style = VerseTheme.typography.uiLabel,
+                color = if (selected) colors.textPrimary else colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            VerseText(
+                text = font.subtitle,
+                style = VerseTheme.typography.uiSmall,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -24,6 +25,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import java.awt.Cursor
+import java.awt.event.MouseEvent
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.channels.Channel
@@ -34,9 +36,29 @@ import kotlinx.coroutines.launch
 private const val AutoScrollFrameMillis = 16L
 private const val AutoScrollMaxSpeedPxPerSecond = 1200f
 private const val AutoScrollIndicatorAlpha = 0.94f
+private const val AwtMouseButtonBack = 4
+private const val AwtMouseButtonForward = 5
+
+internal enum class MouseNavigationAction {
+    Back,
+    Forward,
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun mouseNavigationActionFor(
+    button: PointerButton?,
+    awtButton: Int?,
+): MouseNavigationAction? = when {
+    button == PointerButton.Back || awtButton == AwtMouseButtonBack -> MouseNavigationAction.Back
+    button == PointerButton.Forward || awtButton == AwtMouseButtonForward -> MouseNavigationAction.Forward
+    else -> null
+}
 
 actual val HorizontalResizePointerIcon: PointerIcon =
     PointerIcon(Cursor(Cursor.E_RESIZE_CURSOR))
+
+actual val MovePointerIcon: PointerIcon =
+    PointerIcon(Cursor(Cursor.MOVE_CURSOR))
 
 @OptIn(ExperimentalComposeUiApi::class)
 actual fun Modifier.onSecondaryClick(key: Any?, onClick: (Offset) -> Unit): Modifier =
@@ -84,6 +106,32 @@ actual fun Modifier.onTertiaryClick(key: Any?, onClick: () -> Unit): Modifier =
                 ) {
                     event.changes.forEach { it.consume() }
                     onClick()
+                }
+            }
+        }
+    }
+
+@OptIn(ExperimentalComposeUiApi::class)
+actual fun Modifier.onMouseNavigationButtons(onBack: () -> Unit, onForward: () -> Unit): Modifier =
+    pointerInput(onBack, onForward) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press) {
+                    val awtButton = (event.awtEventOrNull as? MouseEvent)?.button
+                    when (mouseNavigationActionFor(event.button, awtButton)) {
+                        MouseNavigationAction.Back -> {
+                            event.changes.forEach { it.consume() }
+                            onBack()
+                        }
+
+                        MouseNavigationAction.Forward -> {
+                            event.changes.forEach { it.consume() }
+                            onForward()
+                        }
+
+                        null -> Unit
+                    }
                 }
             }
         }

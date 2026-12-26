@@ -30,6 +30,7 @@ kotlin {
         namespace = "com.github.adibfara.verse.shared"
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
+        androidResources.enable = true
 
         compilerOptions {
             jvmTarget = JvmTarget.JVM_11
@@ -59,6 +60,7 @@ kotlin {
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
             implementation(libs.compose.ui)
+            implementation(libs.compose.components.resources)
             implementation(libs.androidx.lifecycle.viewmodel)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
@@ -91,4 +93,8 @@ tasks.register<Test>("uiTest") {
     systemProperty("verse.uiCapturesDir", layout.buildDirectory.dir("ui-captures").get().asFile.absolutePath)
     systemProperty("java.awt.headless", "true")
     outputs.upToDateWhen { false }
+}
+
+compose.resources {
+    packageOfResClass = "com.github.adibfara.verse.resources"
 }

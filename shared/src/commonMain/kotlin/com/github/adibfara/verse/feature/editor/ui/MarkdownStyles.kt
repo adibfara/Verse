@@ -5,7 +5,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
@@ -57,14 +56,14 @@ class MarkdownStyles(
         )
 
         StyleKind.InlineCode -> SpanStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = typography.editorCode.fontFamily,
             fontWeight = FontWeight.Normal,
             fontSize = typography.editorCode.fontSize,
             color = colors.codeText,
         )
 
         StyleKind.CodeBlock -> SpanStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = typography.editorCode.fontFamily,
             fontSize = typography.editorCode.fontSize,
             color = colors.codeText,
         )
@@ -88,35 +87,35 @@ class MarkdownStyles(
         )
 
         StyleKind.Table -> SpanStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = typography.editorCode.fontFamily,
             color = colors.textPrimary,
         )
 
         StyleKind.TableHeader -> SpanStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = typography.editorCode.fontFamily,
             fontWeight = FontWeight.Bold,
             color = colors.textPrimary,
         )
 
         StyleKind.CodeKeyword -> SpanStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = typography.editorCode.fontFamily,
             color = colors.codeKeyword,
             fontWeight = FontWeight.Medium,
         )
 
         StyleKind.CodeString -> SpanStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = typography.editorCode.fontFamily,
             color = colors.codeString,
         )
 
         StyleKind.CodeComment -> SpanStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = typography.editorCode.fontFamily,
             color = colors.codeComment,
             fontStyle = FontStyle.Italic,
         )
 
         StyleKind.CodeNumber -> SpanStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = typography.editorCode.fontFamily,
             color = colors.codeNumber,
         )
 
@@ -144,7 +143,7 @@ class MarkdownStyles(
         )
 
         StyleKind.KeyboardKey -> SpanStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = typography.editorCode.fontFamily,
             fontSize = typography.editorCode.fontSize,
             color = colors.textPrimary,
         )
@@ -186,7 +185,7 @@ class MarkdownStyles(
     }
 
     fun inlineCodeInHeadingSpan(level: Int): SpanStyle = SpanStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = typography.editorCode.fontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = typography.headingFor(level).fontSize * 0.85f,
         color = colors.codeText,

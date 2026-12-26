@@ -738,6 +738,7 @@ class ExplorerViewModel(
     private fun activate(node: FileNode) {
         if (node.path.isRoot) return
         if (node.isDirectory) {
+            mutableState.value = mutableState.value.copy(selectedPath = node.path, autoRevealSelection = false)
             toggleFolder(node.path)
             return
         }
@@ -755,6 +756,7 @@ class ExplorerViewModel(
     private fun openInNewTab(node: FileNode) {
         if (node.path.isRoot) return
         if (node.isDirectory) {
+            mutableState.value = mutableState.value.copy(selectedPath = node.path, autoRevealSelection = false)
             toggleFolder(node.path)
             return
         }

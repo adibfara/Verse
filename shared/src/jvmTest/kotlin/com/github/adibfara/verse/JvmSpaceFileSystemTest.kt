@@ -204,6 +204,20 @@ class JvmSpaceFileSystemTest {
     }
 
     @Test
+    fun existsReturnsFalseForEscapingAndAbsolutePaths() = runBlocking {
+        val root = Files.createTempDirectory("verse-exists-test-")
+        val fs = JvmSpaceFileSystem(root)
+        val note = FilePath("note.md")
+        fs.writeText(note, "hello")
+
+        assertTrue(fs.exists(note))
+        assertFalse(fs.exists(FilePath("../escape.png")))
+        assertFalse(fs.exists(FilePath("G:\\Projects\\Kotlin\\MDs\\plan\\Plan.assets\\image.png")))
+        assertFalse(fs.exists(FilePath("/etc/passwd")))
+        assertFalse(fs.exists(FilePath("notes/../../outside.md")))
+    }
+
+    @Test
     fun locationResolverHandlesMemoryUriSafely() {
         val resolver = createLocationResolver()
         assertEquals("space", resolver.nameOf("memory://space"))

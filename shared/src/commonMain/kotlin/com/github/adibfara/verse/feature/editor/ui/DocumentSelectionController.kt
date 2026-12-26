@@ -364,14 +364,23 @@ fun Modifier.documentDragSelection(
                             anchorCandidate = hit
                             promoted = false
                             dragId = pressed.id
-                            if (hit != null && !shiftPressed) {
+                            if (!shiftPressed && !registry.isExcluded(coords, pressed.position)) {
                                 currentOnSelectionChange(null)
                             }
                         }
                         PointerEventType.Move -> {
                             val anchor = anchorCandidate ?: continue
                             val moving = change ?: event.changes.firstOrNull() ?: continue
-                            if (!event.buttons.isPrimaryPressed && !promoted) continue
+                            if (!event.buttons.isPrimaryPressed) {
+                                val settled = currentSelectionState()
+                                if (settled != null && !settled.isCrossUnit) {
+                                    currentOnSelectionChange(null)
+                                }
+                                anchorCandidate = null
+                                promoted = false
+                                dragId = null
+                                continue
+                            }
                             val coords = container ?: continue
                             val hit = registry.hitTest(coords, moving.position, exactOnly = false) ?: continue
                             if (!promoted && sameUnit(anchor, hit)) continue

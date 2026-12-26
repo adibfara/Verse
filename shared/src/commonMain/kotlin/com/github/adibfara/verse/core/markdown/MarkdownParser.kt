@@ -32,6 +32,7 @@ class MarkdownParser {
         val detailsExcluded = detailsScan.blocks.map { it.range }
         val blockAndDetailsExcluded = normalizeRanges(blockProtected + detailsExcluded, text.length)
         val htmlWrappers = findHtmlBlockWrappers(text, blockAndDetailsExcluded)
+        val alignedLines = findAlignedLines(text, blockAndDetailsExcluded, htmlWrappers.markers)
         val codeExcluded = normalizeRanges(
             collector.codeBlockRanges +
                 collector.codeSpanRanges +
@@ -171,6 +172,7 @@ class MarkdownParser {
                         htmlComments.markers +
                         detailsScan.markers +
                         htmlWrappers.markers +
+                        alignedLines.markers +
                         angleBracketLinks.markers +
                         wikiLinks.markers +
                         obsidianImages.markers +
@@ -249,6 +251,7 @@ class MarkdownParser {
             detailsBlocks = detailsScan.blocks,
             abbreviations = abbreviationMatches.abbreviations,
             softBreakNewlines = softBreakNewlines,
+            alignments = alignedLines.alignments,
         )
     }
 }
@@ -318,10 +321,6 @@ private fun repairSetextNode(
     val rawContentText = content.textIn(source)
     val hasTrailingCarriageReturn = rawContentText.endsWith('\r')
     val contentText = if (hasTrailingCarriageReturn) rawContentText.dropLast(1) else rawContentText
-    if (contentText.any { it == '\n' || it == '\r' }) return null
-    if (!isAtxHeadingLine(contentText)) return null
-    val heading = parseFragmentNodes(contentText, flavour).singleOrNull() ?: return null
-    if (heading.type !in AtxHeadingTypes) return null
     val underlineLineStart = lineStartFrom(source, node.endOffset)
     if (underlineLineStart >= node.endOffset) return null
     val firstLineStart = lineStartFrom(source, content.startOffset)
@@ -332,8 +331,21 @@ private fun repairSetextNode(
         underlineLineStart
     }
     val underlineText = source.substring(underlineContentStart, node.endOffset)
+    val repairAsEmptyBullet = node.type == MarkdownElementTypes.SETEXT_2 && isEmptyBulletLine(underlineText)
+    val contentNodes = if (repairAsEmptyBullet) {
+        parseFragmentNodes(contentText, flavour)
+    } else {
+        if (contentText.any { it == '\n' || it == '\r' }) return null
+        if (!isAtxHeadingLine(contentText)) return null
+        val heading = parseFragmentNodes(contentText, flavour).singleOrNull() ?: return null
+        if (heading.type !in AtxHeadingTypes) return null
+        listOf(heading)
+    }
+    if (contentNodes.isEmpty()) return null
     val result = mutableListOf<ASTNode>()
-    result.add(shiftNode(heading, content.startOffset))
+    contentNodes.forEach { fragment ->
+        result.add(shiftNode(fragment, content.startOffset))
+    }
     if (hasTrailingCarriageReturn) {
         result.add(LeafASTNode(MarkdownTokenTypes.EOL, content.endOffset - 1, content.endOffset))
     }
@@ -343,10 +355,35 @@ private fun repairSetextNode(
     if (underlineContentStart > underlineLineStart) {
         result.add(LeafASTNode(MarkdownTokenTypes.WHITE_SPACE, underlineLineStart, underlineContentStart))
     }
-    parseFragmentNodes(underlineText, flavour).forEach { fragment ->
-        result.add(shiftNode(fragment, underlineContentStart))
+    if (repairAsEmptyBullet) {
+        val bulletStart = skipSpacesFrom(source, underlineContentStart).coerceAtMost(node.endOffset)
+        if (bulletStart > underlineContentStart) {
+            result.add(LeafASTNode(MarkdownTokenTypes.WHITE_SPACE, underlineContentStart, bulletStart))
+        }
+        val bulletText = source.substring(bulletStart, node.endOffset)
+        parseFragmentNodes(bulletText, flavour).forEach { fragment ->
+            result.add(shiftNode(fragment, bulletStart))
+        }
+    } else {
+        parseFragmentNodes(underlineText, flavour).forEach { fragment ->
+            result.add(shiftNode(fragment, underlineContentStart))
+        }
     }
     return result
+}
+
+private fun isEmptyBulletLine(line: String): Boolean {
+    val trimmed = if (line.endsWith('\r')) line.dropLast(1) else line
+    var index = 0
+    while (index < trimmed.length && (trimmed[index] == ' ' || trimmed[index] == '\t')) index++
+    if (index >= trimmed.length || trimmed[index] != '-') return false
+    index++
+    if (index >= trimmed.length || trimmed[index] != ' ') return false
+    while (index < trimmed.length) {
+        if (trimmed[index] != ' ' && trimmed[index] != '\t') return false
+        index++
+    }
+    return true
 }
 
 private fun isAtxHeadingLine(line: String): Boolean {
@@ -1251,6 +1288,23 @@ private fun nonSpaceEndFrom(text: String, start: Int, limit: Int): Int {
     var index = start.coerceIn(0, limit)
     while (index < limit && text[index] != ' ' && text[index] != '\t') index++
     return index
+}
+
+private fun listMarkerHasFollowingSpace(text: String, range: MdRange): Boolean {
+    val markerStart = skipSpacesFrom(text, range.start)
+    if (markerStart >= text.length) return false
+    val markerEnd = when (text[markerStart]) {
+        '-', '*', '+' -> markerStart + 1
+        else -> {
+            var index = markerStart
+            while (index < text.length && text[index].isDigit()) index++
+            if (index == markerStart || index >= text.length) return false
+            if (text[index] != '.' && text[index] != ')') return false
+            index + 1
+        }
+    }
+    val next = text.getOrNull(markerEnd) ?: return false
+    return next == ' ' || next == '\t'
 }
 
 private fun lineEndFrom(text: String, start: Int): Int {
@@ -2475,7 +2529,9 @@ private class StyleCollector(
 
             MarkdownTokenTypes.LIST_BULLET,
             MarkdownTokenTypes.LIST_NUMBER,
-            -> styles.add(StyledRange(node.range(), StyleKind.ListMarker))
+            -> if (listMarkerHasFollowingSpace(source, node.range())) {
+                styles.add(StyledRange(node.range(), StyleKind.ListMarker))
+            }
 
             else -> Unit
         }
@@ -3219,6 +3275,94 @@ private val BlockWrapperTags = setOf(
 
 private data class HtmlWrapperResult(val markers: List<MdRange>)
 
+private data class AlignedLineResult(
+    val alignments: List<MdAlignedLine>,
+    val markers: List<MdRange>,
+)
+
+private val AlignOpenTagRegex = Regex(
+    """^(\s*)<(div|p)\s+align\s*=\s*["']?(left|center|right|justify)["']?\s*>""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun parseTextAlignment(value: String): TextAlignment? = when (value.lowercase()) {
+    "left" -> TextAlignment.Left
+    "center" -> TextAlignment.Center
+    "right" -> TextAlignment.Right
+    "justify" -> TextAlignment.Justify
+    else -> null
+}
+
+private fun findAlignedLines(
+    text: String,
+    excluded: List<MdRange>,
+    wrapperMarkers: List<MdRange>,
+): AlignedLineResult {
+    val alignments = mutableListOf<MdAlignedLine>()
+    val markers = mutableListOf<MdRange>()
+    val length = text.length
+    var lineStart = 0
+    var excludedIndex = 0
+    var openTagName: String? = null
+    var openAlignment: TextAlignment? = null
+    var openLineStart = 0
+    while (lineStart < length) {
+        val lineEnd = lineEndFrom(text, lineStart)
+        while (excludedIndex < excluded.size && excluded[excludedIndex].end <= lineStart) {
+            excludedIndex++
+        }
+        val lineRange = MdRange(lineStart, lineEnd)
+        if (overlapsSorted(lineRange, excluded, excludedIndex)) {
+            openTagName = null
+            openAlignment = null
+            lineStart = lineEnd + 1
+            continue
+        }
+        val lineText = text.substring(lineStart, lineEnd)
+        if (openTagName != null && openAlignment != null) {
+            val closeRegex = Regex("""</\s*$openTagName\s*>\s*$""", RegexOption.IGNORE_CASE)
+            val closeMatch = closeRegex.find(lineText)
+            if (closeMatch != null) {
+                val closeRange = MdRange(lineStart + closeMatch.range.first, lineStart + closeMatch.range.last + 1)
+                if (wrapperMarkers.none { it.overlaps(closeRange) }) {
+                    markers.add(closeRange)
+                }
+                alignments.add(MdAlignedLine(MdRange(openLineStart, lineEnd), openAlignment))
+                openTagName = null
+                openAlignment = null
+            }
+            lineStart = lineEnd + 1
+            continue
+        }
+        val openMatch = AlignOpenTagRegex.find(lineText)
+        if (openMatch != null) {
+            val indent = openMatch.groupValues[1].length
+            val tagName = openMatch.groupValues[2].lowercase()
+            val alignment = parseTextAlignment(openMatch.groupValues[3])
+            if (alignment != null) {
+                val openEnd = lineStart + openMatch.range.last + 1
+                val openRange = MdRange(lineStart + indent, openEnd)
+                val closeRegex = Regex("""</\s*$tagName\s*>\s*$""", RegexOption.IGNORE_CASE)
+                val rest = lineText.substring(openMatch.range.last + 1)
+                val closeMatch = closeRegex.find(rest)
+                if (closeMatch != null) {
+                    val closeRange = MdRange(openEnd + closeMatch.range.first, openEnd + closeMatch.range.last + 1)
+                    if (wrapperMarkers.none { it.overlaps(openRange) }) markers.add(openRange)
+                    if (wrapperMarkers.none { it.overlaps(closeRange) }) markers.add(closeRange)
+                    alignments.add(MdAlignedLine(lineRange, alignment))
+                } else {
+                    if (wrapperMarkers.none { it.overlaps(openRange) }) markers.add(openRange)
+                    openTagName = tagName
+                    openAlignment = alignment
+                    openLineStart = lineStart
+                }
+            }
+        }
+        lineStart = lineEnd + 1
+    }
+    return AlignedLineResult(alignments = alignments, markers = markers)
+}
+
 private fun findHtmlBlockWrappers(text: String, excluded: List<MdRange>): HtmlWrapperResult {
     val markers = mutableListOf<MdRange>()
     val length = text.length
@@ -3244,6 +3388,7 @@ private fun findHtmlBlockWrappers(text: String, excluded: List<MdRange>): HtmlWr
 private fun isStandaloneWrapperTag(trimmed: String): Boolean {
     if (!trimmed.startsWith('<') || !trimmed.endsWith('>') || trimmed.length < 3) return false
     val body = trimmed.substring(1, trimmed.length - 1).trim()
+    if ('>' in body || '<' in body) return false
     val nameStart = if (body.startsWith('/')) 1 else 0
     if (nameStart >= body.length || !body[nameStart].isLetter()) return false
     var nameEnd = nameStart + 1

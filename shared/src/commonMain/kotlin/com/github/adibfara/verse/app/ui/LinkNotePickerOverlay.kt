@@ -114,7 +114,8 @@ fun LinkNotePickerOverlay(
 
     LaunchedEffect(Unit) {
         entered = true
-        focusRequester.requestFocus()
+        androidx.compose.runtime.withFrameNanos {}
+        runCatching { focusRequester.requestFocus() }
     }
 
     val enterAlpha by animateFloatAsState(

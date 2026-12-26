@@ -119,7 +119,10 @@ fun SearchOverlay(
         animationSpec = tween(motion.standardMillis, easing = FastOutSlowInEasing),
     )
 
-    LaunchedEffect(mode) { focusRequester.requestFocus() }
+    LaunchedEffect(mode) {
+        androidx.compose.runtime.withFrameNanos {}
+        runCatching { focusRequester.requestFocus() }
+    }
     LaunchedEffect(state.selectedIndex) {
         if (state.results.isNotEmpty() && state.selectedIndex in state.results.indices) {
             listState.animateScrollToItem(state.selectedIndex)

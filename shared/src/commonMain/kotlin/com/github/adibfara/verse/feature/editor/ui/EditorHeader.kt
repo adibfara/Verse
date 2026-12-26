@@ -613,6 +613,7 @@ private fun TitleIcon(
     )
     Box(
         modifier = modifier
+            .testTag(VerseTestTags.EditorTitleIcon)
             .background(iconBg, shapes.medium)
             .hoverable(iconInteraction)
             .then(
@@ -713,7 +714,8 @@ private fun EditableTitle(
     LaunchedEffect(focusRequestId) {
         if (focusRequestId == null || readOnly) return@LaunchedEffect
         value = value.copy(selection = TextRange(value.text.length))
-        focusRequester.requestFocus()
+        androidx.compose.runtime.withFrameNanos {}
+        runCatching { focusRequester.requestFocus() }
     }
 
     BasicTextField(

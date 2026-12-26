@@ -24,6 +24,8 @@ sealed interface FormatAction {
 
     data class SetLineMarker(val kind: LineMarkerKind) : FormatAction
 
+    data class SetAlignment(val alignment: TextAlignment) : FormatAction
+
     data class ToggleLink(val range: MdRange) : FormatAction
 
     data class UpdateLink(val range: MdRange, val label: String, val target: String) : FormatAction
@@ -97,6 +99,7 @@ fun applyFormatAction(text: String, selection: MdRange, action: FormatAction): T
         is FormatAction.ToggleInline -> inlineSplices(text, action.range, action.format)
         is FormatAction.SetHeading -> headingSplices(text, action.offset, action.level)
         is FormatAction.SetLineMarker -> lineMarkerSplices(text, selection, action.kind)
+        is FormatAction.SetAlignment -> alignmentSplices(text, selection, action.alignment)
         is FormatAction.Indent -> indentSplices(text, selection, action.outdent)
         is FormatAction.ToggleTaskAtCaret -> toggleTaskSplices(text, selection)
         is FormatAction.WrapSelection -> wrapSelectionSplices(text, selection, action.open, action.close)
@@ -541,6 +544,77 @@ private fun headingSplices(text: String, offset: Int, level: Int): List<Splice> 
     val target = if (level in 1..6 && currentLevel == level) 0 else level
     val prefix = if (target <= 0) "" else "#".repeat(target.coerceAtMost(6)) + " "
     return listOf(Splice(indentEnd, contentStart, prefix))
+}
+
+private val AlignmentOpenRegex = Regex(
+    """^<(div|p)\s+align\s*=\s*["']?(left|center|right|justify)["']?\s*>""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun alignmentOpenTag(alignment: TextAlignment): String =
+    "<div align=\"${alignment.name.lowercase()}\">"
+
+private fun matchAlignedWrapper(lineText: String): Triple<String, TextAlignment, IntRange>? {
+    val openMatch = AlignmentOpenRegex.find(lineText) ?: return null
+    val tagName = openMatch.groupValues[1].lowercase()
+    val alignment = when (openMatch.groupValues[2].lowercase()) {
+        "left" -> TextAlignment.Left
+        "center" -> TextAlignment.Center
+        "right" -> TextAlignment.Right
+        "justify" -> TextAlignment.Justify
+        else -> return null
+    }
+    val closeRegex = Regex("""</\s*$tagName\s*>$""", RegexOption.IGNORE_CASE)
+    val closeMatch = closeRegex.find(lineText, startIndex = openMatch.range.last + 1) ?: return null
+    return Triple(tagName, alignment, openMatch.range.last + 1..closeMatch.range.first)
+}
+
+fun alignmentAt(text: String, offset: Int): TextAlignment {
+    val line = lineRangeAt(text, offset.coerceIn(0, text.length))
+    val lineText = text.substring(line.start, line.end)
+    return matchAlignedWrapper(lineText)?.second ?: TextAlignment.Left
+}
+
+private fun alignmentSplices(
+    text: String,
+    selection: MdRange,
+    alignment: TextAlignment,
+): List<Splice> {
+    val lines = selectedLines(text, selection)
+    val targets = if (lines.size == 1) {
+        lines
+    } else {
+        lines.filter { !text.substring(it.start, it.end).isBlank() }.ifEmpty { listOf(lines.first()) }
+    }
+    return targets.flatMap { line ->
+        val lineText = text.substring(line.start, line.end)
+        val match = matchAlignedWrapper(lineText)
+        if (match != null) {
+            val innerRange = match.third
+            val openEnd = line.start + innerRange.first
+            val closeStart = line.start + innerRange.last
+            if (alignment == TextAlignment.Left) {
+                listOf(
+                    Splice(line.start, openEnd, ""),
+                    Splice(closeStart, line.end, ""),
+                )
+            } else {
+                listOf(
+                    Splice(line.start, openEnd, alignmentOpenTag(alignment)),
+                    Splice(closeStart, line.end, "</div>"),
+                )
+            }
+        } else {
+            if (alignment == TextAlignment.Left) {
+                emptyList()
+            } else {
+                listOf(
+                    Splice(line.start, line.start, alignmentOpenTag(alignment)),
+                    Splice(line.end, line.end, "</div>"),
+                )
+            }
+        }
+    }
 }
 
 private fun lineMarkerSplices(text: String, selection: MdRange, requested: LineMarkerKind): List<Splice> {

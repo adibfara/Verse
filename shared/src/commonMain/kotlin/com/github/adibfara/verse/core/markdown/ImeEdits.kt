@@ -42,7 +42,12 @@ fun imeBatchFixup(before: String, after: String, selection: MdRange): TextEdit? 
     val newline = insertedNewlineOffset(before, after)
     if (newline != null) {
         if (selection.start != selection.end) return null
-        val edit = continueListAfterNewline(after, newline, selection)
+        val actualNewline = if (selection.start in 1..after.length && after[selection.start - 1] == '\n') {
+            selection.start - 1
+        } else {
+            newline
+        }
+        val edit = continueListAfterNewline(after, actualNewline, selection)
         return edit.takeUnless { it.text == after }
     }
     return taskMarkerBackspaceEdit(before, after, selection)

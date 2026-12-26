@@ -8,6 +8,9 @@ Verse is an Obsidian-like markdown app built on Compose Multiplatform (Kotlin 2.
 
 ## Where to look first
 
+**Finding code:** this repo is indexed by SpannerCG — call `spannercg_explore` (MCP) or `spannercg explore "<symbols/question>"` (shell) before `Read`/`Grep`; it returns verbatim, line-numbered source plus call paths and blast radius in one call.
+Treat any code it returns as already read.
+
 Domain documentation lives on-demand under [`.docs/`](.docs/README.md) (instead of nested `AGENTS.md` files, so agents
 do not auto-load every package doc on every turn). Read **only** the doc(s) relevant to your task before grepping:
 
@@ -68,6 +71,7 @@ yourself. Handing verification to the user is the expected workflow here, not a 
 - Single `:shared` module organised by package (`core/*`, `feature/*`), not Gradle feature modules. Keep it that way.
 - UI is split into small composables; screens compose components, components take state + lambdas only.
 - **Zero hard-coded colors or dimensions outside `core/designsystem/theme`.** This is what makes new themes free. Use `VerseTheme.colors/typography/spacing/shapes/sizes`.
+- **Avoid content layout shift (CLS).** Hover, focus, selection, toggle, or state changes must never reflow or jump surrounding content. Use overlays/`Popup`s, reserved/fixed bounds, identical-width placeholders, and color/alpha/elevation transitions instead of conditionally inserting layout space or changing element sizes on interaction.
 
 ## Architecture
 
@@ -182,6 +186,9 @@ Desktop entry (`desktopApp/src/main/kotlin/.../main.kt`) owns window concerns: t
 - **`PointerButton` and `PointerEvent.button` are desktop-only** and will break the Android build. Use `Modifier.onSecondaryClick` / `onTertiaryClick` from `core/designsystem/component/PointerInteractions.kt` (right-click on desktop, long-press on Android).
 - The editor deliberately uses the **legacy** `BasicTextField(value: TextFieldValue, visualTransformation = …)`. It is the API that supports span styling *and* an `OffsetMapping` for hidden characters; the newer `TextFieldState` API does not. Re-verify before "modernising" it.
 - Writing Kotlin through bash heredocs in this environment **eats backslashes** — `'\n'` becomes a literal newline and produces "Incorrect character literal". Use the Write/Edit tools for Kotlin containing escapes.
+- **Always constrain `Popup` dropdown widths.** A `Popup` whose children use `fillMaxWidth()` without a bounded width (e.g., `widthIn(min = ..., max = ...).width(IntrinsicSize.Max)`) expands to the full window width on Desktop/Skiko.
+- **Guard `FocusRequester.requestFocus()` on mount.** Calling `requestFocus()` directly in `LaunchedEffect` before `Modifier.focusRequester(...)` attaches logs `FocusRelatedWarning: FocusRequester is not initialized`. Wait a frame (`withFrameNanos {}`) and wrap with `runCatching`.
+- **Avoid duplicate `contentDescription` on icon buttons.** When a button sets `semantics { contentDescription = ... }`, pass `contentDescription = null` to its inner `VerseIcon` so UI tests resolve to a single semantic node.
 - When screenshotting the running desktop app on Windows, the capturing process must call
   `SetProcessDpiAwarenessContext(-4)` first. Without it, a DPI-unaware capture silently returns a clipped, virtualised
   image and you will chase layout bugs that do not exist. (This is for captures the user asks for, not a verification

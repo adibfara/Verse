@@ -68,7 +68,8 @@ fun FindReplaceBar(
     val activeFocusRequester = findFocusRequester ?: internalFocusRequester
 
     LaunchedEffect(focusNonce) {
-        activeFocusRequester.requestFocus()
+        androidx.compose.runtime.withFrameNanos {}
+        runCatching { activeFocusRequester.requestFocus() }
     }
 
     Row(

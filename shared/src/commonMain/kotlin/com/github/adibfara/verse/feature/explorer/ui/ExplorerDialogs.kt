@@ -757,7 +757,10 @@ private fun FileIconSuggestionControl(
 @Composable
 private fun NewFolderDialog(dialog: ExplorerDialog.NewFolder, onEvent: (ExplorerEvent) -> Unit) {
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos {}
+        runCatching { focusRequester.requestFocus() }
+    }
     val colors = VerseTheme.colors
     val filteredParents = remember(dialog.parentQuery, dialog.availableParents) {
         filterFolderOptions(dialog.availableParents, dialog.parentQuery)

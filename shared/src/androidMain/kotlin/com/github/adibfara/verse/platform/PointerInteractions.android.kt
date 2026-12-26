@@ -11,6 +11,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 
 actual val HorizontalResizePointerIcon: PointerIcon = PointerIcon.Default
 
+actual val MovePointerIcon: PointerIcon = PointerIcon.Default
+
 actual fun Modifier.onSecondaryClick(key: Any?, onClick: (Offset) -> Unit): Modifier =
     pointerInput(key) {
         detectTapGestures(onLongPress = onClick)
@@ -20,6 +22,8 @@ actual fun Modifier.onBackgroundSecondaryClick(key: Any?, onClick: (Offset) -> U
     onSecondaryClick(key, onClick)
 
 actual fun Modifier.onTertiaryClick(key: Any?, onClick: () -> Unit): Modifier = this
+
+actual fun Modifier.onMouseNavigationButtons(onBack: () -> Unit, onForward: () -> Unit): Modifier = this
 
 @Composable
 actual fun Modifier.middleClickAutoScroll(

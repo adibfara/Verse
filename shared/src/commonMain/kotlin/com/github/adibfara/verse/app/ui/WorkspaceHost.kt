@@ -355,6 +355,14 @@ private fun decodePercentEncoded(input: String): String {
     return bytes.toByteArray().decodeToString()
 }
 
+private fun isAbsoluteExternalPath(path: String): Boolean {
+    if (path.startsWith('/') || path.startsWith('\\')) return true
+    return path.length >= 3 &&
+        path[0].isLetter() &&
+        path[1] == ':' &&
+        (path[2] == '\\' || path[2] == '/')
+}
+
 private suspend fun resolveSpacePath(
     fileSystem: SpaceFileSystem,
     activeFile: FilePath?,
@@ -362,18 +370,21 @@ private suspend fun resolveSpacePath(
     allowMarkdownExtension: Boolean,
 ): FilePath? {
     val cleaned = target.trim().substringBefore('#').removePrefix("./")
-    if (cleaned.isEmpty()) return null
-    val names = if (allowMarkdownExtension && !cleaned.endsWith(".md", ignoreCase = true)) {
-        listOf(cleaned, "$cleaned.md")
+    if (cleaned.isEmpty() || isAbsoluteExternalPath(cleaned)) return null
+    val normalizedTarget = cleaned.replace('\\', '/')
+    val names = if (allowMarkdownExtension && !normalizedTarget.endsWith(".md", ignoreCase = true)) {
+        listOf(normalizedTarget, "$normalizedTarget.md")
     } else {
-        listOf(cleaned)
+        listOf(normalizedTarget)
     }
     names.forEach { name ->
         val candidates = buildList {
             activeFile?.parent?.let { add(normalize(it.child(name))) }
             add(FilePath(name.trimStart('/')))
         }
-        candidates.firstOrNull { fileSystem.exists(it) }?.let { return it }
+        candidates.firstOrNull { candidate ->
+            runCatching { fileSystem.exists(candidate) }.getOrDefault(false)
+        }?.let { return it }
     }
     return null
 }

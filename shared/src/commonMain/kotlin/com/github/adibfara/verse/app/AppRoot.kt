@@ -170,6 +170,8 @@ fun AppRoot(
         spacing = if (isMobile) mobileSpacing() else VerseSpacing(),
         sizes = if (isMobile) mobileSizes() else VerseSizes(),
         liquidGlass = liquidGlassActive,
+        appFont = appState.settings.appFont,
+        documentFont = appState.settings.documentFont,
     ) {
         val windowShape = if (liquidGlassSupport.kind == GlassBackdropKind.WindowsAcrylic) {
             VerseTheme.shapes.windowWindows
@@ -429,7 +431,10 @@ private fun WorkspaceScreen(
         },
     )
 
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos {}
+        runCatching { focusRequester.requestFocus() }
+    }
 
     LaunchedEffect(registry, appState.settings.keyBindingOverrides) {
         registry.setOverrides(appState.settings.commandBindingOverrides)

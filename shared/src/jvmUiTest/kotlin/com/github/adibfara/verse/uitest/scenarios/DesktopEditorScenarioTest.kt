@@ -14,6 +14,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
 import com.github.adibfara.verse.core.model.EditorMode
+import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.uitest.ShellProfile
 import com.github.adibfara.verse.uitest.verseUiScenario
 import kotlin.math.abs
@@ -470,6 +471,126 @@ class DesktopEditorScenarioTest {
         assertTrue(
             selection.start != selection.end,
             "Dragging into the left content padding should keep a non-collapsed selection, got $selection",
+        )
+    }
+
+    @Test
+    fun desktopTitleIconStaysInsideEditorPaneWhenNarrow() = verseUiScenario(
+        name = "desktop-title-icon-narrow",
+        profile = ShellProfile.DesktopCompact,
+        configure = {
+            themeMode = ThemeMode.Light
+            editorMode = EditorMode.Preview
+            sidebarVisible = true
+            file(
+                "Next steps.md",
+                "# Plan\n\n## Improvements\n\n- Keep the file icon inside the editor pane\n",
+            )
+            openTabs = listOf("Next steps.md")
+            activeFile = "Next steps.md"
+        },
+    ) {
+        env.editorViewModel.onEvent(EditorEvent.SetIcon("footprints"))
+        settle(200L)
+        step("01-compact-default-sidebar")
+
+        val initialSidebarRight = env.workspaceViewModel.state.value.sidebarWidth + 6f
+        val initialIconBounds = uiTest.onNodeWithTag(VerseTestTags.EditorTitleIcon)
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertTrue(
+            initialIconBounds.left >= initialSidebarRight + 12f,
+            "Title icon should stay inside the editor pane, got left=${initialIconBounds.left} vs sidebarRight=$initialSidebarRight",
+        )
+
+        env.workspaceViewModel.resizeSidebar(140f)
+        settle(200L)
+        step("02-compact-wide-sidebar")
+
+        val wideSidebarRight = env.workspaceViewModel.state.value.sidebarWidth + 6f
+        val wideIconBounds = uiTest.onNodeWithTag(VerseTestTags.EditorTitleIcon)
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertTrue(
+            wideIconBounds.left >= wideSidebarRight + 12f,
+            "Title icon should stay inside the editor pane after widening sidebar, got left=${wideIconBounds.left} vs sidebarRight=$wideSidebarRight",
+        )
+    }
+
+    @Test
+    fun repeatedDesktopDragSelectionsStartAtNewPressPosition() = verseUiScenario(
+        name = "desktop-repeated-drag-selection",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Dark
+            editorMode = EditorMode.Preview
+            sidebarVisible = false
+            file(
+                "RepeatSelect.md",
+                "Header line\n\n\nAlpha beta gamma delta\n\n\nEpsilon zeta eta theta\n\n\nIota kappa lambda mu",
+            )
+            openTabs = listOf("RepeatSelect.md")
+            activeFile = "RepeatSelect.md"
+        },
+    ) {
+        val bodyNode = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        bodyNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+        val layout = layouts.first()
+
+        fun offsetCenter(charIndex: Int): Offset {
+            val box = layout.getBoundingBox(originalToTransformed(charIndex))
+            return Offset(
+                x = (box.left + box.right) / 2f,
+                y = (box.top + box.bottom) / 2f,
+            )
+        }
+
+        val firstStart = editorText.indexOf("Alpha")
+        val firstEnd = editorText.indexOf("gamma")
+        uiTest.onNodeWithTag(VerseTestTags.EditorBody).performMouseInput {
+            moveTo(offsetCenter(firstStart))
+            press()
+            advanceEventTime(4L)
+            moveTo(offsetCenter(firstEnd))
+            advanceEventTime(4L)
+            release()
+        }
+        settle(150L)
+        val selection1 = editorState.value.selection
+        assertTrue(
+            selection1.min <= firstStart + 1 && selection1.max >= firstEnd - 1,
+            "Expected first selection around $firstStart..$firstEnd, got $selection1",
+        )
+
+        val secondStart = editorText.indexOf(" eta ") + 1
+        val secondEnd = editorText.indexOf("theta") + "theta".length - 1
+        uiTest.onNodeWithTag(VerseTestTags.EditorBody).performMouseInput {
+            moveTo(offsetCenter(secondStart), delayMillis = 0L)
+            press()
+            moveTo(offsetCenter(secondEnd), delayMillis = 0L)
+            release()
+        }
+        settle(150L)
+        val selection2 = editorState.value.selection
+        assertTrue(
+            selection2.min >= secondStart - 1 && selection2.max >= secondEnd - 1,
+            "Second drag selection should start near $secondStart (sel1=$selection1), not continue previous selection: got $selection2",
+        )
+
+        val thirdStart = editorText.indexOf("mu") + 1
+        val thirdEnd = editorText.indexOf("kappa")
+        uiTest.onNodeWithTag(VerseTestTags.EditorBody).performMouseInput {
+            moveTo(offsetCenter(thirdStart), delayMillis = 0L)
+            press()
+            moveTo(offsetCenter(thirdEnd), delayMillis = 0L)
+            release()
+        }
+        settle(150L)
+        val selection3 = editorState.value.selection
+        assertTrue(
+            selection3.min >= thirdEnd - 1 && selection3.max >= thirdStart - 1,
+            "Third (reverse) drag selection should stay on line 3 ($thirdEnd..$thirdStart, sel2=$selection2), got $selection3",
         )
     }
 }

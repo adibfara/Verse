@@ -16,6 +16,26 @@ data class TextRevision(val start: Int, val removedEnd: Int, val insertedEnd: In
 
         else -> shift(range)
     }
+
+    fun stretchWithinLine(range: MdRange, afterText: String): MdRange? {
+        if (start >= range.start && removedEnd <= range.end) {
+            val firstNewline = indexOfNewline(afterText, start, insertedEnd)
+            if (firstNewline >= 0) {
+                return MdRange(range.start, firstNewline).takeIf { it.end > it.start }
+            }
+            return MdRange(range.start, range.end + delta)
+        }
+        return shift(range)
+    }
+}
+
+private fun indexOfNewline(text: String, start: Int, end: Int): Int {
+    val clampedStart = start.coerceIn(0, text.length)
+    val clampedEnd = end.coerceIn(clampedStart, text.length)
+    for (index in clampedStart until clampedEnd) {
+        if (text[index] == '\n') return index
+    }
+    return -1
 }
 
 fun textRevisionBetween(before: String, after: String): TextRevision? {

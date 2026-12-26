@@ -1097,4 +1097,75 @@ object VerseIcons {
             lineTo(15f, 20.5f)
         }
     }
+
+    val Bold: ImageVector by lazy {
+        strokeIcon("Bold") {
+            moveTo(6f, 4f)
+            lineTo(14f, 4f)
+            curveTo(16.21f, 4f, 18f, 5.79f, 18f, 8f)
+            curveTo(18f, 10.21f, 16.21f, 12f, 14f, 12f)
+            lineTo(6f, 12f)
+            close()
+            moveTo(6f, 12f)
+            lineTo(15f, 12f)
+            curveTo(17.21f, 12f, 19f, 13.79f, 19f, 16f)
+            curveTo(19f, 18.21f, 17.21f, 20f, 15f, 20f)
+            lineTo(6f, 20f)
+            close()
+        }
+    }
+
+    val Italic: ImageVector by lazy {
+        strokeIcon("Italic") {
+            segment(19f, 4f, 10f, 4f)
+            segment(14f, 20f, 5f, 20f)
+            segment(15f, 4f, 9f, 20f)
+        }
+    }
+
+    val Strikethrough: ImageVector by lazy {
+        strokeIcon("Strikethrough") {
+            moveTo(16f, 4f)
+            lineTo(11f, 4f)
+            curveTo(8.5f, 4f, 7f, 5.4f, 7f, 7.5f)
+            curveTo(7f, 9f, 8f, 10.2f, 9.8f, 10.8f)
+            moveTo(8f, 20f)
+            lineTo(13f, 20f)
+            curveTo(15.5f, 20f, 17f, 18.6f, 17f, 16.5f)
+            curveTo(17f, 14.9f, 16f, 13.8f, 14.1f, 13.1f)
+            segment(4f, 12f, 20f, 12f)
+        }
+    }
+
+    val AlignLeft: ImageVector by lazy {
+        strokeIcon("AlignLeft") {
+            segment(3f, 6f, 21f, 6f)
+            segment(3f, 12f, 15f, 12f)
+            segment(3f, 18f, 17f, 18f)
+        }
+    }
+
+    val AlignCenter: ImageVector by lazy {
+        strokeIcon("AlignCenter") {
+            segment(3f, 6f, 21f, 6f)
+            segment(6f, 12f, 18f, 12f)
+            segment(4f, 18f, 20f, 18f)
+        }
+    }
+
+    val AlignRight: ImageVector by lazy {
+        strokeIcon("AlignRight") {
+            segment(3f, 6f, 21f, 6f)
+            segment(9f, 12f, 21f, 12f)
+            segment(7f, 18f, 21f, 18f)
+        }
+    }
+
+    val AlignJustify: ImageVector by lazy {
+        strokeIcon("AlignJustify") {
+            segment(3f, 6f, 21f, 6f)
+            segment(3f, 12f, 21f, 12f)
+            segment(3f, 18f, 21f, 18f)
+        }
+    }
 }

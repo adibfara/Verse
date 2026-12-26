@@ -1,5 +1,7 @@
 package com.github.adibfara.verse.feature.editor.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -61,7 +63,9 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -106,11 +110,17 @@ import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.markdown.MdTableGrid
 import com.github.adibfara.verse.core.markdown.MdTask
 import com.github.adibfara.verse.core.markdown.QuoteIndentSpaces
+import com.github.adibfara.verse.core.markdown.SlashCommandId
+import com.github.adibfara.verse.core.markdown.SlashCommandItem
 import com.github.adibfara.verse.core.markdown.SpecialSpanKind
 import com.github.adibfara.verse.core.markdown.StyleKind
 import com.github.adibfara.verse.core.markdown.TaskBoxPlaceholder
+import com.github.adibfara.verse.core.markdown.alignmentAt
+import com.github.adibfara.verse.core.markdown.applySlashCommandEdit
 import com.github.adibfara.verse.core.markdown.caretAfterTaskMarker
 import com.github.adibfara.verse.core.markdown.caretTargetForTaskRange
+import com.github.adibfara.verse.core.markdown.detectSlashQuery
+import com.github.adibfara.verse.core.markdown.filterSlashCommands
 import com.github.adibfara.verse.core.markdown.headingLevelAt
 import com.github.adibfara.verse.core.markdown.htmlToMarkdown
 import com.github.adibfara.verse.core.markdown.inlineFormatsCovering
@@ -126,6 +136,7 @@ import com.github.adibfara.verse.core.markdown.selectionToHtml
 import com.github.adibfara.verse.core.markdown.selectionToMarkdown
 import com.github.adibfara.verse.core.markdown.shouldCapitalizeAt
 import com.github.adibfara.verse.core.markdown.specialSpanAt
+import com.github.adibfara.verse.core.markdown.stripSlashQuery
 import com.github.adibfara.verse.core.persistence.LinkPasteStyle
 import com.github.adibfara.verse.core.platform.ImeBufferMirror
 import com.github.adibfara.verse.core.platform.ListAwareImeInput
@@ -373,6 +384,7 @@ private fun MaskedMarkdownField(
     val lastCaret = remember { mutableStateOf(value.selection.start) }
     val tapCaret = remember { mutableStateOf<Int?>(null) }
     val lastPointerTap = remember { mutableStateOf(false) }
+    val isPrimaryPointerDown = remember { mutableStateOf(false) }
     val copiedBlockStart = remember { mutableStateOf<Int?>(null) }
     var contextMenu by remember { mutableStateOf<FormatPopupState?>(null) }
     LaunchedEffect(copiedBlockStart.value) {
@@ -399,6 +411,18 @@ private fun MaskedMarkdownField(
     val currentInlineImages = rememberUpdatedState(loadedInlineImages)
 
     val overTarget = remember { mutableStateOf(false) }
+    var hoveredTaskStart by remember { mutableStateOf<Int?>(null) }
+    var lastHoveredTaskStart by remember { mutableStateOf<Int?>(null) }
+    if (hoveredTaskStart != null) {
+        lastHoveredTaskStart = hoveredTaskStart
+    }
+    val taskHoverProgress by animateFloatAsState(
+        targetValue = if (hoveredTaskStart != null) 1f else 0f,
+        animationSpec = tween(durationMillis = 120),
+        label = "taskHover",
+    )
+    val currentHoveredTaskStart = rememberUpdatedState(lastHoveredTaskStart)
+    val currentTaskHoverProgress = rememberUpdatedState(taskHoverProgress)
     val contextTaps = remember {
         Modifier.markdownContextMenu(
             layoutOf = { layout.value },
@@ -451,6 +475,7 @@ private fun MaskedMarkdownField(
                 layoutOf = { layout.value },
                 toggleOnText = readOnly,
                 onOverTarget = { overTarget.value = it },
+                onHoveredTaskChange = { hoveredTaskStart = it },
             )
     }
 
@@ -514,7 +539,14 @@ private fun MaskedMarkdownField(
             outline = colors.textSecondary,
             fill = colors.accent,
             check = colors.textOnAccent,
+            hoverOutline = colors.accent,
+            hoverFill = colors.accent.copy(alpha = 0.85f),
+            hoverSurface = colors.accentSubtle,
+            hoveredTaskStartOf = { currentHoveredTaskStart.value },
+            taskHoverProgressOf = { currentTaskHoverProgress.value },
             bullet = colors.listMarker,
+            bulletNested = colors.listMarkerNested,
+            bulletDeep = colors.listMarkerDeep,
             rule = colors.borderStrong,
             quoteBar = colors.quoteBar,
             headingDivider = colors.border.copy(alpha = 0.4f),
@@ -654,10 +686,20 @@ private fun MaskedMarkdownField(
         highlight = highlight,
         highlightScope = highlightScope,
         hasSelection = hasSelection,
+        isPointerDown = isPrimaryPointerDown.value,
     )
 
     val imeMirror = remember { ImeBufferMirror() }
-    SideEffect { imeMirror.update(value.text, value.selection.start, value.selection.end) }
+    val dragGuard = remember { MouseDragSelectionGuard() }
+    val displayedValue = if (externalSelection != null) {
+        value.copy(selection = TextRange(value.selection.start.coerceIn(0, value.text.length)))
+    } else {
+        value
+    }
+    SideEffect {
+        imeMirror.update(value.text, value.selection.start, value.selection.end)
+        dragGuard.onComposed(displayedValue.selection)
+    }
 
     var fieldCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val currentExternalSelection = rememberUpdatedState(externalSelection)
@@ -668,11 +710,6 @@ private fun MaskedMarkdownField(
         if (isFocused) {
             currentFocusedCaretChanged.value?.invoke(value.selection.start)
         }
-    }
-    val displayedValue = if (externalSelection != null) {
-        value.copy(selection = TextRange(value.selection.start.coerceIn(0, value.text.length)))
-    } else {
-        value
     }
 
     var fieldOriginInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -696,6 +733,61 @@ private fun MaskedMarkdownField(
 
     val shouldCapitalize = displayedValue.selection.collapsed &&
         shouldCapitalizeAt(displayedValue.text, displayedValue.selection.start)
+    val slashQuery = remember(value.text, value.selection, readOnly) {
+        if (!readOnly && value.selection.collapsed) {
+            detectSlashQuery(value.text, value.selection.start)
+        } else {
+            null
+        }
+    }
+    var dismissedSlashOffset by remember { mutableStateOf<Int?>(null) }
+    if (dismissedSlashOffset != null && (slashQuery == null || slashQuery.slashOffset != dismissedSlashOffset)) {
+        dismissedSlashOffset = null
+    }
+    val slashItems = remember(slashQuery?.query) {
+        slashQuery?.let { filterSlashCommands(it.query) }.orEmpty()
+    }
+    val slashPopupOpen = slashQuery != null &&
+        slashQuery.slashOffset != dismissedSlashOffset &&
+        slashItems.isNotEmpty()
+    var slashSelectedIndex by remember(slashQuery?.slashOffset, slashQuery?.query) {
+        mutableStateOf(0)
+    }
+    val applySlashItem: (SlashCommandItem) -> Unit = { item ->
+        val query = slashQuery
+        if (query != null) {
+            when {
+                item.id == SlashCommandId.Image && attachActions != null -> {
+                    val stripped = stripSlashQuery(value.text, query)
+                    onImeFixup(TextFieldValue(stripped.text, TextRange(stripped.selection.start, stripped.selection.end)))
+                    attachActions.onPickImage()
+                }
+
+                (item.id == SlashCommandId.BasicLink || item.id == SlashCommandId.CommonLink) && onInsertLink != null -> {
+                    val stripped = stripSlashQuery(value.text, query)
+                    onImeFixup(TextFieldValue(stripped.text, TextRange(stripped.selection.start, stripped.selection.end)))
+                    onInsertLink()
+                }
+
+                item.id == SlashCommandId.Image -> {
+                    val stripped = stripSlashQuery(value.text, query)
+                    val pos = stripped.selection.start.coerceIn(0, stripped.text.length)
+                    val placeholder = "![](image.png)"
+                    val updated = stripped.text.replaceRange(pos, pos, placeholder)
+                    val nextCaret = pos + placeholder.length
+                    onImeFixup(TextFieldValue(updated, TextRange(nextCaret)))
+                }
+
+                else -> {
+                    val edit = applySlashCommandEdit(value.text, query, item.id)
+                    if (edit != null) {
+                        onImeFixup(TextFieldValue(edit.text, TextRange(edit.selection.start, edit.selection.end)))
+                    }
+                }
+            }
+            dismissedSlashOffset = null
+        }
+    }
     Box(modifier = modifier) {
         ListAwareImeInput(
             mirror = imeMirror,
@@ -705,19 +797,21 @@ private fun MaskedMarkdownField(
             BasicTextField(
                 value = displayedValue,
                 onValueChange = { next ->
-                    imeMirror.update(next.text, next.selection.start, next.selection.end)
-                    if (next.text != value.text) {
+                    val guarded = dragGuard.reconcile(value.text, next)
+                    imeMirror.update(guarded.text, guarded.selection.start, guarded.selection.end)
+                    if (guarded.text != value.text) {
                         column.x = null
                         tapCaret.value = null
                         lastPointerTap.value = false
                         contextMenu = null
                     }
                     val snapped = snapListMarkerCaret(
-                        next = next,
+                        next = guarded,
                         previousCaret = lastCaret.value,
                         tapOffset = tapCaret.value,
                         masked = currentMasked.value,
                     )
+                    dragGuard.updateAnchorIfChanged(guarded.selection, snapped.selection)
                     tapCaret.value = null
                     lastCaret.value = snapped.selection.start
                     if (imeMirror.applyingFixup) onImeFixup(snapped) else onValueChange(snapped)
@@ -760,6 +854,7 @@ private fun MaskedMarkdownField(
                         )
                     }
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .trackMouseSelectionDrag(dragGuard, isPrimaryPointerDown)
                     .then(contextTaps)
                     .then(taps)
                     .pointerHoverIcon(
@@ -775,6 +870,34 @@ private fun MaskedMarkdownField(
                         toTransformed = { currentMasked.value.mask.originalToTransformed(it) },
                         color = colors.accent,
                     )
+                    .onPreviewKeyEvent { event ->
+                        if (slashPopupOpen && event.type == KeyEventType.KeyDown) {
+                            when (event.key) {
+                                Key.DirectionDown -> {
+                                    slashSelectedIndex = (slashSelectedIndex + 1) % slashItems.size
+                                    return@onPreviewKeyEvent true
+                                }
+
+                                Key.DirectionUp -> {
+                                    slashSelectedIndex = (slashSelectedIndex - 1 + slashItems.size) % slashItems.size
+                                    return@onPreviewKeyEvent true
+                                }
+
+                                Key.Enter, Key.NumPadEnter -> {
+                                    applySlashItem(slashItems[slashSelectedIndex.coerceIn(slashItems.indices)])
+                                    return@onPreviewKeyEvent true
+                                }
+
+                                Key.Escape -> {
+                                    dismissedSlashOffset = slashQuery?.slashOffset
+                                    return@onPreviewKeyEvent true
+                                }
+
+                                else -> Unit
+                            }
+                        }
+                        false
+                    }
                     .then(editingKeys)
                     .then(caretKeys)
                     .then(listKeys)
@@ -811,6 +934,7 @@ private fun MaskedMarkdownField(
                         lastPointerTap = lastPointerTap,
                         caretScrollState = caretScrollState,
                         hasSelection = latestValue.selection.start != latestValue.selection.end,
+                        isPointerDown = isPrimaryPointerDown.value,
                     )
                 },
                 readOnly = readOnly,
@@ -822,23 +946,50 @@ private fun MaskedMarkdownField(
             value = value,
             layout = layout,
             showFormatPopup = showFormatPopup && externalSelection == null && contextMenu == null,
+            isFocused = isFocused,
+            suppressLineBadge = slashPopupOpen,
+            readOnly = readOnly,
+            viewportTopPx = viewportTopPx,
+            viewportPx = viewportPx,
             onFormat = onFormat,
             onOpenLink = onOpenLink,
             onInsertLink = onInsertLink,
+            attachActions = attachActions,
             pastedLinkPrompt = pastedLinkPrompt,
             onChangePastedLinkStyle = onChangePastedLinkStyle,
             onDismissPastedLinkPrompt = onDismissPastedLinkPrompt,
-            onCopyRich = onWriteRichClipboard?.let { writer ->
-                {
-                    writeRichSelection(
-                        text = value.text,
-                        selection = value.selection,
-                        parser = copyParser,
-                        onWriteRichClipboard = writer,
-                    )
-                }
-            },
         )
+        if (slashPopupOpen) {
+            val activeSlash = slashQuery
+            val result = layout.value
+            if (activeSlash != null && result != null && masked.mask.originalText == value.text) {
+                val stableAnchor = remember(activeSlash.slashOffset) { mutableStateOf<Rect?>(null) }
+                if (result.layoutInput.text.text == masked.mask.transformedText) {
+                    val transformedLen = result.layoutInput.text.length
+                    val slashT = masked.mask.originalToTransformed(activeSlash.slashOffset)
+                        .coerceIn(0, transformedLen)
+                    val rect = result.getCursorRect(slashT)
+                    if (stableAnchor.value == null) {
+                        stableAnchor.value = rect
+                    }
+                }
+                val resolvedAnchor = stableAnchor.value ?: run {
+                    val transformedLen = result.layoutInput.text.length
+                    val slashT = masked.mask.originalToTransformed(activeSlash.slashOffset)
+                        .coerceIn(0, transformedLen)
+                    result.getCursorRect(slashT)
+                }
+                SlashCommandPopup(
+                    items = slashItems,
+                    selectedIndex = slashSelectedIndex.coerceIn(slashItems.indices),
+                    anchor = resolvedAnchor,
+                    sessionKey = activeSlash.slashOffset,
+                    onSelect = applySlashItem,
+                    onHoverIndex = { slashSelectedIndex = it },
+                    onDismiss = { dismissedSlashOffset = activeSlash.slashOffset },
+                )
+            }
+        }
         contextMenu?.let { menuState ->
             val copiedSelection: () -> Unit = {
                 val writer = onWriteRichClipboard
@@ -900,13 +1051,18 @@ private fun MarkdownOverlays(
     value: TextFieldValue,
     layout: State<TextLayoutResult?>,
     showFormatPopup: Boolean,
+    isFocused: Boolean,
+    suppressLineBadge: Boolean = false,
+    readOnly: Boolean,
+    viewportTopPx: (() -> Float)? = null,
+    viewportPx: Float = 0f,
     onFormat: (FormatAction) -> Unit,
     onOpenLink: (String) -> Unit,
     onInsertLink: (() -> Unit)? = null,
+    attachActions: AttachActions? = null,
     pastedLinkPrompt: PastedLinkPrompt? = null,
     onChangePastedLinkStyle: ((LinkPasteStyle) -> Unit)? = null,
     onDismissPastedLinkPrompt: (() -> Unit)? = null,
-    onCopyRich: (() -> Boolean)? = null,
 ) {
     val result = layout.value
     if (pastedLinkPrompt != null && result != null && onChangePastedLinkStyle != null && onDismissPastedLinkPrompt != null) {
@@ -934,19 +1090,8 @@ private fun MarkdownOverlays(
         )
         return
     }
-    var previousText by remember { mutableStateOf(value.text) }
-    var isTypingQuiet by remember { mutableStateOf(true) }
-    LaunchedEffect(value.text) {
-        if (value.text != previousText) {
-            previousText = value.text
-            isTypingQuiet = false
-            delay(TypingQuietMillis)
-            isTypingQuiet = true
-        }
-    }
-    val allowCaretPopup = isTypingQuiet && value.text == previousText
-    val popup = remember(masked, value.selection, result, showFormatPopup, allowCaretPopup) {
-        if (showFormatPopup) popupStateFor(masked, value, result, allowCaretPopup) else null
+    val popup = remember(masked, value.selection, result, showFormatPopup) {
+        if (showFormatPopup) popupStateFor(masked, value, result) else null
     }
     popup?.let { state ->
         FormatPopup(
@@ -954,57 +1099,115 @@ private fun MarkdownOverlays(
             onAction = onFormat,
             onOpenLink = onOpenLink,
             onInsertLink = onInsertLink,
-            onCopyRich = onCopyRich,
+            attachActions = attachActions,
         )
     }
+    if (showFormatPopup && isFocused && !suppressLineBadge && !readOnly && value.selection.collapsed && result != null && masked.mask.originalText == value.text) {
+        val text = value.text
+        val caret = value.selection.start.coerceIn(0, text.length)
+        val caretLine = lineRangeAt(text, caret)
+        val headingLevel = headingLevelAt(masked.styles, caretLine.start)
+        val lineMarker = lineMarkerKindAt(text, caretLine.start)
+        if (headingLevel in 1..6 || lineMarker != LineMarkerKind.None) {
+            val firstNonSpace = firstNonWhitespaceInLine(text, caretLine.start, caretLine.end)
+            val transformedAnchor = masked.mask.originalToTransformed(firstNonSpace)
+                .coerceIn(0, result.layoutInput.text.length)
+            val lineIndex = result.getLineForOffset(transformedAnchor)
+            val lineLeftPx = lineBlockLeftPx(
+                masked = masked,
+                line = caretLine,
+                lineMarker = lineMarker,
+                firstNonSpace = firstNonSpace,
+                transformedAnchor = transformedAnchor,
+                lineIndex = lineIndex,
+                layout = result,
+            )
+            val lineTopPx = result.getLineTop(lineIndex)
+            val lineBottomPx = result.getLineBottom(lineIndex)
+            val visibleTop = viewportTopPx?.invoke()
+            val isLineVisible = visibleTop == null ||
+                (lineTopPx >= visibleTop && (viewportPx <= 0f || lineBottomPx <= visibleTop + viewportPx))
+            if (isLineVisible) {
+                LineBlockBadge(
+                    headingLevel = headingLevel,
+                    lineMarker = lineMarker,
+                    lineLeftPx = lineLeftPx,
+                    lineTopPx = lineTopPx,
+                    lineBottomPx = lineBottomPx,
+                    offsetForAction = caretLine.start,
+                    onAction = onFormat,
+                )
+            }
+        }
+    }
+}
+
+private fun lineBlockLeftPx(
+    masked: MaskedDocument,
+    line: MdRange,
+    lineMarker: LineMarkerKind,
+    firstNonSpace: Int,
+    transformedAnchor: Int,
+    lineIndex: Int,
+    layout: TextLayoutResult,
+): Float {
+    val transformed = layout.layoutInput.text.text
+    val limit = transformed.length
+    if (lineMarker == LineMarkerKind.Task) {
+        val task = masked.tasks.firstOrNull { it.range.start >= line.start && it.range.end <= line.end }
+        if (task != null) {
+            val range = masked.transformedRangeOf(task.range)
+            val boxOffset = range.start + range.length / 2
+            if (transformed.getOrNull(boxOffset) == TaskBoxPlaceholder) {
+                val glyph = boundingBoxOf(layout, MdRange(boxOffset, boxOffset + 1), limit)
+                if (glyph != null) return glyph.left
+            }
+        }
+    } else if (lineMarker == LineMarkerKind.Bullet || lineMarker == LineMarkerKind.Ordered) {
+        val marker = masked.styles.firstOrNull {
+            it.kind == StyleKind.ListMarker && it.range.start >= line.start && it.range.end <= line.end
+        }
+        if (marker != null) {
+            val range = masked.transformedRangeOf(marker.range)
+            val placeholderIndex = listMarkerPlaceholderIndexIn(transformed, range.start, range.end)
+            if (placeholderIndex >= 0) {
+                val glyph = boundingBoxOf(layout, MdRange(placeholderIndex, placeholderIndex + 1), limit)
+                if (glyph != null) {
+                    return if (lineMarker == LineMarkerKind.Bullet) {
+                        (glyph.left + glyph.right) / 2f - glyph.width * 0.18f
+                    } else {
+                        glyph.left
+                    }
+                }
+            }
+        }
+    }
+    return if (firstNonSpace > line.start) {
+        layout.getHorizontalPosition(transformedAnchor, usePrimaryDirection = true)
+    } else {
+        layout.getLineLeft(lineIndex)
+    }
+}
+
+private fun firstNonWhitespaceInLine(text: String, lineStart: Int, lineEnd: Int): Int {
+    val start = lineStart.coerceIn(0, text.length)
+    val end = lineEnd.coerceIn(start, text.length)
+    var index = start
+    while (index < end && (text[index] == ' ' || text[index] == '\t')) {
+        index++
+    }
+    return if (index < end) index else start
 }
 
 private fun popupStateFor(
     masked: MaskedDocument,
     value: TextFieldValue,
     layout: TextLayoutResult?,
-    allowCaretPopup: Boolean,
 ): FormatPopupState? {
     if (layout == null) return null
     val text = masked.mask.originalText
     if (text != value.text) return null
-    selectionPopupState(masked, value, layout)?.let { return it }
-    if (!allowCaretPopup) return null
-    listMarkerPopupState(masked, text, value.selection.start, layout)?.let { return it }
-    return caretInlinePopupState(masked, text, value.selection.start, layout)
-}
-
-private fun caretInlinePopupState(
-    masked: MaskedDocument,
-    text: String,
-    caretOffset: Int,
-    layout: TextLayoutResult,
-): FormatPopupState? {
-    val span = specialSpanAt(masked.styles, text, caretOffset) ?: return null
-    if (span.kind != SpecialSpanKind.Inline) return null
-    return inlinePopupState(masked, span.range, layout)
-}
-
-private fun listMarkerPopupState(
-    masked: MaskedDocument,
-    text: String,
-    caretOffset: Int,
-    layout: TextLayoutResult,
-): FormatPopupState? {
-    val caretLine = lineRangeAt(text, caretOffset)
-    val lineMarker = lineMarkerKindAt(text, caretLine.start)
-    if (lineMarker == LineMarkerKind.None) return null
-    val length = layout.layoutInput.text.length
-    val glyph = markerGlyphRange(masked, caretLine) ?: return null
-    val box = boundingBoxOf(layout, masked.transformedRangeOf(glyph), length) ?: return null
-    return FormatPopupState(
-        kind = FormatPopupKind.LineMarker,
-        range = caretLine,
-        anchor = box,
-        formats = emptySet(),
-        headingLevel = 0,
-        lineMarker = lineMarker,
-    )
+    return selectionPopupState(masked, value, layout)
 }
 
 private fun selectionPopupState(
@@ -1031,12 +1234,12 @@ private fun inlinePopupState(
     val linkRange = inlineLinkAt(text, start) ?: linkEntry?.range
     val parsedParts = linkRange?.let { parseLinkParts(text, it) }
     return FormatPopupState(
-        kind = FormatPopupKind.Inline,
         range = range,
         anchor = box,
         formats = inlineFormatsCovering(masked.styles, range),
         headingLevel = headingLevelAt(masked.styles, range.start),
-        lineMarker = LineMarkerKind.None,
+        lineMarker = lineMarkerKindAt(text, range.start),
+        alignment = alignmentAt(text, range.start),
         sourceText = text.substring(start, end),
         isLink = linkRange != null,
         linkRange = linkRange,
@@ -1218,6 +1421,7 @@ fun RawMarkdownField(
     }
     val activeCaret = value.selection.end
     val hasSelection = value.selection.start != value.selection.end
+    val isPrimaryPointerDown = remember { mutableStateOf(false) }
     CaretScrollTracker(
         activeCaret = activeCaret,
         transformedCaret = activeCaret,
@@ -1238,6 +1442,7 @@ fun RawMarkdownField(
         highlight = highlight,
         highlightScope = highlightScope,
         hasSelection = hasSelection,
+        isPointerDown = isPrimaryPointerDown.value,
     )
     val imeMirror = remember { ImeBufferMirror() }
     SideEffect { imeMirror.update(value.text, value.selection.start, value.selection.end) }
@@ -1261,6 +1466,8 @@ fun RawMarkdownField(
     }
     val shouldCapitalize = value.selection.collapsed &&
         shouldCapitalizeAt(value.text, value.selection.start)
+    val dragGuard = remember { MouseDragSelectionGuard() }
+    SideEffect { dragGuard.onComposed(value.selection) }
     Box(modifier = modifier) {
         ListAwareImeInput(
             mirror = imeMirror,
@@ -1270,12 +1477,13 @@ fun RawMarkdownField(
             BasicTextField(
                 value = value,
                 onValueChange = { next ->
-                    imeMirror.update(next.text, next.selection.start, next.selection.end)
-                    if (next.text != value.text) {
+                    val guarded = dragGuard.reconcile(value.text, next)
+                    imeMirror.update(guarded.text, guarded.selection.start, guarded.selection.end)
+                    if (guarded.text != value.text) {
                         lastPointerTap.value = false
                         contextMenu = null
                     }
-                    if (imeMirror.applyingFixup) onImeFixup(next) else onValueChange(next)
+                    if (imeMirror.applyingFixup) onImeFixup(guarded) else onValueChange(guarded)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1299,6 +1507,7 @@ fun RawMarkdownField(
                     .bringIntoViewRequester(bringCaretIntoView)
                     .swallowChildBringIntoView()
                     .onFocusChanged { isFocused = it.isFocused }
+                    .trackMouseSelectionDrag(dragGuard, isPrimaryPointerDown)
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1358,6 +1567,7 @@ fun RawMarkdownField(
                     lastPointerTap = lastPointerTap,
                     caretScrollState = caretScrollState,
                     hasSelection = latestValue.selection.start != latestValue.selection.end,
+                    isPointerDown = isPrimaryPointerDown.value,
                 )
             },
             readOnly = readOnly,
@@ -1503,12 +1713,12 @@ private fun contextMenuStateFor(
     val linkRange = inlineLinkAt(text, start) ?: linkEntry?.range
     val parsedParts = linkRange?.let { parseLinkParts(text, it) }
     return FormatPopupState(
-        kind = FormatPopupKind.Inline,
         range = range,
         anchor = Rect(anchor.x, anchor.y, anchor.x, anchor.y),
         formats = inlineFormatsCovering(masked.styles, range),
         headingLevel = headingLevelAt(masked.styles, range.start),
         lineMarker = lineMarkerKindAt(text, range.start),
+        alignment = alignmentAt(text, range.start),
         sourceText = text.substring(start, end),
         isLink = linkRange != null,
         linkRange = linkRange,
@@ -1516,6 +1726,127 @@ private fun contextMenuStateFor(
         linkTarget = parsedParts?.second ?: linkEntry?.target,
     )
 }
+
+internal class MouseDragSelectionGuard {
+    private var dragActive: Boolean = false
+    private var awaitingPressStart: Boolean = false
+    private var needsRecomposeSync: Boolean = false
+    private var anchorSelection: TextRange? = null
+    private var expectedComposedSelection: TextRange? = null
+
+    fun onPrimaryPress(shiftPressed: Boolean) {
+        if (shiftPressed) {
+            reset()
+            return
+        }
+        dragActive = true
+        awaitingPressStart = true
+        needsRecomposeSync = false
+        anchorSelection = null
+        expectedComposedSelection = null
+    }
+
+    fun onPointerMove(primaryPressed: Boolean) {
+        if (!primaryPressed) {
+            reset()
+            return
+        }
+        if (awaitingPressStart) {
+            awaitingPressStart = false
+        }
+    }
+
+    fun onPointerRelease() {
+        reset()
+    }
+
+    fun onComposed(selection: TextRange) {
+        val expected = expectedComposedSelection ?: return
+        if (selection == expected) {
+            needsRecomposeSync = false
+            expectedComposedSelection = null
+        }
+    }
+
+    fun reconcile(previousText: String, next: TextFieldValue): TextFieldValue {
+        if (!dragActive) return next
+        if (next.text != previousText) {
+            reset()
+            return next
+        }
+        if (awaitingPressStart) {
+            awaitingPressStart = false
+            anchorSelection = next.selection
+            needsRecomposeSync = true
+            expectedComposedSelection = next.selection
+            return next
+        }
+        if (!needsRecomposeSync) return next
+        val anchor = anchorSelection ?: return next
+        val dragEnd = next.selection.end
+        val corrected = when {
+            anchor.collapsed -> TextRange(anchor.start, dragEnd)
+            dragEnd >= anchor.max -> TextRange(anchor.min, dragEnd)
+            dragEnd <= anchor.min -> TextRange(anchor.max, dragEnd)
+            else -> anchor
+        }
+        expectedComposedSelection = corrected
+        return if (corrected == next.selection) next else next.copy(selection = corrected)
+    }
+
+    fun updateAnchorIfChanged(beforeSnap: TextRange, afterSnap: TextRange) {
+        if (!dragActive || beforeSnap == afterSnap) return
+        if (anchorSelection == beforeSnap) {
+            anchorSelection = afterSnap
+        }
+        if (expectedComposedSelection == beforeSnap) {
+            expectedComposedSelection = afterSnap
+        }
+    }
+
+    fun reset() {
+        dragActive = false
+        awaitingPressStart = false
+        needsRecomposeSync = false
+        anchorSelection = null
+        expectedComposedSelection = null
+    }
+}
+
+internal fun Modifier.trackMouseSelectionDrag(
+    guard: MouseDragSelectionGuard,
+    isPrimaryPointerDown: MutableState<Boolean>? = null,
+): Modifier =
+    pointerInput(guard, isPrimaryPointerDown) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                when (event.type) {
+                    PointerEventType.Press -> {
+                        if (!event.buttons.isSecondaryPressed && event.changes.any { it.pressed }) {
+                            isPrimaryPointerDown?.value = true
+                        }
+                        if (event.buttons.isPrimaryPressed) {
+                            guard.onPrimaryPress(shiftPressed = event.keyboardModifiers.isShiftPressed)
+                        }
+                    }
+                    PointerEventType.Move -> {
+                        if (event.changes.none { it.pressed }) {
+                            isPrimaryPointerDown?.value = false
+                        }
+                        guard.onPointerMove(primaryPressed = event.buttons.isPrimaryPressed)
+                    }
+                    PointerEventType.Release -> {
+                        if (event.changes.none { it.pressed }) {
+                            isPrimaryPointerDown?.value = false
+                        }
+                        guard.onPointerRelease()
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
 
 private fun Modifier.markdownContextMenu(
     layoutOf: () -> TextLayoutResult?,
@@ -1547,12 +1878,12 @@ private fun rawContextMenuStateFor(
     val linkRange = inlineLinkAt(text, start) ?: linkEntry?.range
     val parsedParts = linkRange?.let { parseLinkParts(text, it) }
     return FormatPopupState(
-        kind = FormatPopupKind.Inline,
         range = range,
         anchor = Rect(anchor.x, anchor.y, anchor.x, anchor.y),
         formats = inlineFormatsCovering(document.styles, range),
         headingLevel = headingLevelAt(document.styles, range.start),
         lineMarker = lineMarkerKindAt(text, range.start),
+        alignment = alignmentAt(text, range.start),
         sourceText = text.substring(start, end),
         isLink = linkRange != null,
         linkRange = linkRange,
@@ -1665,18 +1996,21 @@ private fun Modifier.markdownHover(
     layoutOf: () -> TextLayoutResult?,
     toggleOnText: Boolean,
     onOverTarget: (Boolean) -> Unit,
+    onHoveredTaskChange: (Int?) -> Unit,
 ): Modifier = pointerInput(toggleOnText) {
     awaitPointerEventScope {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             if (event.type == PointerEventType.Exit) {
                 onOverTarget(false)
+                onHoveredTaskChange(null)
                 continue
             }
             val position = event.changes.lastOrNull()?.position
             val layout = layoutOf()
             if (position == null || layout == null) {
                 onOverTarget(false)
+                onHoveredTaskChange(null)
                 continue
             }
             val masked = maskedOf()
@@ -1688,6 +2022,7 @@ private fun Modifier.markdownHover(
                 null -> false
             }
             onOverTarget(showHand)
+            onHoveredTaskChange((target as? TapTarget.Task)?.task?.range?.start)
         }
     }
 }
@@ -1999,7 +2334,14 @@ private fun Modifier.drawBlockDecorations(
     outline: Color,
     fill: Color,
     check: Color,
+    hoverOutline: Color,
+    hoverFill: Color,
+    hoverSurface: Color,
+    hoveredTaskStartOf: () -> Int?,
+    taskHoverProgressOf: () -> Float,
     bullet: Color,
+    bulletNested: Color,
+    bulletDeep: Color,
     rule: Color,
     quoteBar: Color,
     headingDivider: Color,
@@ -2262,6 +2604,8 @@ private fun Modifier.drawBlockDecorations(
         }
     }
 
+    val hoveredTaskStart = hoveredTaskStartOf()
+    val taskHoverProgress = taskHoverProgressOf()
     masked.tasks.forEach { task ->
         val range = masked.transformedRangeOf(task.range)
         val boxOffset = range.start + range.length / 2
@@ -2271,7 +2615,20 @@ private fun Modifier.drawBlockDecorations(
         val glyph = boundingBoxOf(layout, MdRange(boxOffset, boxOffset + 1), transformed.length)
             ?: return@forEach
         val baseline = layout.getLineBaseline(line)
-        drawTaskBox(checkPath, glyph, baseline, task.checked, outline, fill, check)
+        val hoverProgress = if (hoveredTaskStart == task.range.start) taskHoverProgress else 0f
+        drawTaskBox(
+            checkPath = checkPath,
+            glyph = glyph,
+            baseline = baseline,
+            checked = task.checked,
+            outline = outline,
+            fill = fill,
+            check = check,
+            hoverProgress = hoverProgress,
+            hoverOutline = hoverOutline,
+            hoverFill = hoverFill,
+            hoverSurface = hoverSurface,
+        )
     }
 
     val bulletRadius = bodyFontSizePx * BulletRadiusRatio
@@ -2290,17 +2647,23 @@ private fun Modifier.drawBlockDecorations(
             val baseline = layout.getLineBaseline(line)
             val centerX = (glyph.left + glyph.right) / 2f
             val token = listMarkerTokenOf(originalText, styled.range)
+            val indentLevel = listIndentLevelOf(originalText, styled.range.start)
+            val markerColor = when (indentLevel % 3) {
+                0 -> bullet
+                1 -> bulletNested
+                else -> bulletDeep
+            }
             if (token.length == 1 && (token[0] == '-' || token[0] == '*' || token[0] == '+')) {
                 val centerY = baseline - bodyFontSizePx * BulletBaselineRatio
-                when (listIndentLevelOf(originalText, styled.range.start)) {
+                when (indentLevel) {
                     0 -> drawCircle(
-                        color = bullet,
+                        color = markerColor,
                         radius = bulletRadius,
                         center = Offset(x = centerX, y = centerY),
                     )
 
                     1 -> drawCircle(
-                        color = bullet,
+                        color = markerColor,
                         radius = bodyFontSizePx * NestedBulletRadiusRatio,
                         center = Offset(x = centerX, y = centerY),
                         style = Stroke(width = (bodyFontSizePx * NestedBulletStrokeRatio).coerceAtLeast(1.2f)),
@@ -2309,7 +2672,7 @@ private fun Modifier.drawBlockDecorations(
                     else -> {
                         val side = bodyFontSizePx * DeepBulletSideRatio
                         drawRoundRect(
-                            color = bullet,
+                            color = markerColor,
                             topLeft = Offset(x = centerX - side / 2f, y = centerY - side / 2f),
                             size = Size(side, side),
                             cornerRadius = CornerRadius(side * 0.25f),
@@ -2320,7 +2683,7 @@ private fun Modifier.drawBlockDecorations(
                 val measured = listMarkerCache.getOrPut(token) { measurer.measure(token, listMarkerStyle) }
                 drawText(
                     textLayoutResult = measured,
-                    color = bullet,
+                    color = markerColor,
                     topLeft = Offset(
                         x = centerX - measured.size.width / 2f,
                         y = baseline - measured.firstBaseline,
@@ -2603,6 +2966,10 @@ private fun DrawScope.drawTaskBox(
     outline: Color,
     fill: Color,
     check: Color,
+    hoverProgress: Float,
+    hoverOutline: Color,
+    hoverFill: Color,
+    hoverSurface: Color,
 ) {
     val side = minOf(glyph.width, glyph.height) * BoxSideRatio
     if (side <= 0f) return
@@ -2615,7 +2982,8 @@ private fun DrawScope.drawTaskBox(
     val corner = CornerRadius(side * BoxCornerRatio)
 
     if (checked) {
-        drawRoundRect(color = fill, topLeft = topLeft, size = size, cornerRadius = corner)
+        val boxFill = if (hoverProgress > 0f) lerp(fill, hoverFill, hoverProgress) else fill
+        drawRoundRect(color = boxFill, topLeft = topLeft, size = size, cornerRadius = corner)
         checkPath.reset()
         checkPath.moveTo(topLeft.x + side * 0.26f, topLeft.y + side * 0.52f)
         checkPath.lineTo(topLeft.x + side * 0.44f, topLeft.y + side * 0.70f)
@@ -2631,10 +2999,21 @@ private fun DrawScope.drawTaskBox(
         )
     } else {
         val stroke = side * BoxStrokeRatio
+        val insetTopLeft = Offset(topLeft.x + stroke / 2f, topLeft.y + stroke / 2f)
+        val insetSize = Size(side - stroke, side - stroke)
+        if (hoverProgress > 0f) {
+            drawRoundRect(
+                color = hoverSurface.copy(alpha = hoverSurface.alpha * hoverProgress),
+                topLeft = insetTopLeft,
+                size = insetSize,
+                cornerRadius = corner,
+            )
+        }
+        val boxOutline = if (hoverProgress > 0f) lerp(outline, hoverOutline, hoverProgress) else outline
         drawRoundRect(
-            color = outline,
-            topLeft = Offset(topLeft.x + stroke / 2f, topLeft.y + stroke / 2f),
-            size = Size(side - stroke, side - stroke),
+            color = boxOutline,
+            topLeft = insetTopLeft,
+            size = insetSize,
             cornerRadius = corner,
             style = Stroke(width = stroke),
         )
@@ -2913,8 +3292,10 @@ private fun applyCaretScrollSync(
     lastPointerTap: MutableState<Boolean>,
     caretScrollState: CaretScrollState,
     hasSelection: Boolean,
+    isPointerDown: Boolean = false,
 ) {
     if (scrollState == null) return
+    if (isPointerDown && !hasSelection) return
     if (result.layoutInput.text.text != expectedText) return
     if (!isFocused && keyboardInset <= 0) {
         caretScrollState.previousCaretTopPx = null
@@ -3001,10 +3382,12 @@ private fun CaretScrollTracker(
     highlight: RevealHighlight,
     highlightScope: CoroutineScope,
     hasSelection: Boolean,
+    isPointerDown: Boolean = false,
 ) {
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
 
-    LaunchedEffect(activeCaret, expectedText, layout, viewportPx, keyboardInset, revealRequest, isFocused, hasSelection) {
+    LaunchedEffect(activeCaret, expectedText, layout, viewportPx, keyboardInset, revealRequest, isFocused, hasSelection, isPointerDown) {
+        if (isPointerDown && !hasSelection) return@LaunchedEffect
         val result = layout ?: return@LaunchedEffect
         if (result.layoutInput.text.text != expectedText) return@LaunchedEffect
         val offset = transformedCaret.coerceIn(0, result.layoutInput.text.length)

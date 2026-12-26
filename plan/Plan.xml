@@ -1,0 +1,59 @@
+<title>Plan</title>
+<h1>Improvements</h1>
+<ul>
+  <li>This bug</li>
+</ul>
+<pre lang="java"><code>FocusRelatedWarning: 
+   FocusRequester is not initialized. Here are some possible fixes:
+
+   1. Remember the FocusRequester: val focusRequester = remember { FocusRequester() }
+   2. Did you forget to add a Modifier.focusRequester() ?
+   3. Are you attempting to request focus during composition? Focus requests should be made in
+   response to some event. Eg Modifier.clickable { focusRequester.requestFocus() }
+
+Exception in thread "AWT-EventQueue-0" com.github.adibfara.verse.core.filesystem.FileSystemException: Path escapes the space: G:\Projects\Kotlin\MDs\plan\Plan.assets\019a6d71-6d26-4f83-a1bd-245c05b9cc08.png
+	at com.github.adibfara.verse.core.filesystem.JvmSpaceFileSystem.resolve-tLsfxVk(JvmSpaceFileSystem.kt:64)
+	at com.github.adibfara.verse.core.filesystem.JvmSpaceFileSystem$exists$2.invokeSuspend(JvmSpaceFileSystem.kt:370)
+</code></pre>
+<h1>New features</h1>
+<ul>
+  <li>sub of sub bullets should have different colors</li>
+  <li>checkboxes need hover state (with very tiny motion for the color change)</li>
+  <li>remove the current tooltip that comes when you go over bullets/H/etc. instead when your are in that line, something like this image appears at top left of their starting line (top left as in: the bottom right of this button is aligned closely with margin to the top left of that line). note: my image has drag and drop handle bars, i don't want that</li>
+</ul>
+<img src="Plan.assets/019a6d71-6d26-4f83-a1bd-245c05b9cc08.png" align="center"/>
+<ul>
+  <li>the / feature: when you type /, it opens a box to select the current features from to insert or appy / like the image below, you can type or up/down it, or esc. the list is as this:
+    <ul>
+      <li>first line is T and H1 through 6 (also you can find them with h1 and also heading 1, "text" for the T one). </li>
+      <li>second icon line is list, checkbox, numbered list, link</li>
+      <li>For the common:  link,  table,  image </li>
+    </ul>
+  </li>
+</ul>
+<img src="Plan.assets/e3dfcaf7-f2e9-4383-857b-5cfe448038a7.png" align="center"/>
+<p></p>
+<ul>
+  <li>when you select text, we show a popup which is a condensed version of the toolbar down below (down right of the app). i want the following changes:
+    <ul>
+      <li>when you select something, the bar below disappears and you see the new bar above the selected text</li>
+      <li>these two bars are exactly the same as content</li>
+      <li>remove undo/redo</li>
+      <li>check the image below, i want something similar looking, with the same size, but in our theme and different content that i mention</li>
+      <li></li>
+    </ul>
+    <img src="Plan.assets/5723d146-07a7-460b-a708-f5b179555a28.png" align="center"/>
+    <ul>
+      <li>the first button is list selector, it shows the list buttons (list, checkbox, numbered list)</li>
+      <li>second one will show a thing like "T" to indicate text type, inside it we have text and heading 1 through 6</li>
+      <li>then: bold, italic, strike, highlight, code, [separator] link, attach [separator] alignment which has these (without shortcut, just names)
+        <ul>
+          <li></li>
+        </ul>
+        <img src="Plan.assets/28172841-753a-4cb9-a847-b4a914defa79.png" align="center"/>
+      </li>
+      <li>mouse's back/forward buttonse should also work and go to the previous/next place as the buttons</li>
+    </ul>
+  </li>
+</ul>
+<p></p>

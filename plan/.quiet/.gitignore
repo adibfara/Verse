@@ -1,0 +1,21 @@
+# Quiet.md：本机文件，不进 git
+.lock
+index.json
+index.json.bak
+*.corrupt-*
+settings.json
+history/
+history-trash/
+before-folders-*/
+trash/index.json
+trash/index.json.v5
+meta/*.json.single
+meta/*.tmp/
+moving/
+removed-assets/
+migration.json
+migration.json.rejected
+*.sqlite-journal
+*.tmp
+.DS_Store
+Thumbs.db
