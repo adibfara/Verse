@@ -2,7 +2,7 @@ package com.github.adibfara.verse
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import com.github.adibfara.verse.feature.editor.ui.MouseDragSelectionGuard
+import com.github.adibfara.verse.feature.editor.ui.PointerDragSelectionGuard
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -12,7 +12,7 @@ class MouseDragSelectionGuardTest {
 
     @Test
     fun sameFrameDragAfterPriorSelectionAnchorsAtNewPress() {
-        val guard = MouseDragSelectionGuard()
+        val guard = PointerDragSelectionGuard()
         guard.onPrimaryPress(shiftPressed = false)
 
         val pressResult = guard.reconcile(sample, TextFieldValue(sample, TextRange(36, 36)))
@@ -30,7 +30,7 @@ class MouseDragSelectionGuardTest {
 
     @Test
     fun sameFrameReverseDragAnchorsAtNewPress() {
-        val guard = MouseDragSelectionGuard()
+        val guard = PointerDragSelectionGuard()
         guard.onPrimaryPress(shiftPressed = false)
         guard.reconcile(sample, TextFieldValue(sample, TextRange(65, 65)))
 
@@ -41,7 +41,7 @@ class MouseDragSelectionGuardTest {
 
     @Test
     fun shiftPressLeavesSelectionExtensionUntouched() {
-        val guard = MouseDragSelectionGuard()
+        val guard = PointerDragSelectionGuard()
         guard.onPrimaryPress(shiftPressed = true)
 
         val extended = guard.reconcile(sample, TextFieldValue(sample, TextRange(5, 40)))
@@ -54,7 +54,7 @@ class MouseDragSelectionGuardTest {
 
     @Test
     fun doubleClickAnchorExtendsFromWordBoundsForwardBackwardAndInside() {
-        val guard = MouseDragSelectionGuard()
+        val guard = PointerDragSelectionGuard()
         guard.onPrimaryPress(shiftPressed = false)
         guard.reconcile(sample, TextFieldValue(sample, TextRange(36, 39)))
 
@@ -73,7 +73,7 @@ class MouseDragSelectionGuardTest {
 
     @Test
     fun snappedPressCaretBecomesAnchorForSameFrameDrag() {
-        val guard = MouseDragSelectionGuard()
+        val guard = PointerDragSelectionGuard()
         guard.onPrimaryPress(shiftPressed = false)
         val pressValue = guard.reconcile(sample, TextFieldValue(sample, TextRange(24, 24)))
         guard.updateAnchorIfChanged(pressValue.selection, TextRange(28, 28))
@@ -85,7 +85,7 @@ class MouseDragSelectionGuardTest {
 
     @Test
     fun releaseOrUnpressedMoveResetsGuard() {
-        val guard = MouseDragSelectionGuard()
+        val guard = PointerDragSelectionGuard()
         guard.onPrimaryPress(shiftPressed = false)
         guard.reconcile(sample, TextFieldValue(sample, TextRange(30, 30)))
         guard.onPointerRelease()
@@ -103,12 +103,47 @@ class MouseDragSelectionGuardTest {
 
     @Test
     fun textChangeResetsGuard() {
-        val guard = MouseDragSelectionGuard()
+        val guard = PointerDragSelectionGuard()
         guard.onPrimaryPress(shiftPressed = false)
         guard.reconcile(sample, TextFieldValue(sample, TextRange(30, 30)))
 
         val edited = sample + "!"
         val afterEdit = guard.reconcile(sample, TextFieldValue(edited, TextRange(0, 5)))
         assertEquals(TextRange(0, 5), afterEdit.selection)
+    }
+
+    @Test
+    fun touchLongPressWithJitterBeforeStartAnchorsAtLongPressedWord() {
+        val guard = PointerDragSelectionGuard()
+        guard.onPrimaryPress(shiftPressed = false, isTouch = true)
+
+        guard.onPointerMove(primaryPressed = true, isTouch = true)
+        guard.onPointerMove(primaryPressed = true, isTouch = true)
+
+        val longPressWord = guard.reconcile(sample, TextFieldValue(sample, TextRange(36, 39)))
+        assertEquals(TextRange(36, 39), longPressWord.selection)
+
+        guard.onPointerMove(primaryPressed = true, isTouch = true)
+        val staleForwardDrag = guard.reconcile(sample, TextFieldValue(sample, TextRange(0, 44)))
+        assertEquals(TextRange(36, 44), staleForwardDrag.selection)
+
+        guard.onPointerMove(primaryPressed = true, isTouch = true)
+        val staleBackwardDrag = guard.reconcile(sample, TextFieldValue(sample, TextRange(0, 28)))
+        assertEquals(TextRange(39, 28), staleBackwardDrag.selection)
+
+        guard.onComposed(TextRange(39, 28))
+        guard.onPointerMove(primaryPressed = true, isTouch = true)
+        val syncedDrag = guard.reconcile(sample, TextFieldValue(sample, TextRange(39, 23)))
+        assertEquals(TextRange(39, 23), syncedDrag.selection)
+    }
+
+    @Test
+    fun touchTapResetsOnReleaseWithoutAffectingSelection() {
+        val guard = PointerDragSelectionGuard()
+        guard.onPrimaryPress(shiftPressed = false, isTouch = true)
+        guard.onPointerRelease()
+
+        val tapCaret = guard.reconcile(sample, TextFieldValue(sample, TextRange(50, 50)))
+        assertEquals(TextRange(50, 50), tapCaret.selection)
     }
 }

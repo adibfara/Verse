@@ -21,5 +21,7 @@ expect fun ListAwareImeInput(
     mirror: ImeBufferMirror,
     enabled: Boolean,
     shouldCapitalize: Boolean,
+    isFocused: Boolean = true,
+    capitalizePrefixKey: Any? = null,
     content: @Composable () -> Unit,
 )

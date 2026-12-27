@@ -559,7 +559,7 @@ fun EditorPane(
                             onOpenLink(target)
                         }
                     },
-                    onAttach = onOpenMobileAttach,
+                    attachActions = attachActions,
                     onInsertLink = attachActions?.onLinkNote,
                     onDismissKeyboard = onDismissKeyboard,
                 )
@@ -1598,6 +1598,7 @@ private fun PersistentFormatToolbar(
             onOpenLink = onOpenLink,
             onInsertLink = onInsertLink,
             attachActions = attachActions,
+            preferDropdownsAbove = true,
         )
     }
 }
@@ -1609,7 +1610,7 @@ private fun MobileFormatToolbar(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
-    onAttach: (() -> Unit)? = null,
+    attachActions: AttachActions? = null,
     onInsertLink: (() -> Unit)? = null,
     onDismissKeyboard: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -1619,19 +1620,6 @@ private fun MobileFormatToolbar(
     val sizes = VerseTheme.sizes
     val scrollState = rememberScrollState()
     val popupState = rememberInlineToolbarState(state)
-    val text = state.value.text
-    val caretOffset = state.value.selection.start.coerceIn(0, text.length)
-    val currentLineMarker = remember(text, caretOffset) { lineMarkerKindAt(text, caretOffset) }
-    val currentHeadingLevel = remember(state.document, text, caretOffset) {
-        headingLevelAt(state.document.styles, caretOffset).takeIf { it > 0 }
-            ?: lineHeadingLevel(text, caretOffset)
-    }
-    val nextHeadingLevel = when (currentHeadingLevel) {
-        0 -> 1
-        1 -> 2
-        2 -> 3
-        else -> 0
-    }
 
     Row(
         modifier = modifier
@@ -1641,29 +1629,6 @@ private fun MobileFormatToolbar(
             .padding(horizontal = spacing.xs, vertical = spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VerseIconButton(
-            icon = VerseIcons.Undo,
-            contentDescription = "Undo",
-            tooltip = "Undo",
-            focusable = false,
-            enabled = state.canUndo && !state.isLocked,
-            onClick = onUndo,
-        )
-        VerseIconButton(
-            icon = VerseIcons.Redo,
-            contentDescription = "Redo",
-            tooltip = "Redo",
-            focusable = false,
-            enabled = state.canRedo && !state.isLocked,
-            onClick = onRedo,
-        )
-        Box(
-            modifier = Modifier
-                .padding(horizontal = spacing.xxs)
-                .width(sizes.borderWidth)
-                .height(sizes.iconSmall)
-                .background(colors.border),
-        )
         Box(modifier = Modifier.weight(1f)) {
             Row(
                 modifier = Modifier
@@ -1672,80 +1637,17 @@ private fun MobileFormatToolbar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
             ) {
-                onAttach?.let { openAttach ->
-                    VerseIconButton(
-                        icon = VerseIcons.Paperclip,
-                        contentDescription = "Attach",
-                        tooltip = "Attach note or image",
-                        onClick = openAttach,
-                    )
-                }
-                VerseIconButton(
-                    icon = VerseIcons.Heading,
-                    contentDescription = "Heading",
-                    tooltip = "Heading",
-                    selected = currentHeadingLevel > 0,
-                    focusable = false,
-                    onClick = { onFormat(FormatAction.SetHeading(caretOffset, nextHeadingLevel)) },
+                UnifiedFormatToolbarContent(
+                    state = popupState,
+                    onAction = onFormat,
+                    onOpenLink = onOpenLink,
+                    onInsertLink = onInsertLink,
+                    attachActions = attachActions,
+                    preferDropdownsAbove = true,
+                    includeIndentInListMenu = true,
+                    includeInsertTableInAttachMenu = true,
+                    touchFriendly = true,
                 )
-                VerseIconButton(
-                    icon = VerseIcons.CheckSquare,
-                    contentDescription = "Checklist",
-                    tooltip = "Checklist",
-                    selected = currentLineMarker == LineMarkerKind.Task,
-                    focusable = false,
-                    onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Task)) },
-                )
-                VerseIconButton(
-                    icon = VerseIcons.ListBullet,
-                    contentDescription = "Bulleted list",
-                    tooltip = "Bulleted list",
-                    selected = currentLineMarker == LineMarkerKind.Bullet,
-                    focusable = false,
-                    onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Bullet)) },
-                )
-                VerseIconButton(
-                    icon = VerseIcons.ListOrdered,
-                    contentDescription = "Numbered list",
-                    tooltip = "Numbered list",
-                    selected = currentLineMarker == LineMarkerKind.Ordered,
-                    focusable = false,
-                    onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Ordered)) },
-                )
-                VerseIconButton(
-                    icon = VerseIcons.IndentIncrease,
-                    contentDescription = "Indent",
-                    tooltip = "Indent",
-                    focusable = false,
-                    onClick = { onFormat(FormatAction.Indent(outdent = false)) },
-                )
-                VerseIconButton(
-                    icon = VerseIcons.IndentDecrease,
-                    contentDescription = "Outdent",
-                    tooltip = "Outdent",
-                    focusable = false,
-                    onClick = { onFormat(FormatAction.Indent(outdent = true)) },
-                )
-                VerseIconButton(
-                    icon = VerseIcons.Table,
-                    contentDescription = "Insert table",
-                    tooltip = "Insert table",
-                    focusable = false,
-                    onClick = { onFormat(FormatAction.InsertTable()) },
-                )
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = spacing.xxs)
-                        .width(sizes.borderWidth)
-                        .height(sizes.iconSmall)
-                        .background(colors.border),
-                )
-                InlineFormatButtons(
-        state = popupState,
-        onAction = onFormat,
-        onOpenLink = onOpenLink,
-        onInsertLink = onInsertLink,
-    )
             }
             if (scrollState.canScrollForward) {
                 Box(
@@ -1764,6 +1666,29 @@ private fun MobileFormatToolbar(
                 )
             }
         }
+        Box(
+            modifier = Modifier
+                .padding(horizontal = spacing.xxs)
+                .width(sizes.borderWidth)
+                .height(sizes.iconSmall)
+                .background(colors.border),
+        )
+        VerseIconButton(
+            icon = VerseIcons.Undo,
+            contentDescription = "Undo",
+            tooltip = "Undo",
+            focusable = false,
+            enabled = state.canUndo && !state.isLocked,
+            onClick = onUndo,
+        )
+        VerseIconButton(
+            icon = VerseIcons.Redo,
+            contentDescription = "Redo",
+            tooltip = "Redo",
+            focusable = false,
+            enabled = state.canRedo && !state.isLocked,
+            onClick = onRedo,
+        )
         onDismissKeyboard?.let { dismiss ->
             Box(
                 modifier = Modifier
@@ -1779,72 +1704,4 @@ private fun MobileFormatToolbar(
             )
         }
     }
-}
-
-private fun lineHeadingLevel(text: String, offset: Int): Int {
-    if (text.isEmpty()) return 0
-    val clamped = offset.coerceIn(0, text.length)
-    var lineStart = clamped
-    while (lineStart > 0 && text[lineStart - 1] != '\n') lineStart--
-    var lineEnd = clamped
-    while (lineEnd < text.length && text[lineEnd] != '\n') lineEnd++
-    var cursor = lineStart
-    while (cursor < lineEnd && text[cursor] == ' ') cursor++
-    var hashes = 0
-    while (cursor < lineEnd && text[cursor] == '#') {
-        hashes++
-        cursor++
-    }
-    if (hashes !in 1..6) return 0
-    return if (cursor == lineEnd || text[cursor] == ' ') hashes else 0
-}
-
-@Composable
-private fun FormatToolbarButtons(
-    state: EditorUiState,
-    onFormat: (FormatAction) -> Unit,
-    onOpenLink: ((String) -> Unit)? = null,
-    onInsertLink: (() -> Unit)? = null,
-) {
-    val popupState = rememberInlineToolbarState(state)
-    val text = state.value.text
-    val caretOffset = state.value.selection.start.coerceIn(0, text.length)
-    val currentLineMarker = remember(text, caretOffset) { lineMarkerKindAt(text, caretOffset) }
-    VerseIconButton(
-        icon = VerseIcons.ListBullet,
-        contentDescription = "Bulleted list",
-        tooltip = "Bulleted list",
-        selected = currentLineMarker == LineMarkerKind.Bullet,
-        focusable = false,
-        onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Bullet)) },
-    )
-    VerseIconButton(
-        icon = VerseIcons.CheckSquare,
-        contentDescription = "Checklist",
-        tooltip = "Checklist",
-        selected = currentLineMarker == LineMarkerKind.Task,
-        focusable = false,
-        onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Task)) },
-    )
-    VerseIconButton(
-        icon = VerseIcons.ListOrdered,
-        contentDescription = "Numbered list",
-        tooltip = "Numbered list",
-        selected = currentLineMarker == LineMarkerKind.Ordered,
-        focusable = false,
-        onClick = { onFormat(FormatAction.SetLineMarker(LineMarkerKind.Ordered)) },
-    )
-    VerseIconButton(
-        icon = VerseIcons.Table,
-        contentDescription = "Insert table",
-        tooltip = "Insert table",
-        focusable = false,
-        onClick = { onFormat(FormatAction.InsertTable()) },
-    )
-    InlineFormatButtons(
-        state = popupState,
-        onAction = onFormat,
-        onOpenLink = onOpenLink,
-        onInsertLink = onInsertLink,
-    )
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
@@ -591,6 +592,67 @@ class DesktopEditorScenarioTest {
         assertTrue(
             selection3.min >= thirdEnd - 1 && selection3.max >= thirdStart - 1,
             "Third (reverse) drag selection should stay on line 3 ($thirdEnd..$thirdStart, sel2=$selection2), got $selection3",
+        )
+    }
+
+    @Test
+    fun repeatedMobileTouchDragSelectionsStartAtNewLongPressWord() = verseUiScenario(
+        name = "mobile-repeated-touch-drag-selection",
+        profile = ShellProfile.Mobile,
+        configure = {
+            themeMode = ThemeMode.Dark
+            editorMode = EditorMode.Preview
+            file(
+                "TouchSelect.md",
+                "Header line\n\n\nAlpha beta gamma delta\n\n\nEpsilon zeta eta theta\n\n\nIota kappa lambda mu",
+            )
+            openTabs = listOf("TouchSelect.md")
+            activeFile = "TouchSelect.md"
+        },
+    ) {
+        val bodyNode = uiTest.onNodeWithTag(VerseTestTags.EditorBody).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        bodyNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+        val layout = layouts.first()
+
+        fun offsetCenter(charIndex: Int): Offset {
+            val box = layout.getBoundingBox(originalToTransformed(charIndex))
+            return Offset(
+                x = (box.left + box.right) / 2f,
+                y = (box.top + box.bottom) / 2f,
+            )
+        }
+
+        val firstStart = editorText.indexOf("Alpha") + 1
+        val firstEnd = editorText.indexOf("gamma") + 2
+        uiTest.onNodeWithTag(VerseTestTags.EditorBody).performTouchInput {
+            down(offsetCenter(firstStart))
+            advanceEventTime(600L)
+            moveTo(offsetCenter(firstEnd), delayMillis = 0L)
+            up()
+        }
+        settle(150L)
+        val selection1 = editorState.value.selection
+        assertTrue(
+            selection1.min <= editorText.indexOf("Alpha") + 1 && selection1.max >= editorText.indexOf("gamma"),
+            "Expected first touch selection around Alpha..gamma, got $selection1",
+        )
+
+        val secondStart = editorText.indexOf(" eta ") + 2
+        val secondEnd = editorText.indexOf("theta") + 3
+        uiTest.onNodeWithTag(VerseTestTags.EditorBody).performTouchInput {
+            down(offsetCenter(secondStart))
+            advanceEventTime(100L)
+            moveTo(offsetCenter(secondStart) + Offset(1f, 0f), delayMillis = 0L)
+            advanceEventTime(500L)
+            moveTo(offsetCenter(secondEnd), delayMillis = 0L)
+            up()
+        }
+        settle(150L)
+        val selection2 = editorState.value.selection
+        assertTrue(
+            selection2.min >= editorText.indexOf(" eta ") && selection2.max >= editorText.indexOf("theta"),
+            "Second touch drag selection should start at eta (sel1=$selection1), not continue previous selection: got $selection2",
         )
     }
 }

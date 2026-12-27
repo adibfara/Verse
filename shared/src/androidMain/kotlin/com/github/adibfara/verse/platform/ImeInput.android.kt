@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +35,8 @@ actual fun ListAwareImeInput(
     mirror: ImeBufferMirror,
     enabled: Boolean,
     shouldCapitalize: Boolean,
+    isFocused: Boolean,
+    capitalizePrefixKey: Any?,
     content: @Composable () -> Unit,
 ) {
     if (!enabled) {
@@ -45,12 +48,24 @@ actual fun ListAwareImeInput(
     val inputMethodManager = remember(context) {
         context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     }
+    val currentIsFocused by rememberUpdatedState(isFocused)
+    val currentShouldCapitalize by rememberUpdatedState(shouldCapitalize)
     var previousShouldCapitalize by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(shouldCapitalize) {
+    var previousPrefixKey by remember { mutableStateOf<Any?>(null) }
+    LaunchedEffect(isFocused, shouldCapitalize, capitalizePrefixKey) {
         val previous = previousShouldCapitalize
+        val previousPrefix = previousPrefixKey
         previousShouldCapitalize = shouldCapitalize
-        if (previous == false && shouldCapitalize) {
-            view.post { inputMethodManager?.restartInput(view) }
+        previousPrefixKey = capitalizePrefixKey
+        if (!isFocused || !shouldCapitalize) return@LaunchedEffect
+        val transitionedToCaps = previous == false
+        val prefixChanged = capitalizePrefixKey != null && capitalizePrefixKey != previousPrefix
+        if (transitionedToCaps || prefixChanged) {
+            view.post {
+                if (currentIsFocused && currentShouldCapitalize) {
+                    inputMethodManager?.restartInput(view)
+                }
+            }
         }
     }
     val interceptor = remember(mirror) {
@@ -192,12 +207,15 @@ private class ListAwareInputConnection(
 
     override fun getCursorCapsMode(reqModes: Int): Int {
         val base = super.getCursorCapsMode(reqModes)
-        if ((reqModes and TextUtils.CAP_MODE_SENTENCES) == 0) return base
+        val wantsSentences = (reqModes and TextUtils.CAP_MODE_SENTENCES) != 0
+        val wantsWords = (reqModes and TextUtils.CAP_MODE_WORDS) != 0
+        if (!wantsSentences && !wantsWords) return base
         if (mirror.selection.start != mirror.selection.end) return base
-        return if (shouldCapitalizeAt(mirror.text, mirror.selection.start)) {
+        if (!shouldCapitalizeAt(mirror.text, mirror.selection.start)) return base
+        return if (wantsSentences) {
             base or TextUtils.CAP_MODE_SENTENCES
         } else {
-            base
+            base or TextUtils.CAP_MODE_WORDS
         }
     }
 

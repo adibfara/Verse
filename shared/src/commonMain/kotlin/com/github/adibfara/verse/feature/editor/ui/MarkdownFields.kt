@@ -61,6 +61,7 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -134,6 +135,7 @@ import com.github.adibfara.verse.core.markdown.maskEditsFor
 import com.github.adibfara.verse.core.markdown.parseLinkParts
 import com.github.adibfara.verse.core.markdown.selectionToHtml
 import com.github.adibfara.verse.core.markdown.selectionToMarkdown
+import com.github.adibfara.verse.core.markdown.shouldCapitalizeAfterPrefix
 import com.github.adibfara.verse.core.markdown.shouldCapitalizeAt
 import com.github.adibfara.verse.core.markdown.specialSpanAt
 import com.github.adibfara.verse.core.markdown.stripSlashQuery
@@ -694,14 +696,14 @@ private fun MaskedMarkdownField(
     )
 
     val imeMirror = remember { ImeBufferMirror() }
-    val dragGuard = remember { MouseDragSelectionGuard() }
+    val dragGuard = remember { PointerDragSelectionGuard() }
     val displayedValue = if (externalSelection != null) {
         value.copy(selection = TextRange(value.selection.start.coerceIn(0, value.text.length)))
     } else {
         value
     }
     SideEffect {
-        imeMirror.update(value.text, value.selection.start, value.selection.end)
+        imeMirror.update(displayedValue.text, displayedValue.selection.start, displayedValue.selection.end)
         dragGuard.onComposed(displayedValue.selection)
     }
 
@@ -737,6 +739,14 @@ private fun MaskedMarkdownField(
 
     val shouldCapitalize = displayedValue.selection.collapsed &&
         shouldCapitalizeAt(displayedValue.text, displayedValue.selection.start)
+    val capitalizePrefixKey = if (
+        displayedValue.selection.collapsed &&
+        shouldCapitalizeAfterPrefix(displayedValue.text, displayedValue.selection.start)
+    ) {
+        displayedValue.text to displayedValue.selection.start
+    } else {
+        null
+    }
     val slashQuery = remember(value.text, value.selection, readOnly) {
         if (!readOnly && value.selection.collapsed) {
             detectSlashQuery(value.text, value.selection.start)
@@ -797,6 +807,8 @@ private fun MaskedMarkdownField(
             mirror = imeMirror,
             enabled = continueLists && !readOnly,
             shouldCapitalize = shouldCapitalize,
+            isFocused = isFocused,
+            capitalizePrefixKey = capitalizePrefixKey,
         ) {
             BasicTextField(
                 value = displayedValue,
@@ -815,6 +827,7 @@ private fun MaskedMarkdownField(
                         tapOffset = tapCaret.value,
                         masked = currentMasked.value,
                     )
+                    imeMirror.update(snapped.text, snapped.selection.start, snapped.selection.end)
                     dragGuard.updateAnchorIfChanged(guarded.selection, snapped.selection)
                     tapCaret.value = null
                     lastCaret.value = snapped.selection.start
@@ -858,7 +871,7 @@ private fun MaskedMarkdownField(
                         )
                     }
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                    .trackMouseSelectionDrag(dragGuard, isPrimaryPointerDown)
+                    .trackPointerSelectionDrag(dragGuard, isPrimaryPointerDown)
                     .then(contextTaps)
                     .then(taps)
                     .pointerHoverIcon(
@@ -1496,13 +1509,23 @@ fun RawMarkdownField(
     }
     val shouldCapitalize = value.selection.collapsed &&
         shouldCapitalizeAt(value.text, value.selection.start)
-    val dragGuard = remember { MouseDragSelectionGuard() }
+    val capitalizePrefixKey = if (
+        value.selection.collapsed &&
+        shouldCapitalizeAfterPrefix(value.text, value.selection.start)
+    ) {
+        value.text to value.selection.start
+    } else {
+        null
+    }
+    val dragGuard = remember { PointerDragSelectionGuard() }
     SideEffect { dragGuard.onComposed(value.selection) }
     Box(modifier = modifier) {
         ListAwareImeInput(
             mirror = imeMirror,
             enabled = continueLists && !readOnly,
             shouldCapitalize = shouldCapitalize,
+            isFocused = isFocused,
+            capitalizePrefixKey = capitalizePrefixKey,
         ) {
             BasicTextField(
                 value = value,
@@ -1537,7 +1560,7 @@ fun RawMarkdownField(
                     .bringIntoViewRequester(bringCaretIntoView)
                     .swallowChildBringIntoView()
                     .onFocusChanged { isFocused = it.isFocused }
-                    .trackMouseSelectionDrag(dragGuard, isPrimaryPointerDown)
+                    .trackPointerSelectionDrag(dragGuard, isPrimaryPointerDown)
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1757,15 +1780,15 @@ private fun contextMenuStateFor(
     )
 }
 
-internal class MouseDragSelectionGuard {
+internal class PointerDragSelectionGuard {
     private var dragActive: Boolean = false
     private var awaitingPressStart: Boolean = false
     private var needsRecomposeSync: Boolean = false
     private var anchorSelection: TextRange? = null
     private var expectedComposedSelection: TextRange? = null
 
-    fun onPrimaryPress(shiftPressed: Boolean) {
-        if (shiftPressed) {
+    fun onPrimaryPress(shiftPressed: Boolean, isTouch: Boolean = false) {
+        if (!isTouch && shiftPressed) {
             reset()
             return
         }
@@ -1776,12 +1799,12 @@ internal class MouseDragSelectionGuard {
         expectedComposedSelection = null
     }
 
-    fun onPointerMove(primaryPressed: Boolean) {
+    fun onPointerMove(primaryPressed: Boolean, isTouch: Boolean = false) {
         if (!primaryPressed) {
             reset()
             return
         }
-        if (awaitingPressStart) {
+        if (!isTouch && awaitingPressStart) {
             awaitingPressStart = false
         }
     }
@@ -1843,34 +1866,48 @@ internal class MouseDragSelectionGuard {
     }
 }
 
-internal fun Modifier.trackMouseSelectionDrag(
-    guard: MouseDragSelectionGuard,
+internal fun Modifier.trackPointerSelectionDrag(
+    guard: PointerDragSelectionGuard,
     isPrimaryPointerDown: MutableState<Boolean>? = null,
 ): Modifier =
     pointerInput(guard, isPrimaryPointerDown) {
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
+                val isTouch = event.changes.any { it.type == PointerType.Touch }
+                val isPressed = if (isTouch) {
+                    event.changes.any { it.pressed }
+                } else {
+                    event.buttons.isPrimaryPressed
+                }
                 when (event.type) {
                     PointerEventType.Press -> {
                         if (!event.buttons.isSecondaryPressed && event.changes.any { it.pressed }) {
                             isPrimaryPointerDown?.value = true
                         }
-                        if (event.buttons.isPrimaryPressed) {
-                            guard.onPrimaryPress(shiftPressed = event.keyboardModifiers.isShiftPressed)
+                        if (isPressed) {
+                            guard.onPrimaryPress(
+                                shiftPressed = !isTouch && event.keyboardModifiers.isShiftPressed,
+                                isTouch = isTouch,
+                            )
                         }
                     }
                     PointerEventType.Move -> {
                         if (event.changes.none { it.pressed }) {
                             isPrimaryPointerDown?.value = false
                         }
-                        guard.onPointerMove(primaryPressed = event.buttons.isPrimaryPressed)
+                        guard.onPointerMove(
+                            primaryPressed = isPressed,
+                            isTouch = isTouch,
+                        )
                     }
                     PointerEventType.Release -> {
                         if (event.changes.none { it.pressed }) {
                             isPrimaryPointerDown?.value = false
                         }
-                        guard.onPointerRelease()
+                        if (!isTouch || event.changes.none { it.pressed }) {
+                            guard.onPointerRelease()
+                        }
                     }
                     else -> Unit
                 }

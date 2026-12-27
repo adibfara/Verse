@@ -39,7 +39,9 @@ class MobileTableScenarioTest {
 
         tapEditor()
         assertKeyboardOpen(true)
-        tapToolbar("Insert table")
+        tapToolbar("Attach")
+        settle(120L)
+        tapText("Insert table")
         settle(150L)
         closeKeyboard()
         settle(150L)
@@ -117,7 +119,9 @@ class MobileTableScenarioTest {
         assertKeyboardOpen(true)
         uiTest.onNodeWithTag(VerseTestTags.MobileFormatToolbar).assertIsDisplayed()
 
-        tapToolbar("Insert table")
+        tapToolbar("Attach")
+        settle(120L)
+        tapText("Insert table")
         settle(150L)
         assertEquals(1, editorState.document.tables.size)
         uiTest.onNodeWithTag(VerseTestTags.TableBlock).assertIsDisplayed()

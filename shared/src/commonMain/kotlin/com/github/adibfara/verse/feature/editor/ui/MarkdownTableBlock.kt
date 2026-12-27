@@ -1587,7 +1587,7 @@ private fun TableCellInput(
             selection = TextRange(cellFieldValue.selection.start.coerceIn(0, cellFieldValue.text.length)),
         )
     }
-    val cellDragGuard = remember { MouseDragSelectionGuard() }
+    val cellDragGuard = remember { PointerDragSelectionGuard() }
     SideEffect {
         currentOnRegisterCell.value?.invoke(cellCoords, layout.value, masked, value.length)
         if (isFocused) {
@@ -1849,7 +1849,7 @@ private fun TableCellInput(
                             }
                             drawContent()
                         }
-                        .trackMouseSelectionDrag(cellDragGuard)
+                        .trackPointerSelectionDrag(cellDragGuard)
                         .pointerInput(Unit) {
                             val slop = viewConfiguration.touchSlop
                             awaitEachGesture {

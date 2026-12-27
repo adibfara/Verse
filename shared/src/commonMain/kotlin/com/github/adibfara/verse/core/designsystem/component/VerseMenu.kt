@@ -62,8 +62,11 @@ sealed interface MenuEntry {
         val value: String,
         val onDecrease: () -> Unit,
         val onIncrease: () -> Unit,
+        val icon: ImageVector? = null,
         val decreaseEnabled: Boolean = true,
         val increaseEnabled: Boolean = true,
+        val decreaseDescription: String = "Decrease",
+        val increaseDescription: String = "Increase",
     ) : MenuEntry
 
     data object Separator : MenuEntry
@@ -221,6 +224,20 @@ internal fun MenuStepperRow(entry: MenuEntry.Stepper) {
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (entry.icon != null) {
+            Box(
+                modifier = Modifier.size(VerseTheme.sizes.icon),
+                contentAlignment = Alignment.Center,
+            ) {
+                VerseIcon(
+                    icon = entry.icon,
+                    contentDescription = null,
+                    tint = VerseTheme.colors.textPrimary,
+                    size = VerseTheme.sizes.icon,
+                )
+            }
+            Spacer(modifier = Modifier.padding(horizontal = VerseTheme.spacing.xs))
+        }
         VerseText(
             text = entry.label,
             modifier = Modifier.weight(1f),
@@ -234,6 +251,8 @@ internal fun MenuStepperRow(entry: MenuEntry.Stepper) {
             onIncrease = entry.onIncrease,
             decreaseEnabled = entry.decreaseEnabled,
             increaseEnabled = entry.increaseEnabled,
+            decreaseDescription = entry.decreaseDescription,
+            increaseDescription = entry.increaseDescription,
         )
     }
 }

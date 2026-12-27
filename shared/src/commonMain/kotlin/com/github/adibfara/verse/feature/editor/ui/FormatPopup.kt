@@ -180,6 +180,10 @@ internal fun UnifiedFormatToolbarContent(
     onOpenLink: ((String) -> Unit)? = null,
     onInsertLink: (() -> Unit)? = null,
     attachActions: AttachActions? = null,
+    preferDropdownsAbove: Boolean = false,
+    includeIndentInListMenu: Boolean = false,
+    includeInsertTableInAttachMenu: Boolean = false,
+    touchFriendly: Boolean = false,
 ) {
     val typography = VerseTheme.typography
     val sizes = VerseTheme.sizes
@@ -200,6 +204,7 @@ internal fun UnifiedFormatToolbarContent(
             active = openMenu == ToolbarDropdown.List || state.lineMarker != LineMarkerKind.None,
             contentDescription = "List",
             testTag = "toolbar-list-selector",
+            touchFriendly = touchFriendly,
             onPress = { dismissGuard.consumeIfDismissed(ToolbarDropdown.List) },
             onClick = {
                 openMenu = if (openMenu == ToolbarDropdown.List) null else ToolbarDropdown.List
@@ -214,6 +219,7 @@ internal fun UnifiedFormatToolbarContent(
         }
         ToolbarDropdownPopup(
             visible = openMenu == ToolbarDropdown.List,
+            preferAbove = preferDropdownsAbove,
             onDismiss = {
                 dismissGuard.recordDismiss(ToolbarDropdown.List)
                 openMenu = null
@@ -223,6 +229,7 @@ internal fun UnifiedFormatToolbarContent(
                 icon = VerseIcons.ListBullet,
                 label = "Bulleted list",
                 selected = state.lineMarker == LineMarkerKind.Bullet,
+                touchFriendly = touchFriendly,
                 onClick = {
                     openMenu = null
                     onAction(FormatAction.SetLineMarker(LineMarkerKind.Bullet))
@@ -232,6 +239,7 @@ internal fun UnifiedFormatToolbarContent(
                 icon = VerseIcons.CheckSquare,
                 label = "Checklist",
                 selected = state.lineMarker == LineMarkerKind.Task,
+                touchFriendly = touchFriendly,
                 onClick = {
                     openMenu = null
                     onAction(FormatAction.SetLineMarker(LineMarkerKind.Task))
@@ -241,11 +249,35 @@ internal fun UnifiedFormatToolbarContent(
                 icon = VerseIcons.ListOrdered,
                 label = "Numbered list",
                 selected = state.lineMarker == LineMarkerKind.Ordered,
+                touchFriendly = touchFriendly,
                 onClick = {
                     openMenu = null
                     onAction(FormatAction.SetLineMarker(LineMarkerKind.Ordered))
                 },
             )
+            if (includeIndentInListMenu) {
+                DropdownSeparator()
+                ToolbarDropdownRow(
+                    icon = VerseIcons.IndentIncrease,
+                    label = "Indent",
+                    selected = false,
+                    touchFriendly = touchFriendly,
+                    onClick = {
+                        openMenu = null
+                        onAction(FormatAction.Indent(outdent = false))
+                    },
+                )
+                ToolbarDropdownRow(
+                    icon = VerseIcons.IndentDecrease,
+                    label = "Outdent",
+                    selected = false,
+                    touchFriendly = touchFriendly,
+                    onClick = {
+                        openMenu = null
+                        onAction(FormatAction.Indent(outdent = true))
+                    },
+                )
+            }
         }
     }
 
@@ -257,6 +289,7 @@ internal fun UnifiedFormatToolbarContent(
             active = openMenu == ToolbarDropdown.TextType || state.headingLevel in 1..6,
             contentDescription = "Text type",
             testTag = "toolbar-text-type",
+            touchFriendly = touchFriendly,
             onPress = { dismissGuard.consumeIfDismissed(ToolbarDropdown.TextType) },
             onClick = {
                 openMenu = if (openMenu == ToolbarDropdown.TextType) null else ToolbarDropdown.TextType
@@ -271,6 +304,7 @@ internal fun UnifiedFormatToolbarContent(
         }
         ToolbarDropdownPopup(
             visible = openMenu == ToolbarDropdown.TextType,
+            preferAbove = preferDropdownsAbove,
             onDismiss = {
                 dismissGuard.recordDismiss(ToolbarDropdown.TextType)
                 openMenu = null
@@ -280,6 +314,7 @@ internal fun UnifiedFormatToolbarContent(
                 badge = "T",
                 label = "Text",
                 selected = state.headingLevel == 0,
+                touchFriendly = touchFriendly,
                 onClick = {
                     openMenu = null
                     onAction(FormatAction.SetHeading(state.range.start, 0))
@@ -290,6 +325,7 @@ internal fun UnifiedFormatToolbarContent(
                     badge = "H$level",
                     label = "Heading $level",
                     selected = state.headingLevel == level,
+                    touchFriendly = touchFriendly,
                     onClick = {
                         openMenu = null
                         onAction(FormatAction.SetHeading(state.range.start, level))
@@ -304,6 +340,7 @@ internal fun UnifiedFormatToolbarContent(
     FormatButton(
         selected = InlineFormat.Bold in state.formats,
         tooltip = "Bold",
+        touchFriendly = touchFriendly,
         onClick = {
             openMenu = null
             onAction(FormatAction.ToggleInline(state.range, InlineFormat.Bold))
@@ -319,6 +356,7 @@ internal fun UnifiedFormatToolbarContent(
     FormatButton(
         selected = InlineFormat.Italic in state.formats,
         tooltip = "Italic",
+        touchFriendly = touchFriendly,
         onClick = {
             openMenu = null
             onAction(FormatAction.ToggleInline(state.range, InlineFormat.Italic))
@@ -334,6 +372,7 @@ internal fun UnifiedFormatToolbarContent(
     FormatButton(
         selected = InlineFormat.Strikethrough in state.formats,
         tooltip = "Strikethrough",
+        touchFriendly = touchFriendly,
         onClick = {
             openMenu = null
             onAction(FormatAction.ToggleInline(state.range, InlineFormat.Strikethrough))
@@ -349,6 +388,7 @@ internal fun UnifiedFormatToolbarContent(
     FormatButton(
         selected = InlineFormat.Highlight in state.formats,
         tooltip = "Highlight",
+        touchFriendly = touchFriendly,
         onClick = {
             openMenu = null
             onAction(FormatAction.ToggleInline(state.range, InlineFormat.Highlight))
@@ -364,6 +404,7 @@ internal fun UnifiedFormatToolbarContent(
     FormatButton(
         selected = InlineFormat.Code in state.formats,
         tooltip = "Inline code",
+        touchFriendly = touchFriendly,
         onClick = {
             openMenu = null
             onAction(FormatAction.ToggleInline(state.range, InlineFormat.Code))
@@ -382,6 +423,7 @@ internal fun UnifiedFormatToolbarContent(
     FormatButton(
         selected = state.isLink,
         tooltip = if (state.isLink) "Edit link" else "Link",
+        touchFriendly = touchFriendly,
         onClick = {
             openMenu = null
             if (state.isLink && state.linkRange != null) {
@@ -400,11 +442,12 @@ internal fun UnifiedFormatToolbarContent(
             size = sizes.iconSmall,
         )
     }
-    if (attachActions != null) {
+    if (attachActions != null || includeInsertTableInAttachMenu) {
         Box {
             FormatButton(
                 selected = openMenu == ToolbarDropdown.Attach,
                 tooltip = "Attach",
+                touchFriendly = touchFriendly,
                 onPress = { dismissGuard.consumeIfDismissed(ToolbarDropdown.Attach) },
                 onClick = {
                     openMenu = if (openMenu == ToolbarDropdown.Attach) null else ToolbarDropdown.Attach
@@ -419,46 +462,68 @@ internal fun UnifiedFormatToolbarContent(
             }
             ToolbarDropdownPopup(
                 visible = openMenu == ToolbarDropdown.Attach,
+                preferAbove = preferDropdownsAbove,
                 onDismiss = {
                     dismissGuard.recordDismiss(ToolbarDropdown.Attach)
                     openMenu = null
                 },
             ) {
-                ToolbarDropdownRow(
-                    icon = VerseIcons.FilePlus,
-                    label = "New note",
-                    selected = false,
-                    onClick = {
-                        openMenu = null
-                        attachActions.onNewNote()
-                    },
-                )
-                ToolbarDropdownRow(
-                    icon = VerseIcons.Link,
-                    label = "Link note",
-                    selected = false,
-                    onClick = {
-                        openMenu = null
-                        attachActions.onLinkNote()
-                    },
-                )
-                ToolbarDropdownRow(
-                    icon = VerseIcons.Image,
-                    label = "Insert image",
-                    selected = false,
-                    onClick = {
-                        openMenu = null
-                        attachActions.onPickImage()
-                    },
-                )
-                attachActions.onTakePhoto?.let { onTakePhoto ->
+                if (attachActions != null) {
                     ToolbarDropdownRow(
-                        icon = VerseIcons.Camera,
-                        label = "Take photo",
+                        icon = VerseIcons.FilePlus,
+                        label = "New note",
                         selected = false,
+                        touchFriendly = touchFriendly,
                         onClick = {
                             openMenu = null
-                            onTakePhoto()
+                            attachActions.onNewNote()
+                        },
+                    )
+                    ToolbarDropdownRow(
+                        icon = VerseIcons.Link,
+                        label = "Link note",
+                        selected = false,
+                        touchFriendly = touchFriendly,
+                        onClick = {
+                            openMenu = null
+                            attachActions.onLinkNote()
+                        },
+                    )
+                    ToolbarDropdownRow(
+                        icon = VerseIcons.Image,
+                        label = "Insert image",
+                        selected = false,
+                        touchFriendly = touchFriendly,
+                        onClick = {
+                            openMenu = null
+                            attachActions.onPickImage()
+                        },
+                    )
+                    attachActions.onTakePhoto?.let { onTakePhoto ->
+                        ToolbarDropdownRow(
+                            icon = VerseIcons.Camera,
+                            label = "Take photo",
+                            selected = false,
+                            touchFriendly = touchFriendly,
+                            onClick = {
+                                openMenu = null
+                                onTakePhoto()
+                            },
+                        )
+                    }
+                }
+                if (includeInsertTableInAttachMenu) {
+                    if (attachActions != null) {
+                        DropdownSeparator()
+                    }
+                    ToolbarDropdownRow(
+                        icon = VerseIcons.Table,
+                        label = "Insert table",
+                        selected = false,
+                        touchFriendly = touchFriendly,
+                        onClick = {
+                            openMenu = null
+                            onAction(FormatAction.InsertTable())
                         },
                     )
                 }
@@ -479,6 +544,7 @@ internal fun UnifiedFormatToolbarContent(
             active = openMenu == ToolbarDropdown.Alignment || state.alignment != TextAlignment.Left,
             contentDescription = "Alignment",
             testTag = "toolbar-alignment",
+            touchFriendly = touchFriendly,
             onPress = { dismissGuard.consumeIfDismissed(ToolbarDropdown.Alignment) },
             onClick = {
                 openMenu = if (openMenu == ToolbarDropdown.Alignment) null else ToolbarDropdown.Alignment
@@ -493,6 +559,7 @@ internal fun UnifiedFormatToolbarContent(
         }
         ToolbarDropdownPopup(
             visible = openMenu == ToolbarDropdown.Alignment,
+            preferAbove = preferDropdownsAbove,
             onDismiss = {
                 dismissGuard.recordDismiss(ToolbarDropdown.Alignment)
                 openMenu = null
@@ -502,6 +569,7 @@ internal fun UnifiedFormatToolbarContent(
                 icon = VerseIcons.AlignLeft,
                 label = "Align left",
                 selected = state.alignment == TextAlignment.Left,
+                touchFriendly = touchFriendly,
                 onClick = {
                     openMenu = null
                     onAction(FormatAction.SetAlignment(TextAlignment.Left))
@@ -511,6 +579,7 @@ internal fun UnifiedFormatToolbarContent(
                 icon = VerseIcons.AlignCenter,
                 label = "Align center",
                 selected = state.alignment == TextAlignment.Center,
+                touchFriendly = touchFriendly,
                 onClick = {
                     openMenu = null
                     onAction(FormatAction.SetAlignment(TextAlignment.Center))
@@ -520,6 +589,7 @@ internal fun UnifiedFormatToolbarContent(
                 icon = VerseIcons.AlignRight,
                 label = "Align right",
                 selected = state.alignment == TextAlignment.Right,
+                touchFriendly = touchFriendly,
                 onClick = {
                     openMenu = null
                     onAction(FormatAction.SetAlignment(TextAlignment.Right))
@@ -529,6 +599,7 @@ internal fun UnifiedFormatToolbarContent(
                 icon = VerseIcons.AlignJustify,
                 label = "Justify",
                 selected = state.alignment == TextAlignment.Justify,
+                touchFriendly = touchFriendly,
                 onClick = {
                     openMenu = null
                     onAction(FormatAction.SetAlignment(TextAlignment.Justify))
@@ -892,6 +963,7 @@ private fun ToolbarDropdownButton(
     active: Boolean,
     contentDescription: String,
     testTag: String,
+    touchFriendly: Boolean = false,
     onPress: () -> Boolean = { false },
     onClick: () -> Unit,
     content: @Composable (Color) -> Unit,
@@ -906,7 +978,7 @@ private fun ToolbarDropdownButton(
     Row(
         modifier = Modifier
             .testTag(testTag)
-            .height(VerseTheme.sizes.iconButtonSmall)
+            .height(if (touchFriendly) VerseTheme.sizes.iconButton else VerseTheme.sizes.iconButtonSmall)
             .background(background, VerseTheme.shapes.small)
             .semantics { this.contentDescription = contentDescription }
             .hoverable(interactionSource)
@@ -935,6 +1007,7 @@ private fun ToolbarDropdownButton(
 private fun ToolbarDropdownPopup(
     visible: Boolean,
     onDismiss: () -> Unit,
+    preferAbove: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val transitionState = remember { MutableTransitionState(false) }
@@ -944,7 +1017,7 @@ private fun ToolbarDropdownPopup(
     val colors = VerseTheme.colors
     val shape = VerseTheme.shapes.medium
     val gapPx = with(LocalDensity.current) { VerseTheme.spacing.xs.roundToPx() }
-    val provider = remember(gapPx) { ToolbarDropdownPositionProvider(gapPx) }
+    val provider = remember(gapPx, preferAbove) { ToolbarDropdownPositionProvider(gapPx, preferAbove) }
     Popup(
         popupPositionProvider = provider,
         onDismissRequest = { if (visible) onDismiss() },
@@ -978,6 +1051,7 @@ private fun ToolbarDropdownPopup(
 
 private class ToolbarDropdownPositionProvider(
     private val gap: Int,
+    private val preferAbove: Boolean = false,
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -989,13 +1063,30 @@ private class ToolbarDropdownPositionProvider(
             .coerceIn(gap, maxOf(gap, windowSize.width - popupContentSize.width - gap))
         val belowY = anchorBounds.bottom + gap
         val aboveY = anchorBounds.top - popupContentSize.height - gap
-        val y = if (belowY + popupContentSize.height <= windowSize.height - gap) {
-            belowY
+        val fitsBelow = belowY + popupContentSize.height <= windowSize.height - gap
+        val fitsAbove = aboveY >= gap
+        val y = if (preferAbove) {
+            when {
+                fitsAbove -> aboveY
+                fitsBelow && windowSize.height - anchorBounds.bottom > anchorBounds.top -> belowY
+                else -> aboveY.coerceAtLeast(gap)
+            }
         } else {
-            aboveY.coerceAtLeast(gap)
+            if (fitsBelow) belowY else aboveY.coerceAtLeast(gap)
         }
         return IntOffset(x, y)
     }
+}
+
+@Composable
+private fun DropdownSeparator() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = VerseTheme.spacing.xs, vertical = VerseTheme.spacing.xxs)
+            .height(VerseTheme.sizes.borderWidth)
+            .background(VerseTheme.colors.border),
+    )
 }
 
 @Composable
@@ -1003,6 +1094,7 @@ private fun ToolbarDropdownRow(
     icon: ImageVector,
     label: String,
     selected: Boolean,
+    touchFriendly: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1018,7 +1110,10 @@ private fun ToolbarDropdownRow(
             .pointerInput(Unit) {
                 detectTapGestures { currentClick.value() }
             }
-            .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
+            .padding(
+                horizontal = VerseTheme.spacing.sm,
+                vertical = if (touchFriendly) VerseTheme.spacing.sm else VerseTheme.spacing.xs,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
     ) {
@@ -1051,6 +1146,7 @@ private fun ToolbarDropdownTextRow(
     badge: String,
     label: String,
     selected: Boolean,
+    touchFriendly: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1066,7 +1162,10 @@ private fun ToolbarDropdownTextRow(
             .pointerInput(Unit) {
                 detectTapGestures { currentClick.value() }
             }
-            .padding(horizontal = VerseTheme.spacing.sm, vertical = VerseTheme.spacing.xs),
+            .padding(
+                horizontal = VerseTheme.spacing.sm,
+                vertical = if (touchFriendly) VerseTheme.spacing.sm else VerseTheme.spacing.xs,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
     ) {
@@ -1281,6 +1380,7 @@ private fun PopupSeparator() {
 private fun FormatButton(
     selected: Boolean,
     tooltip: String? = null,
+    touchFriendly: Boolean = false,
     onPress: () -> Boolean = { false },
     onClick: () -> Unit,
     content: @Composable (Color) -> Unit,
@@ -1303,7 +1403,7 @@ private fun FormatButton(
     }
     Box(
         modifier = Modifier
-            .size(VerseTheme.sizes.iconButtonSmall)
+            .size(if (touchFriendly) VerseTheme.sizes.iconButton else VerseTheme.sizes.iconButtonSmall)
             .background(background, VerseTheme.shapes.small)
             .then(
                 if (tooltip != null) {

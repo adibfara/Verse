@@ -3,8 +3,8 @@ package com.github.adibfara.verse.uitest.scenarios
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
@@ -41,7 +41,9 @@ class MobileHumanWorkflowScenarioTest {
         assertEditorFocused(true)
         step("01-title-enter-focuses-body")
 
-        tapToolbar("Bulleted list")
+        uiTest.onNodeWithTag("toolbar-list-selector").performScrollTo()
+        tapTag("toolbar-list-selector")
+        tapText("Bulleted list")
         assertEditorFocused(true)
         assertKeyboardOpen(true)
         assertEditorText("- ")
@@ -60,7 +62,9 @@ class MobileHumanWorkflowScenarioTest {
 
         selectRange(0, editorText.length)
         pressBackspace()
-        tapToolbar("Checklist")
+        uiTest.onNodeWithTag("toolbar-list-selector").performScrollTo()
+        tapTag("toolbar-list-selector")
+        tapText("Checklist")
         assertEditorFocused(true)
         assertTrue(shouldCapitalizeAt(editorText, editorState.value.selection.start))
         typeText("Buy milk")
@@ -78,27 +82,64 @@ class MobileHumanWorkflowScenarioTest {
         assertEditorText("")
         step("04-mobile-deleted-all-checkboxes")
 
-        tapToolbar("Heading")
+        uiTest.onNodeWithTag("toolbar-text-type").performScrollTo()
+        tapTag("toolbar-text-type")
+        tapText("Heading 1")
         assertEditorFocused(true)
         assertTrue(shouldCapitalizeAt(editorText, editorState.value.selection.start))
         typeText("Shopping ")
         val wordStart = editorText.indexOf("Shopping ")
         selectRange(wordStart, editorText.length)
-        uiTest.onAllNodesWithText("B", useUnmergedTree = true).onFirst().performScrollTo()
-        tapText("B")
+        tapToolbar("Bold")
         assertEditorFocused(true)
         assertKeyboardOpen(true)
         assertEquals("# **Shopping** ", editorText)
         step("05-mobile-toolbar-bold-trailing-space")
 
-        uiTest.onAllNodesWithContentDescription("Numbered list", useUnmergedTree = true).onFirst().performScrollTo()
-        tapToolbar("Numbered list")
+        uiTest.onNodeWithTag("toolbar-list-selector").performScrollTo()
+        tapTag("toolbar-list-selector")
+        tapText("Numbered list")
         assertEditorFocused(true)
         assertKeyboardOpen(true)
-        tapToolbar("Indent")
+        uiTest.onNodeWithTag("toolbar-list-selector").performScrollTo()
+        tapTag("toolbar-list-selector")
+        tapText("Indent")
         assertEditorFocused(true)
-        tapToolbar("Outdent")
+        uiTest.onNodeWithTag("toolbar-list-selector").performScrollTo()
+        tapTag("toolbar-list-selector")
+        tapText("Outdent")
         assertEditorFocused(true)
+
+        uiTest.onNodeWithTag("toolbar-alignment").performScrollTo()
+        tapTag("toolbar-alignment")
+        uiTest.onNodeWithText("Align center").assertIsDisplayed()
+        step("05b-mobile-alignment-dropdown")
+        tapText("Align center")
+        assertEditorFocused(true)
+        assertKeyboardOpen(true)
+        assertTrue(
+            editorText.contains("align=\"center\""),
+            "Expected centered alignment, got:\n$editorText",
+        )
+
+        val textAfterAlign = editorText
+        val listBounds = uiTest.onNodeWithTag("toolbar-list-selector").fetchSemanticsNode().boundsInRoot
+        val undoBounds = uiTest.onAllNodesWithContentDescription("Undo", useUnmergedTree = true)
+            .onFirst().fetchSemanticsNode().boundsInRoot
+        val redoBounds = uiTest.onAllNodesWithContentDescription("Redo", useUnmergedTree = true)
+            .onFirst().fetchSemanticsNode().boundsInRoot
+        val hideBounds = uiTest.onAllNodesWithContentDescription("Hide keyboard", useUnmergedTree = true)
+            .onFirst().fetchSemanticsNode().boundsInRoot
+        assertTrue(undoBounds.left > listBounds.left, "Expected Undo at the end of the mobile toolbar")
+        assertTrue(redoBounds.left > undoBounds.left, "Expected Redo after Undo")
+        assertTrue(hideBounds.left > redoBounds.left, "Expected Hide keyboard after Redo")
+
+        tapContentDescription("Undo")
+        assertEditorFocused(true)
+        assertFalse(editorText == textAfterAlign, "Expected Undo to revert alignment change")
+        tapContentDescription("Redo")
+        assertEditorFocused(true)
+        assertEquals(textAfterAlign, editorText)
 
         tapContentDescription("Hide keyboard")
         assertKeyboardOpen(false)

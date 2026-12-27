@@ -19,6 +19,7 @@ import com.github.adibfara.verse.core.markdown.inlineLinkAt
 import com.github.adibfara.verse.core.markdown.insertedNewlineOffset
 import com.github.adibfara.verse.core.markdown.lineMarkerKindAt
 import com.github.adibfara.verse.core.markdown.parseLinkParts
+import com.github.adibfara.verse.core.markdown.shouldCapitalizeAfterPrefix
 import com.github.adibfara.verse.core.markdown.shouldCapitalizeAt
 import com.github.adibfara.verse.core.markdown.specialSpanAt
 import com.github.adibfara.verse.core.markdown.taskMarkerBackspaceEdit
@@ -911,6 +912,61 @@ class MarkdownFormattingTest {
         assertFalse(shouldCapitalizeAt("- milk", 3))
         assertFalse(shouldCapitalizeAt("- [ ] buy", 7))
         assertFalse(shouldCapitalizeAt("Hello world", 5))
+
+        assertTrue(shouldCapitalizeAt("> - ", 4))
+        assertTrue(shouldCapitalizeAt("> - [ ] ", 8))
+        assertTrue(shouldCapitalizeAt("> - [x] ", 8))
+        assertTrue(shouldCapitalizeAt("> 1. ", 5))
+        assertTrue(shouldCapitalizeAt("> # ", 4))
+        assertTrue(shouldCapitalizeAt("> ## ", 5))
+        assertTrue(shouldCapitalizeAt("> > - [ ] ", 10))
+        assertFalse(shouldCapitalizeAt("> - milk", 5))
+        assertFalse(shouldCapitalizeAt("> #", 3))
+
+        assertTrue(shouldCapitalizeAt("<div align=\"center\">", 20))
+        assertTrue(shouldCapitalizeAt("<div align=\"center\"></div>", 20))
+        assertTrue(shouldCapitalizeAt("<div align=\"right\">- ", 21))
+        assertTrue(shouldCapitalizeAt("<div align=\"center\"># ", 22))
+        assertTrue(shouldCapitalizeAt("<div align=\"center\">- [ ] ", 26))
+        assertTrue(shouldCapitalizeAt("  <p align='center'>> - ", 24))
+        assertFalse(shouldCapitalizeAt("<div align=\"center\">Hello</div>", 22))
+        assertFalse(shouldCapitalizeAt("<div align=\"center\"></div>", 10))
+        assertFalse(shouldCapitalizeAt("<div align=\"center\"", 19))
+    }
+
+    @Test
+    fun shouldCapitalizeAfterPrefixOnlyReturnsTrueAfterNonWhitespaceMarkdownPrefixes() {
+        assertFalse(shouldCapitalizeAfterPrefix("", 0))
+        assertFalse(shouldCapitalizeAfterPrefix("Hello\n", 6))
+        assertFalse(shouldCapitalizeAfterPrefix("Hello\n  ", 8))
+        assertFalse(shouldCapitalizeAfterPrefix("- ", 0))
+        assertFalse(shouldCapitalizeAfterPrefix("- ", 1))
+        assertFalse(shouldCapitalizeAfterPrefix("- milk", 3))
+        assertFalse(shouldCapitalizeAfterPrefix("#", 1))
+        assertFalse(shouldCapitalizeAfterPrefix(">", 1))
+        assertFalse(shouldCapitalizeAfterPrefix("<div align=\"center\">Hello</div>", 22))
+
+        assertTrue(shouldCapitalizeAfterPrefix("- ", 2))
+        assertTrue(shouldCapitalizeAfterPrefix("  - ", 4))
+        assertTrue(shouldCapitalizeAfterPrefix("* ", 2))
+        assertTrue(shouldCapitalizeAfterPrefix("+ ", 2))
+        assertTrue(shouldCapitalizeAfterPrefix("- [ ] ", 6))
+        assertTrue(shouldCapitalizeAfterPrefix("- [x] ", 6))
+        assertTrue(shouldCapitalizeAfterPrefix("1. ", 3))
+        assertTrue(shouldCapitalizeAfterPrefix("1) ", 3))
+        assertTrue(shouldCapitalizeAfterPrefix("1. [ ] ", 7))
+        assertTrue(shouldCapitalizeAfterPrefix("# ", 2))
+        assertTrue(shouldCapitalizeAfterPrefix("### ", 4))
+        assertTrue(shouldCapitalizeAfterPrefix("###### ", 7))
+        assertTrue(shouldCapitalizeAfterPrefix("> ", 2))
+        assertTrue(shouldCapitalizeAfterPrefix("> > ", 4))
+        assertTrue(shouldCapitalizeAfterPrefix("> - ", 4))
+        assertTrue(shouldCapitalizeAfterPrefix("> - [ ] ", 8))
+        assertTrue(shouldCapitalizeAfterPrefix("> 1. ", 5))
+        assertTrue(shouldCapitalizeAfterPrefix("> ## ", 5))
+        assertTrue(shouldCapitalizeAfterPrefix("<div align=\"center\">", 20))
+        assertTrue(shouldCapitalizeAfterPrefix("<div align=\"right\">- ", 21))
+        assertTrue(shouldCapitalizeAfterPrefix("<div align=\"center\"># ", 22))
     }
 
     @Test

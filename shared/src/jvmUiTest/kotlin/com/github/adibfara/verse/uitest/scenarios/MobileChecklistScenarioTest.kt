@@ -3,6 +3,7 @@ package com.github.adibfara.verse.uitest.scenarios
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
 import com.github.adibfara.verse.core.model.EditorMode
@@ -35,8 +36,11 @@ class MobileChecklistScenarioTest {
         uiTest.onNodeWithTag(VerseTestTags.MobileFormatToolbar).assertIsDisplayed()
         step("02-keyboard-open")
 
-        tapToolbar("Checklist")
+        uiTest.onNodeWithTag("toolbar-list-selector").performScrollTo()
+        tapTag("toolbar-list-selector")
+        tapText("Checklist")
         assertEditorText("- [ ] ")
+        assertKeyboardOpen(true)
         step("03-checkbox-inserted")
 
         typeText("Buy milk")

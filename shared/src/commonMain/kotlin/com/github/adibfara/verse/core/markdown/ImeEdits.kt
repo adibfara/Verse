@@ -53,27 +53,43 @@ fun imeBatchFixup(before: String, after: String, selection: MdRange): TextEdit? 
     return taskMarkerBackspaceEdit(before, after, selection)
 }
 
-fun shouldCapitalizeAt(text: String, offset: Int): Boolean {
+private val AlignmentOpenPrefixRegex = Regex(
+    """<(div|p)\s+align\s*=\s*["']?(left|center|right|justify)["']?\s*>""",
+    RegexOption.IGNORE_CASE,
+)
+
+private enum class CapsPosition {
+    None,
+    LineStart,
+    AfterPrefix,
+}
+
+fun shouldCapitalizeAt(text: String, offset: Int): Boolean =
+    capsPositionAt(text, offset) != CapsPosition.None
+
+fun shouldCapitalizeAfterPrefix(text: String, offset: Int): Boolean =
+    capsPositionAt(text, offset) == CapsPosition.AfterPrefix
+
+private fun capsPositionAt(text: String, offset: Int): CapsPosition {
     val caret = offset.coerceIn(0, text.length)
     val line = lineRangeAt(text, caret)
-    if (caret == line.start) return true
+    if (caret == line.start) return CapsPosition.LineStart
 
     var cursor = line.start
     while (cursor < line.end && (text[cursor] == ' ' || text[cursor] == '\t')) cursor++
-    if (cursor == caret) return true
+    if (caret < cursor) return CapsPosition.None
+    if (caret == cursor) return CapsPosition.LineStart
+    if (cursor >= line.end) return CapsPosition.None
 
-    if (text[cursor] == '#') {
-        var hashes = 0
-        var headingCursor = cursor
-        while (headingCursor < line.end && text[headingCursor] == '#') {
-            hashes++
-            headingCursor++
+    if (text[cursor] == '<') {
+        val openMatch = AlignmentOpenPrefixRegex.matchAt(text, cursor)
+        if (openMatch != null && openMatch.range.last < line.end) {
+            cursor = openMatch.range.last + 1
+            while (cursor < line.end && (text[cursor] == ' ' || text[cursor] == '\t')) cursor++
+            if (caret < cursor) return CapsPosition.None
+            if (caret == cursor) return CapsPosition.AfterPrefix
+            if (cursor >= line.end) return CapsPosition.None
         }
-        if (hashes in 1..6 && headingCursor < line.end && text[headingCursor] == ' ') {
-            while (headingCursor < line.end && text[headingCursor] == ' ') headingCursor++
-            if (headingCursor == caret) return true
-        }
-        return false
     }
 
     if (text[cursor] == '>') {
@@ -92,8 +108,25 @@ fun shouldCapitalizeAt(text: String, offset: Int): Boolean {
                 else -> break
             }
         }
-        if (sawTrailingSpace && quoteCursor == caret) return true
-        return false
+        if (!sawTrailingSpace) return CapsPosition.None
+        cursor = quoteCursor
+        if (caret < cursor) return CapsPosition.None
+        if (caret == cursor) return CapsPosition.AfterPrefix
+        if (cursor >= line.end) return CapsPosition.None
+    }
+
+    if (text[cursor] == '#') {
+        var hashes = 0
+        var headingCursor = cursor
+        while (headingCursor < line.end && text[headingCursor] == '#') {
+            hashes++
+            headingCursor++
+        }
+        if (hashes in 1..6 && headingCursor < line.end && text[headingCursor] == ' ') {
+            while (headingCursor < line.end && text[headingCursor] == ' ') headingCursor++
+            if (headingCursor == caret) return CapsPosition.AfterPrefix
+        }
+        return CapsPosition.None
     }
 
     var listCursor = cursor
@@ -107,14 +140,14 @@ fun shouldCapitalizeAt(text: String, offset: Int): Boolean {
             listCursor++
         }
         if (digits == 0 || listCursor >= line.end || (text[listCursor] != '.' && text[listCursor] != ')')) {
-            return false
+            return CapsPosition.None
         }
         listCursor++
     }
 
-    if (listCursor >= line.end || text[listCursor] != ' ') return false
+    if (listCursor >= line.end || text[listCursor] != ' ') return CapsPosition.None
     while (listCursor < line.end && text[listCursor] == ' ') listCursor++
-    if (listCursor == caret) return true
+    if (listCursor == caret) return CapsPosition.AfterPrefix
 
     if (listCursor + 3 <= line.end &&
         text[listCursor] == '[' &&
@@ -124,9 +157,9 @@ fun shouldCapitalizeAt(text: String, offset: Int): Boolean {
         var taskCursor = listCursor + 3
         if (taskCursor < line.end && text[taskCursor] == ' ') {
             while (taskCursor < line.end && text[taskCursor] == ' ') taskCursor++
-            if (taskCursor == caret) return true
+            if (taskCursor == caret) return CapsPosition.AfterPrefix
         }
     }
 
-    return false
+    return CapsPosition.None
 }
