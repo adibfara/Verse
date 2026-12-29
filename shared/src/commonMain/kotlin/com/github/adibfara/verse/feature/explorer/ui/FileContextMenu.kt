@@ -62,6 +62,15 @@ fun fileContextMenuEntries(
                     onClick = { onEvent(ExplorerEvent.OpenInNewTab(node)) },
                 ),
             )
+            if (node.kind == FileKind.Markdown) {
+                add(
+                    MenuEntry.Action(
+                        label = "Slideshow",
+                        icon = VerseIcons.Presentation,
+                        onClick = { onEvent(ExplorerEvent.StartSlideshow(node)) },
+                    ),
+                )
+            }
         }
         if (!isMobile && !node.isDirectory) {
             add(
@@ -71,6 +80,15 @@ fun fileContextMenuEntries(
                     onClick = { onEvent(ExplorerEvent.Activate(node)) },
                 ),
             )
+            if (node.kind == FileKind.Markdown) {
+                add(
+                    MenuEntry.Action(
+                        label = "Slideshow",
+                        icon = VerseIcons.Presentation,
+                        onClick = { onEvent(ExplorerEvent.StartSlideshow(node)) },
+                    ),
+                )
+            }
             if (canLinkInCurrentNote) {
                 add(
                     MenuEntry.Action(
@@ -167,7 +185,7 @@ fun fileContextMenuEntries(
             ),
         )
         add(MenuEntry.Separator)
-        val hasOpenExternal = !node.isDirectory && node.kind != FileKind.Other
+        val hasOpenExternal = !node.isDirectory
         if (hasOpenExternal) {
             add(
                 MenuEntry.Action(

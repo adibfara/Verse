@@ -39,6 +39,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIconButton
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
+import com.github.adibfara.verse.core.designsystem.theme.UnsupportedFileAlpha
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
@@ -276,25 +277,27 @@ private fun RecentFileRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
+            val isUnsupported = node.isUnsupported
+            val contentAlpha = if (isUnsupported) UnsupportedFileAlpha else 1f
             NodeIcon(
                 customIcon = customIcon,
                 isDirectory = false,
                 kind = node.kind,
                 size = sizes.iconSmall,
-                tint = colors.textMuted,
+                tint = colors.textMuted.copy(alpha = contentAlpha),
             )
             Column(modifier = Modifier.weight(1f)) {
                 VerseText(
-                    text = node.path.nameWithoutExtension,
+                    text = if (isUnsupported) node.name else node.path.nameWithoutExtension,
                     style = VerseTheme.typography.treeItem,
-                    color = colors.textPrimary,
+                    color = (if (isUnsupported) colors.textMuted else colors.textPrimary).copy(alpha = contentAlpha),
                     maxLines = 1,
                 )
                 if (folder.isNotEmpty()) {
                     VerseText(
                         text = folder,
                         style = VerseTheme.typography.uiSmall,
-                        color = colors.textMuted,
+                        color = colors.textMuted.copy(alpha = contentAlpha),
                         maxLines = 1,
                     )
                 }

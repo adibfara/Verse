@@ -113,4 +113,7 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 expect fun PlatformStatusBarStyle(isDarkTheme: Boolean)
 
 @Composable
+expect fun PlatformImmersiveMode(enabled: Boolean)
+
+@Composable
 expect fun PlatformFolderPickerOverlay()

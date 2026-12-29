@@ -14,6 +14,10 @@ import kotlinx.serialization.Serializable
 const val EditorFontSizeStep = 1f
 const val MinEditorFontSize = 9f
 const val MaxEditorFontSize = 40f
+const val SlideshowFontSizeStep = 2f
+const val MinSlideshowFontSize = 16f
+const val MaxSlideshowFontSize = 48f
+const val DefaultSlideshowFontSize = 26f
 const val DefaultJournalFolder = "Journal"
 
 @Serializable
@@ -71,6 +75,32 @@ enum class FileOpenBehavior {
 }
 
 @Serializable
+enum class SlideshowAlignment {
+    Left,
+    Center;
+
+    val label: String
+        get() = when (this) {
+            Left -> "Left"
+            Center -> "Center"
+        }
+}
+
+@Serializable
+enum class SlideshowTransition {
+    None,
+    Fade,
+    Slide;
+
+    val label: String
+        get() = when (this) {
+            None -> "None"
+            Fade -> "Fade"
+            Slide -> "Slide"
+        }
+}
+
+@Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val recentSpaces: List<RecentSpace> = emptyList(),
@@ -95,8 +125,18 @@ data class AppSettings(
     val fileOpenBehavior: FileOpenBehavior = FileOpenBehavior.CurrentTab,
     val autoSuggestFileIcons: Boolean = true,
     val colorFolderIcons: Boolean = false,
+    val showUnsupportedFiles: Boolean = false,
     val journalFolder: String = DefaultJournalFolder,
     val vimMode: Boolean = false,
+    val slideshowFontSize: Float = DefaultSlideshowFontSize,
+    val slideshowAlignment: SlideshowAlignment = SlideshowAlignment.Left,
+    val slideshowTransition: SlideshowTransition = SlideshowTransition.Slide,
+    val slideshowShowSlideNumbers: Boolean = true,
+    val slideshowShowProgressBar: Boolean = true,
+    val slideshowShowTimer: Boolean = false,
+    val slideshowAutoFullscreen: Boolean = true,
+    val slideshowShowFrontmatter: Boolean = false,
+    val backgroundAudioPlay: Boolean = true,
 ) {
     val commandBindingOverrides: Map<CommandId, KeyBinding?>
         get() = keyBindingOverrides.mapKeys { (id, _) -> CommandId(id) }
@@ -107,6 +147,10 @@ fun AppSettings.isLiquidGlassActive(support: LiquidGlassSupport): Boolean =
 
 fun AppSettings.withAdjustedEditorFontSize(delta: Float): AppSettings = copy(
     editorFontSize = (editorFontSize + delta).coerceIn(MinEditorFontSize, MaxEditorFontSize),
+)
+
+fun AppSettings.withAdjustedSlideshowFontSize(delta: Float): AppSettings = copy(
+    slideshowFontSize = (slideshowFontSize + delta).coerceIn(MinSlideshowFontSize, MaxSlideshowFontSize),
 )
 
 fun formatEditorFontSize(size: Float): String =

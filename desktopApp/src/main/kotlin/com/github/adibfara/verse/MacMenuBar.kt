@@ -129,6 +129,7 @@ internal fun ShortcutKey.toComposeKey(): Key = when (this) {
     ShortcutKey.Space -> Key.Spacebar
     ShortcutKey.F2 -> Key.F2
     ShortcutKey.F3 -> Key.F3
+    ShortcutKey.F5 -> Key.F5
     ShortcutKey.F11 -> Key.F11
     ShortcutKey.ArrowUp -> Key.DirectionUp
     ShortcutKey.ArrowDown -> Key.DirectionDown
@@ -569,6 +570,13 @@ fun FrameWindowScope.MacMenuBar(
             CommandItem(
                 text = "Toggle Raw Mode",
                 command = Commands.ToggleRawMode,
+                state = state,
+                enabled = state.hasSpace && state.hasFile,
+                onAction = onAction,
+            )
+            CommandItem(
+                text = "Start Slideshow",
+                command = Commands.StartSlideshow,
                 state = state,
                 enabled = state.hasSpace && state.hasFile,
                 onAction = onAction,

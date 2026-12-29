@@ -13,6 +13,8 @@ sealed interface ExplorerEvent {
 
     data class OpenInNewTab(val node: FileNode) : ExplorerEvent
 
+    data class StartSlideshow(val node: FileNode) : ExplorerEvent
+
     data class Select(val path: FilePath) : ExplorerEvent
 
     data class OpenContextMenu(val node: FileNode, val x: Int, val y: Int) : ExplorerEvent
@@ -135,6 +137,7 @@ sealed interface ExplorerEvent {
 sealed interface ExplorerAction {
     data class OpenFile(val node: FileNode, val focusContent: Boolean = false) : ExplorerAction
     data class OpenFileInNewTab(val node: FileNode) : ExplorerAction
+    data class StartSlideshow(val node: FileNode) : ExplorerAction
     data class FileRenamed(val from: FilePath, val to: FilePath) : ExplorerAction
     data class FileDeleted(val path: FilePath) : ExplorerAction
     data class LinkInCurrentNote(val node: FileNode, val atOffset: Int? = null) : ExplorerAction

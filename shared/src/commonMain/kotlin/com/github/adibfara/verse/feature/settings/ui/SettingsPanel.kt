@@ -96,11 +96,17 @@ import com.github.adibfara.verse.core.persistence.FileOpenBehavior
 import com.github.adibfara.verse.core.persistence.LinkPasteStyle
 import com.github.adibfara.verse.core.persistence.LockBehavior
 import com.github.adibfara.verse.core.persistence.MaxEditorFontSize
+import com.github.adibfara.verse.core.persistence.MaxSlideshowFontSize
 import com.github.adibfara.verse.core.persistence.MinEditorFontSize
+import com.github.adibfara.verse.core.persistence.MinSlideshowFontSize
+import com.github.adibfara.verse.core.persistence.SlideshowAlignment
+import com.github.adibfara.verse.core.persistence.SlideshowFontSizeStep
+import com.github.adibfara.verse.core.persistence.SlideshowTransition
 import com.github.adibfara.verse.core.persistence.StartupBehavior
 import com.github.adibfara.verse.core.persistence.formatEditorFontSize
 import com.github.adibfara.verse.core.persistence.isLiquidGlassActive
 import com.github.adibfara.verse.core.persistence.withAdjustedEditorFontSize
+import com.github.adibfara.verse.core.persistence.withAdjustedSlideshowFontSize
 import com.github.adibfara.verse.core.platform.GlassBackdropKind
 import com.github.adibfara.verse.core.platform.LiquidGlassSupport
 import com.github.adibfara.verse.core.platform.PlatformKind
@@ -124,6 +130,7 @@ internal fun clampSettingsPanelOffset(
 private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     Appearance("Appearance", VerseIcons.Sun),
     Editing("Editing", VerseIcons.Pencil),
+    Slideshow("Slideshow", VerseIcons.Presentation),
     Files("Files", VerseIcons.Folder),
     Keybindings("Keybindings", VerseIcons.Sliders),
     Spaces("Spaces", VerseIcons.Layers),
@@ -132,6 +139,7 @@ private enum class SettingsCategory(val label: String, val icon: ImageVector) {
 private val RecordableStandaloneKeys = setOf(
     ShortcutKey.F2,
     ShortcutKey.F3,
+    ShortcutKey.F5,
     ShortcutKey.F11,
 )
 
@@ -180,6 +188,17 @@ private val StartupBehaviorsDisplay = listOf(
     StartupBehavior.RestoreSession to "Restore session",
     StartupBehavior.OpenSpecificFile to "Specific file",
     StartupBehavior.EmptyWorkspace to "Empty",
+)
+
+private val SlideshowAlignmentsOrder = listOf(
+    SlideshowAlignment.Left to SlideshowAlignment.Left.label,
+    SlideshowAlignment.Center to SlideshowAlignment.Center.label,
+)
+
+private val SlideshowTransitionsOrder = listOf(
+    SlideshowTransition.None to SlideshowTransition.None.label,
+    SlideshowTransition.Fade to SlideshowTransition.Fade.label,
+    SlideshowTransition.Slide to SlideshowTransition.Slide.label,
 )
 
 @Composable
@@ -793,6 +812,12 @@ private fun SettingsCategoryContent(
             onSettingsChange = onSettingsChange,
         )
 
+        SettingsCategory.Slideshow -> SlideshowSettings(
+            settings = settings,
+            isMobile = isMobile,
+            onSettingsChange = onSettingsChange,
+        )
+
         SettingsCategory.Files -> FilesSettings(
             settings = settings,
             sortOrder = sortOrder,
@@ -1204,6 +1229,104 @@ private fun EditingSettings(
 }
 
 @Composable
+private fun SlideshowSettings(
+    settings: AppSettings,
+    isMobile: Boolean,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    SettingsGroup(title = "Layout & typography") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+        ) {
+            VerseText(
+                text = "Slide text size",
+                modifier = Modifier.weight(1f),
+                style = VerseTheme.typography.uiBody,
+                color = VerseTheme.colors.textPrimary,
+            )
+            VerseStepper(
+                value = formatEditorFontSize(settings.slideshowFontSize),
+                onDecrease = {
+                    onSettingsChange { it.withAdjustedSlideshowFontSize(-SlideshowFontSizeStep) }
+                },
+                onIncrease = {
+                    onSettingsChange { it.withAdjustedSlideshowFontSize(SlideshowFontSizeStep) }
+                },
+                decreaseEnabled = settings.slideshowFontSize > MinSlideshowFontSize,
+                increaseEnabled = settings.slideshowFontSize < MaxSlideshowFontSize,
+            )
+        }
+        SegmentedSettingRow(
+            label = "Content alignment",
+            options = SlideshowAlignmentsOrder,
+            selected = settings.slideshowAlignment,
+            stacked = isMobile,
+            onSelect = { alignment ->
+                onSettingsChange { it.copy(slideshowAlignment = alignment) }
+            },
+        )
+        SegmentedSettingRow(
+            label = "Slide transition",
+            options = SlideshowTransitionsOrder,
+            selected = settings.slideshowTransition,
+            stacked = isMobile,
+            onSelect = { transition ->
+                onSettingsChange { it.copy(slideshowTransition = transition) }
+            },
+        )
+        SwitchSettingRow(
+            label = "Show frontmatter",
+            description = "Include YAML properties block in slides",
+            checked = settings.slideshowShowFrontmatter,
+            onCheckedChange = { shown ->
+                onSettingsChange { it.copy(slideshowShowFrontmatter = shown) }
+            },
+        )
+    }
+
+    VerseDivider()
+
+    SettingsGroup(title = "Presentation") {
+        if (!isMobile) {
+            SwitchSettingRow(
+                label = "Enter fullscreen automatically",
+                description = "Switch the window to fullscreen when starting a slideshow",
+                checked = settings.slideshowAutoFullscreen,
+                onCheckedChange = { enabled ->
+                    onSettingsChange { it.copy(slideshowAutoFullscreen = enabled) }
+                },
+            )
+        }
+        SwitchSettingRow(
+            label = "Show slide numbers",
+            description = "Display current and total slide count",
+            checked = settings.slideshowShowSlideNumbers,
+            onCheckedChange = { shown ->
+                onSettingsChange { it.copy(slideshowShowSlideNumbers = shown) }
+            },
+        )
+        SwitchSettingRow(
+            label = "Show progress bar",
+            description = "Display a thin progress bar along the bottom edge",
+            checked = settings.slideshowShowProgressBar,
+            onCheckedChange = { shown ->
+                onSettingsChange { it.copy(slideshowShowProgressBar = shown) }
+            },
+        )
+        SwitchSettingRow(
+            label = "Show presentation timer",
+            description = "Display elapsed presentation time",
+            checked = settings.slideshowShowTimer,
+            onCheckedChange = { shown ->
+                onSettingsChange { it.copy(slideshowShowTimer = shown) }
+            },
+        )
+    }
+}
+
+@Composable
 private fun FilesSettings(
     settings: AppSettings,
     sortOrder: SortOrder,
@@ -1250,6 +1373,22 @@ private fun FilesSettings(
             checked = settings.colorFolderIcons,
             onCheckedChange = { enabled ->
                 onSettingsChange { it.copy(colorFolderIcons = enabled) }
+            },
+        )
+        SwitchSettingRow(
+            label = "Show unsupported files",
+            description = "Display unsupported file types in the file explorer",
+            checked = settings.showUnsupportedFiles,
+            onCheckedChange = { enabled ->
+                onSettingsChange { it.copy(showUnsupportedFiles = enabled) }
+            },
+        )
+        SwitchSettingRow(
+            label = "Background audio playback",
+            description = "Keep audio playing in the sidebar when switching or closing tabs",
+            checked = settings.backgroundAudioPlay,
+            onCheckedChange = { enabled ->
+                onSettingsChange { it.copy(backgroundAudioPlay = enabled) }
             },
         )
     }
@@ -1332,7 +1471,7 @@ private fun KeybindingsSettings(
         }
 
         VerseText(
-            text = "Click a shortcut to rebind. Supports modifier combos and F2, F3, F11. Backspace clears, Esc cancels.",
+            text = "Click a shortcut to rebind. Supports modifier combos and F2, F3, F5, F11. Backspace clears, Esc cancels.",
             style = VerseTheme.typography.uiSmall,
             color = colors.textMuted,
         )

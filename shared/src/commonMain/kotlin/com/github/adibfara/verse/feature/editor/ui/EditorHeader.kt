@@ -100,6 +100,8 @@ fun EditorHeader(
     onAdjustFontSize: ((Float) -> Unit)? = null,
     attachActions: AttachActions? = null,
     showShare: Boolean = true,
+    isEditable: Boolean = true,
+    isMarkdown: Boolean = false,
     hasOutline: Boolean = false,
     onOpenOutline: (() -> Unit)? = null,
 ) {
@@ -156,6 +158,8 @@ fun EditorHeader(
                 fontSize = fontSize,
                 onAdjustFontSize = onAdjustFontSize,
                 showShare = showShare,
+                isEditable = isEditable,
+                isMarkdown = isMarkdown,
                 hasOutline = hasOutline,
                 onOpenOutline = onOpenOutline,
                 isDarkTheme = isDarkTheme,
@@ -214,6 +218,8 @@ fun EditorHeader(
                 fontSize = fontSize,
                 onAdjustFontSize = onAdjustFontSize,
                 showShare = showShare,
+                isEditable = isEditable,
+                isMarkdown = isMarkdown,
             )
         }
     }
@@ -400,6 +406,8 @@ private fun CompactHeaderActions(
     fontSize: Float?,
     onAdjustFontSize: ((Float) -> Unit)?,
     showShare: Boolean = true,
+    isEditable: Boolean = true,
+    isMarkdown: Boolean = false,
     hasOutline: Boolean = false,
     onOpenOutline: (() -> Unit)? = null,
     isDarkTheme: Boolean = false,
@@ -449,6 +457,8 @@ private fun CompactHeaderActions(
             fontSize = fontSize,
             onAdjustFontSize = onAdjustFontSize,
             showShare = showShare,
+            isEditable = isEditable,
+            isMarkdown = isMarkdown,
             mode = mode,
             onModeChange = onModeChange,
             isDarkTheme = isDarkTheme,

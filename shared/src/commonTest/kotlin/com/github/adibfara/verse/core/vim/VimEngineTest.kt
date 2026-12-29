@@ -11,6 +11,7 @@ class VimEngineTest {
         initialText: String,
         initialCaret: Int = 0,
         var readOnly: Boolean = false,
+        var continueLists: Boolean = false,
     ) {
         var state: VimState = VimState()
         var doc: VimDocumentState = VimDocumentState(initialText, initialCaret)
@@ -20,7 +21,7 @@ class VimEngineTest {
         val yanks: MutableList<String> = mutableListOf()
 
         fun press(key: VimKey): VimStepResult {
-            val result = VimEngine.handleKey(state, doc, key, readOnly)
+            val result = VimEngine.handleKey(state, doc, key, readOnly, continueLists)
             state = result.state
             applyEffects(result.effects)
             return result
@@ -482,5 +483,41 @@ class VimEngineTest {
         assertEquals("2d", h.state.pending.displayText)
         h.press(VimKey.Ctrl('['))
         assertTrue(h.state.pending.isEmpty)
+    }
+
+    @Test
+    fun openLineBelowContinuesMarkdownLists() {
+        val bullet = Harness("- First item\n- Third item", 4, continueLists = true)
+        bullet.typeNormal("o")
+        assertEquals(VimMode.Insert, bullet.state.mode)
+        bullet.typeInsert("Second item")
+        bullet.press(VimKey.Escape)
+        assertEquals("- First item\n- Second item\n- Third item", bullet.doc.text)
+
+        val indented = Harness("  * Nested", 5, continueLists = true)
+        indented.typeNormal("o")
+        indented.typeInsert("Sibling")
+        indented.press(VimKey.Escape)
+        assertEquals("  * Nested\n  * Sibling", indented.doc.text)
+
+        val task = Harness("- [x] Done task", 7, continueLists = true)
+        task.typeNormal("o")
+        task.typeInsert("Next task")
+        task.press(VimKey.Escape)
+        assertEquals("- [x] Done task\n- [ ] Next task", task.doc.text)
+        task.typeNormal(".")
+        assertEquals("- [x] Done task\n- [ ] Next task\n- [ ] Next task", task.doc.text)
+
+        val ordered = Harness("1. First", 3, continueLists = true)
+        ordered.typeNormal("o")
+        ordered.typeInsert("Second")
+        ordered.press(VimKey.Escape)
+        assertEquals("1. First\n2. Second", ordered.doc.text)
+
+        val plain = Harness("- Plain text", 3, continueLists = false)
+        plain.typeNormal("o")
+        plain.typeInsert("Next")
+        plain.press(VimKey.Escape)
+        assertEquals("- Plain text\nNext", plain.doc.text)
     }
 }

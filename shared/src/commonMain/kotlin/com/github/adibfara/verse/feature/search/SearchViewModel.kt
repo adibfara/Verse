@@ -9,6 +9,7 @@ import com.github.adibfara.verse.core.command.fuzzyMatch
 import com.github.adibfara.verse.core.common.DispatcherProvider
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
+import com.github.adibfara.verse.core.persistence.SettingsStore
 import com.github.adibfara.verse.core.persistence.WorkspaceSessionRepository
 import com.github.adibfara.verse.feature.explorer.usecase.CreateNote
 import com.github.adibfara.verse.feature.space.SpaceRepository
@@ -113,6 +114,7 @@ class SearchViewModel(
     private val registry: CommandRegistry,
     private val dispatchers: DispatcherProvider,
     private val sessionRepository: WorkspaceSessionRepository? = null,
+    private val settingsStore: SettingsStore? = null,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(SearchUiState())
@@ -306,7 +308,10 @@ class SearchViewModel(
     }
 
     private suspend fun searchFileNames(query: String): List<SearchResult> {
-        val files = allFiles()
+        val includeUnsupported = settingsStore?.settings?.value?.showUnsupportedFiles ?: false
+        val files = allFiles().let { list ->
+            if (includeUnsupported) list else list.filterNot { it.isUnsupported }
+        }
         if (query.isBlank()) {
             return rankBlankQuickOpen(files).take(MaxQuickOpenResults).map { SearchResult.File(it) }
         }

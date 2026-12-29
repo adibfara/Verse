@@ -18,4 +18,9 @@ class WindowChrome(
     val onLiquidGlassStateChanged: (enabled: Boolean, isDarkTheme: Boolean, tintArgb: Int) -> Unit = { _, _, _ -> },
     val controlsStyle: WindowControlsStyle = WindowControlsStyle.Standard,
     val isWindowFocused: Boolean = true,
+    val slideshowHost: (@Composable (
+        initialFullscreen: Boolean,
+        onExit: () -> Unit,
+        content: @Composable (isFullscreen: Boolean, onSetFullscreen: (Boolean) -> Unit) -> Unit,
+    ) -> Unit)? = null,
 )

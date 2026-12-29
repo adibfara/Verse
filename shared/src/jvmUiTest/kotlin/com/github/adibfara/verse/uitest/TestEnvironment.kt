@@ -32,6 +32,7 @@ import com.github.adibfara.verse.core.platform.ImagePicker
 import com.github.adibfara.verse.core.platform.LocationPicker
 import com.github.adibfara.verse.core.platform.LocationResolver
 import com.github.adibfara.verse.core.platform.PickedImage
+import com.github.adibfara.verse.core.platform.PlatformAudioPlayer
 import com.github.adibfara.verse.core.platform.PlatformClipboard
 import com.github.adibfara.verse.core.platform.RichClipboardContent
 import com.github.adibfara.verse.core.platform.SpeechRecognition
@@ -45,6 +46,7 @@ import com.github.adibfara.verse.feature.references.ReferencesStore
 import com.github.adibfara.verse.feature.search.SearchViewModel
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import com.github.adibfara.verse.feature.tabs.TabsViewModel
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -273,6 +275,7 @@ class UiTestEnvironment(
                 single<SpeechRecognition> { speechRecognition }
                 single<ImagePicker> { imagePicker }
                 single<PlatformClipboard> { platformClipboard }
+                factory<PlatformAudioPlayer> { NoOpPlatformAudioPlayer() }
                 single<FileStorage> { fileStorage }
                 single<SpaceFileSystemFactory> { fileSystemFactory }
                 single(ApplicationScopeQualifier) { appScope }
@@ -310,6 +313,7 @@ class UiTestEnvironment(
                 viewModel { tabsViewModel }
                 viewModel { searchViewModel }
                 viewModel { editorViewModel }
+                viewModel { audioViewModel }
             },
         )
     }
@@ -349,6 +353,7 @@ class UiTestEnvironment(
             registry = koin.get(),
             dispatchers = koin.get(),
             sessionRepository = koin.get(),
+            settingsStore = koin.get(),
         )
     }
 
@@ -356,6 +361,14 @@ class UiTestEnvironment(
         EditorViewModel(
             spaceRepository = koin.get(),
             settingsStore = koin.get(),
+            dispatchers = koin.get(),
+        )
+    }
+
+    val audioViewModel: AudioPlaybackViewModel by lazy {
+        AudioPlaybackViewModel(
+            spaceRepository = koin.get(),
+            player = koin.get(),
             dispatchers = koin.get(),
         )
     }
@@ -437,4 +450,20 @@ class UiTestEnvironment(
         appScope.cancel()
         koinApp.close()
     }
+}
+
+private class NoOpPlatformAudioPlayer : PlatformAudioPlayer {
+    override val isPlaying: Boolean = false
+    override val positionMillis: Long = 0L
+    override val durationMillis: Long = 0L
+
+    override suspend fun load(absolutePath: String?, bytes: ByteArray?, extension: String): Result<Long> =
+        Result.success(0L)
+
+    override fun play() = Unit
+    override fun pause() = Unit
+    override fun seekTo(positionMillis: Long) = Unit
+    override fun setSpeed(speed: Float) = Unit
+    override fun setOnCompletionListener(listener: () -> Unit) = Unit
+    override fun release() = Unit
 }

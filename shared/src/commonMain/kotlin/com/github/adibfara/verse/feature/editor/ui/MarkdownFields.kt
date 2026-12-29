@@ -673,10 +673,11 @@ private fun MaskedMarkdownField(
     val invisibleCursorBrush = remember(colors) { SolidColor(colors.caret.copy(alpha = 0f)) }
     val vimActive = vimEnabled && vimState != null
     val vimBlocksDirectTyping = vimActive && vimState.mode != VimMode.Insert
-    val vimKeysModifier = remember(vimEnabled, readOnly) {
+    val vimKeysModifier = remember(vimEnabled, readOnly, continueLists) {
         Modifier.vimKeys(
             enabled = vimEnabled,
             readOnly = readOnly,
+            continueLists = continueLists,
             vimStateOf = { currentVimStateProvider.value?.invoke() ?: currentVimState.value ?: VimState() },
             valueOf = { currentVimValueProvider.value?.invoke() ?: currentValue.value },
             onVimResult = { result -> currentVimResult.value?.invoke(result) },
@@ -851,6 +852,10 @@ private fun MaskedMarkdownField(
             BasicTextField(
                 value = displayedValue,
                 onValueChange = { next ->
+                    val currentVim = currentVimStateProvider.value?.invoke() ?: currentVimState.value
+                    if (vimEnabled && currentVim != null && currentVim.mode != VimMode.Insert && next.text != value.text) {
+                        return@BasicTextField
+                    }
                     val guarded = dragGuard.reconcile(value.text, next)
                     imeMirror.update(guarded.text, guarded.selection.start, guarded.selection.end)
                     if (guarded.text != value.text) {
@@ -1006,7 +1011,7 @@ private fun MaskedMarkdownField(
                         isPointerDown = isPrimaryPointerDown.value,
                     )
                 },
-                readOnly = readOnly || vimBlocksDirectTyping,
+                readOnly = readOnly,
             )
         }
 
@@ -1424,10 +1429,11 @@ fun RawMarkdownField(
     val invisibleCursorBrush = remember(colors) { SolidColor(colors.caret.copy(alpha = 0f)) }
     val vimActive = vimEnabled && vimState != null
     val vimBlocksDirectTyping = vimActive && vimState.mode != VimMode.Insert
-    val vimKeysModifier = remember(vimEnabled, readOnly) {
+    val vimKeysModifier = remember(vimEnabled, readOnly, continueLists) {
         Modifier.vimKeys(
             enabled = vimEnabled,
             readOnly = readOnly,
+            continueLists = continueLists,
             vimStateOf = { currentVimStateProvider.value?.invoke() ?: currentVimState.value ?: VimState() },
             valueOf = { currentVimValueProvider.value?.invoke() ?: currentValue.value },
             onVimResult = { result -> currentVimResult.value?.invoke(result) },
@@ -1606,6 +1612,10 @@ fun RawMarkdownField(
             BasicTextField(
                 value = value,
                 onValueChange = { next ->
+                    val currentVim = currentVimStateProvider.value?.invoke() ?: currentVimState.value
+                    if (vimEnabled && currentVim != null && currentVim.mode != VimMode.Insert && next.text != value.text) {
+                        return@BasicTextField
+                    }
                     val guarded = dragGuard.reconcile(value.text, next)
                     imeMirror.update(guarded.text, guarded.selection.start, guarded.selection.end)
                     if (guarded.text != value.text) {
@@ -1713,7 +1723,7 @@ fun RawMarkdownField(
                     isPointerDown = isPrimaryPointerDown.value,
                 )
             },
-            readOnly = readOnly || vimBlocksDirectTyping,
+            readOnly = readOnly,
         )
         }
         contextMenu?.let { menuState ->

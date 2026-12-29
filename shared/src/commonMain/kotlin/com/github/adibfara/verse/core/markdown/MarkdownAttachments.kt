@@ -20,7 +20,7 @@ fun markdownAttachmentFor(
             "![$alt](${formatMarkdownDestination(targetPath.value)})"
         }
 
-        FileKind.Text, FileKind.Other -> {
+        FileKind.Text, FileKind.Pdf, FileKind.Audio, FileKind.Other -> {
             val label = escapeLinkBrackets(cleanAlias ?: targetPath.name)
             "[$label](${formatMarkdownDestination(targetPath.value)})"
         }

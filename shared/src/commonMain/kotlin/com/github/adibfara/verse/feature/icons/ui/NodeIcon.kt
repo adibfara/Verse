@@ -90,6 +90,8 @@ fun NodeIcon(
         isDirectory && isExpanded -> VerseIcons.FolderOpen
         isDirectory -> VerseIcons.Folder
         kind == FileKind.Image -> VerseIcons.Image
+        kind == FileKind.Audio -> VerseIcons.Music
+        kind == FileKind.Pdf -> VerseIcons.FileText
         else -> VerseIcons.FileText
     }
     VerseIcon(

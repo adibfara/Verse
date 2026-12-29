@@ -396,3 +396,23 @@ actual fun PlatformStatusBarStyle(isDarkTheme: Boolean) {
         controller.isAppearanceLightNavigationBars = !isDarkTheme
     }
 }
+
+@Composable
+actual fun PlatformImmersiveMode(enabled: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (view.isInEditMode) return
+    val window = (view.context as? android.app.Activity)?.window ?: return
+    androidx.compose.runtime.DisposableEffect(enabled, window, view) {
+        val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+        if (enabled) {
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (enabled) {
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+}

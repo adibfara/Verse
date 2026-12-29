@@ -14,10 +14,12 @@ import com.github.adibfara.verse.core.filesystem.SpaceFileSystem
 import com.github.adibfara.verse.core.markdown.FormatAction
 import com.github.adibfara.verse.core.markdown.markdownAttachmentFor
 import com.github.adibfara.verse.core.model.FileKind
+import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.persistence.FileOpenBehavior
 import com.github.adibfara.verse.core.platform.decodeImageBitmap
 import com.github.adibfara.verse.core.platform.fetchRemoteBytes
+import com.github.adibfara.verse.core.platform.openPdfDocument
 import com.github.adibfara.verse.feature.editor.EditorAction
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorViewModel
@@ -29,7 +31,10 @@ import com.github.adibfara.verse.feature.space.SpaceRepository
 import com.github.adibfara.verse.feature.tabs.TabsEvent
 import com.github.adibfara.verse.feature.tabs.TabsUiState
 import com.github.adibfara.verse.feature.tabs.TabsViewModel
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackEvent
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackViewModel
 import com.github.adibfara.verse.feature.viewer.ui.SpaceImageLoader
+import com.github.adibfara.verse.feature.viewer.ui.SpacePdfLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +49,8 @@ fun WorkspaceEffects(
     editorViewModel: EditorViewModel,
     tabsState: TabsUiState,
     explorerState: ExplorerUiState,
+    audioViewModel: AudioPlaybackViewModel? = null,
+    onStartSlideshow: ((FileNode) -> Unit)? = null,
 ) {
     LaunchedEffect(workspaceViewModel) {
         workspaceViewModel.restores.collect { restore ->
@@ -51,6 +58,7 @@ fun WorkspaceEffects(
                 return@collect
             }
             editorViewModel.flushAndCloseSpace()
+            audioViewModel?.onEvent(AudioPlaybackEvent.SpaceChanged)
             tabsViewModel.restore(restore.state.tabs, restore.state.activeTabIndex)
             restore.initialFile?.let { tabsViewModel.onEvent(TabsEvent.OpenPath(it)) }
         }
@@ -72,6 +80,9 @@ fun WorkspaceEffects(
                 }
                 is ExplorerAction.OpenFileInNewTab ->
                     tabsViewModel.onEvent(TabsEvent.Open(action.node))
+
+                is ExplorerAction.StartSlideshow ->
+                    onStartSlideshow?.invoke(action.node)
 
                 is ExplorerAction.FileRenamed -> {
                     tabsViewModel.onEvent(TabsEvent.Renamed(action.from, action.to))
@@ -145,11 +156,17 @@ fun WorkspaceEffects(
         previousTabPaths = currentPaths
         closedPaths.forEach { closed ->
             editorViewModel.onEvent(EditorEvent.Close(closed))
+            audioViewModel?.onEvent(AudioPlaybackEvent.TabClosed(closed))
         }
     }
 
     val activeTab = tabsState.activeTab
     LaunchedEffect(activeTab?.id) {
+        val activePath = activeTab?.path
+        audioViewModel?.onEvent(AudioPlaybackEvent.ActiveFileChanged(activePath))
+        if (activePath != null && fileKindOf(activePath) == FileKind.Audio) {
+            audioViewModel?.onEvent(AudioPlaybackEvent.OpenTrack(activePath))
+        }
         if (activeTab == null) {
             editorViewModel.onEvent(EditorEvent.ClearActive)
         } else {
@@ -165,6 +182,25 @@ fun WorkspaceEffects(
     LaunchedEffect(explorerState.followEnabled) {
         if (explorerState.followEnabled) {
             activeTab?.path?.let { explorerViewModel.revealPath(it) }
+        }
+    }
+}
+
+@Composable
+fun rememberSpacePdfLoader(
+    spaceRepository: SpaceRepository,
+): SpacePdfLoader {
+    return remember(spaceRepository) {
+        SpacePdfLoader { target ->
+            val trimmed = target.trim()
+            if (trimmed.isEmpty()) return@SpacePdfLoader null
+            val fileSystem = spaceRepository.current.value?.fileSystem ?: return@SpacePdfLoader null
+            val path = FilePath(trimmed)
+            val absolutePath = runCatching { fileSystem.absolutePathOf(path) }.getOrNull()
+            val opened = openPdfDocument(absolutePath = absolutePath, bytes = null)
+            if (opened != null) return@SpacePdfLoader opened
+            val bytes = runCatching { fileSystem.readBytes(path) }.getOrNull() ?: return@SpacePdfLoader null
+            openPdfDocument(absolutePath = null, bytes = bytes)
         }
     }
 }

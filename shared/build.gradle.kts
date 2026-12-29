@@ -55,6 +55,11 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.core.ktx)
         }
+        jvmMain.dependencies {
+            implementation(libs.pdfbox)
+            implementation(libs.mp3spi)
+            implementation(libs.vorbisspi)
+        }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)

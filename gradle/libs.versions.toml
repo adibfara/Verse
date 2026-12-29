@@ -19,6 +19,9 @@ markdown = "0.7.3"
 jna = "5.15.0"
 material3 = "1.12.0-alpha03"
 haze = "1.6.10"
+pdfbox = "3.0.4"
+mp3spi = "1.9.5.4"
+vorbisspi = "1.0.3.3"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -50,6 +53,9 @@ koin-composeViewmodel = { module = "io.insert-koin:koin-compose-viewmodel", vers
 jetbrains-markdown = { module = "org.jetbrains:markdown", version.ref = "markdown" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
+pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+mp3spi = { module = "com.googlecode.soundlibs:mp3spi", version.ref = "mp3spi" }
+vorbisspi = { module = "com.googlecode.soundlibs:vorbisspi", version.ref = "vorbisspi" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

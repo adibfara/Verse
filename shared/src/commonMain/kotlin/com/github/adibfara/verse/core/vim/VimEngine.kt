@@ -1,5 +1,8 @@
 package com.github.adibfara.verse.core.vim
 
+import com.github.adibfara.verse.core.markdown.MdRange
+import com.github.adibfara.verse.core.markdown.continueListAfterNewline
+
 object VimEngine {
 
     fun handleKey(
@@ -7,7 +10,8 @@ object VimEngine {
         doc: VimDocumentState,
         key: VimKey,
         readOnly: Boolean = false,
-    ): VimStepResult = handleKeyInternal(state, doc, key, readOnly, replaying = false)
+        continueLists: Boolean = false,
+    ): VimStepResult = handleKeyInternal(state, doc, key, readOnly, continueLists, replaying = false)
 
     fun recordInsertChar(state: VimState, ch: Char): VimState {
         if (!state.recordingChange) return state
@@ -24,10 +28,11 @@ object VimEngine {
         doc: VimDocumentState,
         key: VimKey,
         readOnly: Boolean,
+        continueLists: Boolean,
         replaying: Boolean,
     ): VimStepResult = when (state.mode) {
         VimMode.Insert -> handleInsertKey(state, doc, key)
-        VimMode.Normal -> handleNormalKey(state, doc, key, readOnly, replaying)
+        VimMode.Normal -> handleNormalKey(state, doc, key, readOnly, continueLists, replaying)
         VimMode.Visual, VimMode.VisualLine -> handleVisualKey(state, doc, key, readOnly)
     }
 
@@ -65,6 +70,7 @@ object VimEngine {
         doc: VimDocumentState,
         key: VimKey,
         readOnly: Boolean,
+        continueLists: Boolean,
         replaying: Boolean,
     ): VimStepResult {
         if (isEscapeKey(key)) {
@@ -195,7 +201,7 @@ object VimEngine {
                 enterInsert(state, target, null, readOnly, keysFromPending(pending) + key)
             }
             'A' -> enterInsert(state, lineEndOf(doc.text, doc.caret), null, readOnly, keysFromPending(pending) + key)
-            'o' -> openLineBelow(state, doc, readOnly, keysFromPending(pending) + key)
+            'o' -> openLineBelow(state, doc, readOnly, continueLists, keysFromPending(pending) + key)
             'O' -> openLineAbove(state, doc, readOnly, keysFromPending(pending) + key)
             'v' -> enterVisual(state, doc, linewise = false)
             'V' -> enterVisual(state, doc, linewise = true)
@@ -260,7 +266,7 @@ object VimEngine {
                 if (readOnly || replaying || state.lastChange.isEmpty()) {
                     VimStepResult(state = state.copy(pending = VimPending()))
                 } else {
-                    replayLastChange(state, doc)
+                    replayLastChange(state, doc, continueLists)
                 }
             }
             else -> VimStepResult(state = state.copy(pending = VimPending()))
@@ -994,12 +1000,18 @@ object VimEngine {
         state: VimState,
         doc: VimDocumentState,
         readOnly: Boolean,
+        continueLists: Boolean,
         commandKeys: List<VimKey>,
     ): VimStepResult {
         if (readOnly) return VimStepResult(state = state.copy(pending = VimPending()))
         val lineEnd = lineEndOf(doc.text, doc.caret)
-        val newText = doc.text.substring(0, lineEnd) + "\n" + doc.text.substring(lineEnd)
-        return enterInsert(state, lineEnd + 1, newText, readOnly = false, commandKeys = commandKeys)
+        val withNewline = doc.text.substring(0, lineEnd) + "\n" + doc.text.substring(lineEnd)
+        val nextCaret = lineEnd + 1
+        if (continueLists) {
+            val continued = continueListAfterNewline(withNewline, lineEnd, MdRange(nextCaret, nextCaret))
+            return enterInsert(state, continued.selection.end, continued.text, readOnly = false, commandKeys = commandKeys)
+        }
+        return enterInsert(state, nextCaret, withNewline, readOnly = false, commandKeys = commandKeys)
     }
 
     private fun openLineAbove(
@@ -1267,7 +1279,11 @@ object VimEngine {
         )
     }
 
-    private fun replayLastChange(state: VimState, doc: VimDocumentState): VimStepResult {
+    private fun replayLastChange(
+        state: VimState,
+        doc: VimDocumentState,
+        continueLists: Boolean,
+    ): VimStepResult {
         val keys = state.lastChange
         var simState = state.copy(
             pending = VimPending(),
@@ -1281,7 +1297,7 @@ object VimEngine {
             if (simState.mode == VimMode.Insert) {
                 when {
                     isEscapeKey(k) -> {
-                        val step = handleKeyInternal(simState, simDoc, k, readOnly = false, replaying = true)
+                        val step = handleKeyInternal(simState, simDoc, k, readOnly = false, continueLists = continueLists, replaying = true)
                         simState = step.state
                         for (effect in step.effects) {
                             if (effect is VimEffect.ExitInsert) {
@@ -1308,7 +1324,7 @@ object VimEngine {
                     }
                 }
             } else {
-                val step = handleKeyInternal(simState, simDoc, k, readOnly = false, replaying = true)
+                val step = handleKeyInternal(simState, simDoc, k, readOnly = false, continueLists = continueLists, replaying = true)
                 simState = step.state
                 for (effect in step.effects) {
                     when (effect) {

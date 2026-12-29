@@ -79,6 +79,8 @@ import com.github.adibfara.verse.feature.explorer.ui.FileActionsBottomSheet
 import com.github.adibfara.verse.feature.tabs.TabsEvent
 import com.github.adibfara.verse.feature.tabs.TabsUiState
 import com.github.adibfara.verse.feature.tabs.ui.TabsGridScreen
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackEvent
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackUiState
 
 private sealed interface MobileScreen {
     data object Note : MobileScreen
@@ -136,6 +138,11 @@ fun MobileShell(
     tableCellPasteSupport: TableCellPasteSupport? = null,
     platformClipboard: PlatformClipboard? = null,
     onCreateFileOfSelection: (() -> Unit)? = null,
+    onStartSlideshow: (() -> Unit)? = null,
+    audioState: AudioPlaybackUiState = AudioPlaybackUiState(),
+    onAudioEvent: (AudioPlaybackEvent) -> Unit = {},
+    showAudioMiniPlayer: Boolean = false,
+    onOpenAudioTrack: () -> Unit = {},
 ) {
     var screen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
     var previousScreen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
@@ -244,6 +251,14 @@ fun MobileShell(
                         onOpenSearch()
                     },
                     colorFolderIcons = appState.settings.colorFolderIcons,
+                    audioState = audioState,
+                    onAudioEvent = onAudioEvent,
+                    showAudioMiniPlayer = showAudioMiniPlayer,
+                    onOpenAudioTrack = {
+                        drawerOpen = false
+                        screen = MobileScreen.Note
+                        onOpenAudioTrack()
+                    },
                     modifier = Modifier.fillMaxWidth(0.8f).align(Alignment.CenterStart),
                 )
             }
@@ -324,6 +339,9 @@ fun MobileShell(
                                     },
                                     platformClipboard = platformClipboard,
                                     onCreateFileOfSelection = onCreateFileOfSelection,
+                                    onStartSlideshow = onStartSlideshow,
+                                    audioState = audioState,
+                                    onAudioEvent = onAudioEvent,
                                 )
                             }
 

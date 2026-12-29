@@ -18,6 +18,7 @@ import com.github.adibfara.verse.core.platform.AppPaths
 import com.github.adibfara.verse.core.platform.ImagePicker
 import com.github.adibfara.verse.core.platform.LocationPicker
 import com.github.adibfara.verse.core.platform.LocationResolver
+import com.github.adibfara.verse.core.platform.PlatformAudioPlayer
 import com.github.adibfara.verse.core.platform.PlatformClipboard
 import com.github.adibfara.verse.core.platform.SpeechRecognition
 import com.github.adibfara.verse.core.platform.StoragePermission
@@ -26,6 +27,7 @@ import com.github.adibfara.verse.core.platform.createAppPaths
 import com.github.adibfara.verse.core.platform.createImagePicker
 import com.github.adibfara.verse.core.platform.createLocationPicker
 import com.github.adibfara.verse.core.platform.createLocationResolver
+import com.github.adibfara.verse.core.platform.createPlatformAudioPlayer
 import com.github.adibfara.verse.core.platform.createPlatformClipboard
 import com.github.adibfara.verse.core.platform.createSpeechRecognition
 import com.github.adibfara.verse.core.platform.createStoragePermission
@@ -35,6 +37,7 @@ import com.github.adibfara.verse.feature.explorer.ExplorerViewModel
 import com.github.adibfara.verse.feature.search.SearchViewModel
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import com.github.adibfara.verse.feature.tabs.TabsViewModel
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import org.koin.core.module.dsl.viewModel
@@ -53,6 +56,7 @@ val appModule = module {
     single<SpeechRecognition> { createSpeechRecognition() }
     single<ImagePicker> { createImagePicker() }
     single<PlatformClipboard> { createPlatformClipboard() }
+    factory<PlatformAudioPlayer> { createPlatformAudioPlayer() }
     single<FileStorage> { createFileStorage() }
     single<SpaceFileSystemFactory> { createSpaceFileSystemFactory() }
 
@@ -141,6 +145,7 @@ val appModule = module {
             registry = get(),
             dispatchers = get(),
             sessionRepository = get(),
+            settingsStore = get(),
         )
     }
 
@@ -150,6 +155,14 @@ val appModule = module {
             settingsStore = get(),
             dispatchers = get(),
             startupPreloader = get(),
+        )
+    }
+
+    viewModel {
+        AudioPlaybackViewModel(
+            spaceRepository = get(),
+            player = get(),
+            dispatchers = get(),
         )
     }
 }

@@ -16,4 +16,12 @@ object VerseTestTags {
     const val TableAddColumn = "verse.editor.table_add_column"
     const val TableOptions = "verse.editor.table_options"
     const val VimStatusBadge = "verse.editor.vim_status_badge"
+    const val SlideshowOverlay = "verse.slideshow.overlay"
+    const val SlideshowTitle = "verse.slideshow.title"
+    const val SlideshowSlideCounter = "verse.slideshow.counter"
+    const val SlideshowOverviewGrid = "verse.slideshow.overview_grid"
+    const val SlideshowBlackout = "verse.slideshow.blackout"
+    const val SlideshowExitButton = "verse.slideshow.exit"
+    const val SlideshowNextButton = "verse.slideshow.next"
+    const val SlideshowPrevButton = "verse.slideshow.prev"
 }

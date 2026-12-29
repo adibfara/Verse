@@ -36,6 +36,7 @@ import com.github.adibfara.verse.app.ui.MobileShell
 import com.github.adibfara.verse.app.ui.WorkspaceEffects
 import com.github.adibfara.verse.app.ui.rememberLinkOpener
 import com.github.adibfara.verse.app.ui.rememberSpaceImageLoader
+import com.github.adibfara.verse.app.ui.rememberSpacePdfLoader
 import com.github.adibfara.verse.app.ui.resolveImageBytes
 import com.github.adibfara.verse.core.command.CommandId
 import com.github.adibfara.verse.core.command.CommandRegistry
@@ -70,6 +71,7 @@ import com.github.adibfara.verse.core.persistence.EditorFontSizeStep
 import com.github.adibfara.verse.core.persistence.FileOpenBehavior
 import com.github.adibfara.verse.core.persistence.isLiquidGlassActive
 import com.github.adibfara.verse.core.persistence.withAdjustedEditorFontSize
+import com.github.adibfara.verse.core.persistence.withAdjustedSlideshowFontSize
 import com.github.adibfara.verse.core.platform.ClearFocusOnImeDismissed
 import com.github.adibfara.verse.core.markdown.markdownToHtml
 import com.github.adibfara.verse.core.platform.ClipboardContent
@@ -109,11 +111,16 @@ import com.github.adibfara.verse.feature.search.ui.SearchOverlay
 import com.github.adibfara.verse.feature.journal.EnsureJournalEntry
 import com.github.adibfara.verse.feature.journal.JournalFolderIcon
 import com.github.adibfara.verse.feature.settings.ui.SettingsPanel
+import com.github.adibfara.verse.feature.slideshow.SlideshowSession
+import com.github.adibfara.verse.feature.slideshow.ui.SlideshowOverlay
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import com.github.adibfara.verse.feature.space.ui.SpacePickerScreen
 import com.github.adibfara.verse.feature.tabs.TabsEvent
 import com.github.adibfara.verse.feature.tabs.TabsViewModel
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackEvent
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackViewModel
 import com.github.adibfara.verse.feature.viewer.ui.LocalSpaceImageLoader
+import com.github.adibfara.verse.feature.viewer.ui.LocalSpacePdfLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -348,6 +355,7 @@ private fun WorkspaceScreen(
     val tabsViewModel: TabsViewModel = koinViewModel()
     val editorViewModel: EditorViewModel = koinViewModel()
     val searchViewModel: SearchViewModel = koinViewModel()
+    val audioViewModel: AudioPlaybackViewModel = koinViewModel()
     val registry: CommandRegistry = koinInject()
     val spaceRepository: SpaceRepository = koinInject()
     val systemOpener: SystemOpener = koinInject()
@@ -363,11 +371,20 @@ private fun WorkspaceScreen(
     var shareSheetVisible by remember { mutableStateOf(false) }
     var isExportingPdf by remember { mutableStateOf(false) }
     var editorIconPickerVisible by remember { mutableStateOf(false) }
+    var slideshowSession by remember { mutableStateOf<SlideshowSession?>(null) }
+    val isSlideshowActive = slideshowSession != null
 
     val explorerState by explorerViewModel.state.collectAsStateWithLifecycle()
     val tabsState by tabsViewModel.state.collectAsStateWithLifecycle()
     val editorState by editorViewModel.state.collectAsStateWithLifecycle()
     val searchState by searchViewModel.state.collectAsStateWithLifecycle()
+    val audioState by audioViewModel.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(appState.settings.backgroundAudioPlay) {
+        audioViewModel.onEvent(
+            AudioPlaybackEvent.BackgroundPlayChanged(appState.settings.backgroundAudioPlay),
+        )
+    }
 
     DisposableEffect(lifecycleFlusher, editorViewModel, workspaceViewModel) {
         lifecycleFlusher.register("editor") { editorViewModel.flushAll() }
@@ -378,6 +395,50 @@ private fun WorkspaceScreen(
         }
     }
 
+    val clipboard = LocalClipboardManager.current
+    val focusRequester = remember { FocusRequester() }
+    val actionScope = rememberCoroutineScope()
+
+    fun startSlideshowForActiveNote() {
+        val currentEditor = editorViewModel.state.value
+        if (!currentEditor.hasFile || currentEditor.kind != FileKind.Markdown) {
+            editorViewModel.onEvent(
+                EditorEvent.ReportError("Open a Markdown note to start a slideshow"),
+            )
+            return
+        }
+        val path = currentEditor.path
+        slideshowSession = SlideshowSession(
+            noteTitle = path?.nameWithoutExtension?.ifBlank { path.name } ?: "Slideshow",
+            markdown = currentEditor.value.text,
+            sourcePath = path,
+        )
+    }
+
+    fun startSlideshowForNode(node: FileNode) {
+        if (node.kind != FileKind.Markdown) return
+        if (node.path == editorViewModel.state.value.path) {
+            startSlideshowForActiveNote()
+            return
+        }
+        actionScope.launch {
+            val fileSystem = spaceRepository.current.value?.fileSystem ?: return@launch
+            val content = runCatching {
+                withContext(Dispatchers.IO) { fileSystem.readText(node.path) }
+            }.getOrElse { failure ->
+                editorViewModel.onEvent(
+                    EditorEvent.ReportError(failure.message ?: "Could not open note for slideshow"),
+                )
+                return@launch
+            }
+            slideshowSession = SlideshowSession(
+                noteTitle = node.path.nameWithoutExtension.ifBlank { node.path.name },
+                markdown = content,
+                sourcePath = node.path,
+            )
+        }
+    }
+
     WorkspaceEffects(
         workspaceViewModel = workspaceViewModel,
         explorerViewModel = explorerViewModel,
@@ -385,12 +446,17 @@ private fun WorkspaceScreen(
         editorViewModel = editorViewModel,
         tabsState = tabsState,
         explorerState = explorerState,
+        audioViewModel = audioViewModel,
+        onStartSlideshow = ::startSlideshowForNode,
     )
-
-    val clipboard = LocalClipboardManager.current
-    val focusRequester = remember { FocusRequester() }
-    val actionScope = rememberCoroutineScope()
     val imageLoader = rememberSpaceImageLoader(spaceRepository, editorState.path)
+    val pdfLoader = rememberSpacePdfLoader(spaceRepository)
+    val showAudioMiniPlayer = appState.settings.backgroundAudioPlay &&
+        audioState.pinnedInMenu &&
+        audioState.trackPath != null
+    val onOpenAudioTrack: () -> Unit = {
+        audioState.trackPath?.let { path -> tabsViewModel.onEvent(TabsEvent.OpenPath(path)) }
+    }
     val openPathForMode: (FilePath) -> Unit = { path ->
         val behavior = workspaceViewModel.state.value.settings.fileOpenBehavior
         val event = when (behavior) {
@@ -933,6 +999,7 @@ private fun WorkspaceScreen(
             Commands.ToggleFormattingToolbar.id -> workspaceViewModel.updateSettings {
                 it.copy(showFormattingToolbar = !it.showFormattingToolbar)
             }
+            Commands.StartSlideshow.id -> startSlideshowForActiveNote()
             Commands.ToggleVimMode.id -> if (currentPlatformKind().isDesktop) {
                 workspaceViewModel.updateSettings {
                     it.copy(vimMode = !it.vimMode)
@@ -984,6 +1051,7 @@ private fun WorkspaceScreen(
         searchState.isOpen,
         linkPickerVisible,
         editorIconPickerVisible,
+        isSlideshowActive,
         resolvedShortcuts,
     ) {
         menuBridge?.updateState(
@@ -1004,7 +1072,8 @@ private fun WorkspaceScreen(
                 hasModalOverlay = settingsVisible ||
                     searchState.isOpen ||
                     linkPickerVisible ||
-                    editorIconPickerVisible,
+                    editorIconPickerVisible ||
+                    isSlideshowActive,
                 shortcuts = resolvedShortcuts,
             ),
         )
@@ -1065,7 +1134,10 @@ private fun WorkspaceScreen(
     val contentMarked = remember { BooleanArray(1) }
     val contentDrawnCallback by rememberUpdatedState(onFirstContentDrawn)
     val contentReady = tabsState.tabs.isEmpty() || (editorState.hasFile && !editorState.isLoading)
-    CompositionLocalProvider(LocalSpaceImageLoader provides imageLoader) {
+    CompositionLocalProvider(
+        LocalSpaceImageLoader provides imageLoader,
+        LocalSpacePdfLoader provides pdfLoader,
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1146,6 +1218,11 @@ private fun WorkspaceScreen(
                 tableCellPasteSupport = tableCellPasteSupport,
                 platformClipboard = platformClipboard,
                 onCreateFileOfSelection = onCreateFileOfSelection,
+                onStartSlideshow = ::startSlideshowForActiveNote,
+                audioState = audioState,
+                onAudioEvent = audioViewModel::onEvent,
+                showAudioMiniPlayer = showAudioMiniPlayer,
+                onOpenAudioTrack = onOpenAudioTrack,
             )
             } else {
             MobileShell(
@@ -1200,6 +1277,11 @@ private fun WorkspaceScreen(
                 tableCellPasteSupport = tableCellPasteSupport,
                 platformClipboard = platformClipboard,
                 onCreateFileOfSelection = onCreateFileOfSelection,
+                onStartSlideshow = ::startSlideshowForActiveNote,
+                audioState = audioState,
+                onAudioEvent = audioViewModel::onEvent,
+                showAudioMiniPlayer = showAudioMiniPlayer,
+                onOpenAudioTrack = onOpenAudioTrack,
             )
             }
         }
@@ -1324,9 +1406,58 @@ private fun WorkspaceScreen(
                 )
             }
         }
+
+        slideshowSession?.let { session ->
+            val slideshowImageLoader = rememberSpaceImageLoader(spaceRepository, session.sourcePath)
+            val renderSlideshow: @Composable (Boolean, ((Boolean) -> Unit)?) -> Unit = { isFs, setFs ->
+                CompositionLocalProvider(LocalSpaceImageLoader provides slideshowImageLoader) {
+                    SlideshowOverlay(
+                        session = session,
+                        settings = appState.settings,
+                        isFullscreen = isFs,
+                        onSetFullscreen = setFs,
+                        onOpenLink = { target ->
+                            if (isExternalSlideshowLink(target)) {
+                                systemOpener.openUrl(target)
+                            } else {
+                                slideshowSession = null
+                                openLink(target)
+                            }
+                        },
+                        onAdjustSlideshowFontSize = { delta ->
+                            workspaceViewModel.updateSettings { it.withAdjustedSlideshowFontSize(delta) }
+                        },
+                        onResetSlideshowFontSize = {
+                            workspaceViewModel.updateSettings {
+                                it.copy(slideshowFontSize = AppSettings().slideshowFontSize)
+                            }
+                        },
+                        onToggleTimer = {
+                            workspaceViewModel.updateSettings {
+                                it.copy(slideshowShowTimer = !it.slideshowShowTimer)
+                            }
+                        },
+                        onExit = { slideshowSession = null },
+                    )
+                }
+            }
+            val host = windowChrome?.slideshowHost
+            if (host != null) {
+                host(appState.settings.slideshowAutoFullscreen, { slideshowSession = null }) { isFs, setFs ->
+                    renderSlideshow(isFs, setFs)
+                }
+            } else {
+                renderSlideshow(false, null)
+            }
+        }
         }
     }
 }
+
+private fun isExternalSlideshowLink(target: String): Boolean =
+    target.startsWith("http://", ignoreCase = true) ||
+        target.startsWith("https://", ignoreCase = true) ||
+        target.startsWith("mailto:", ignoreCase = true)
 
 private fun suggestedFileNameForSelection(content: String): String {
     val line = content.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()

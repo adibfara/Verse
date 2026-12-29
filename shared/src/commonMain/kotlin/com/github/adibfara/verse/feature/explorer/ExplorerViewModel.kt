@@ -95,6 +95,9 @@ class ExplorerViewModel(
     private val icons
         get() = spaceRepository.current.value?.icons
 
+    private val showUnsupportedFiles: Boolean
+        get() = settingsStore.settings.value.showUnsupportedFiles
+
     init {
         viewModelScope.launch {
             spaceRepository.current.collectLatest { opened ->
@@ -177,6 +180,27 @@ class ExplorerViewModel(
                     }
                 }
         }
+        viewModelScope.launch {
+            settingsStore.settings
+                .map { it.showUnsupportedFiles }
+                .distinctUntilChanged()
+                .collect {
+                    if (spaceRepository.current.value == null) return@collect
+                    rebuildRows()
+                    val current = mutableState.value
+                    if (current.favoriteNodes.isNotEmpty()) {
+                        mutableState.value = mutableState.value.copy(
+                            favoriteRows = buildFavoriteRows(current.favoriteNodes, current.sortOrder),
+                        )
+                    }
+                    if (current.layoutMode == ExplorerLayoutMode.DualPane) {
+                        selectDualPaneFolder(current.dualPaneSelectedFolder ?: FilePath.Root)
+                    }
+                    if (current.recentFiles.isNotEmpty() && !recentCleared) {
+                        loadRecent()
+                    }
+                }
+        }
     }
 
     fun onEvent(event: ExplorerEvent) {
@@ -184,6 +208,10 @@ class ExplorerViewModel(
             is ExplorerEvent.ToggleFolder -> toggleFolder(event.path)
             is ExplorerEvent.Activate -> activate(event.node)
             is ExplorerEvent.OpenInNewTab -> openInNewTab(event.node)
+            is ExplorerEvent.StartSlideshow -> {
+                mutableState.value = mutableState.value.copy(contextMenu = null, emptyAreaMenu = null)
+                mutableActions.tryEmit(ExplorerAction.StartSlideshow(event.node))
+            }
             is ExplorerEvent.Select -> mutableState.value =
                 mutableState.value.copy(
                     selectedPath = event.path,
@@ -339,7 +367,10 @@ class ExplorerViewModel(
         if (recentCleared) return
         val target = fileSystem ?: return
         if (mutableState.value.recentFiles.isEmpty()) {
-            val cached = sessionRepository.session.value.recentFiles.map(RecentFileEntry::toFileNode)
+            val includeUnsupported = showUnsupportedFiles
+            val cached = sessionRepository.session.value.recentFiles
+                .map(RecentFileEntry::toFileNode)
+                .filter { includeUnsupported || !it.isUnsupported }
             if (cached.isNotEmpty()) mutableState.value = mutableState.value.copy(recentFiles = cached)
         }
         if (recentJob?.isActive == true) return
@@ -350,8 +381,9 @@ class ExplorerViewModel(
                 mutableState.value = mutableState.value.copy(isRecentLoading = false)
                 return@launch
             }
+            val includeUnsupported = showUnsupportedFiles
             val recent = withContext(dispatchers.default) {
-                walked.filterNot { it.isDirectory }
+                walked.filterNot { it.isDirectory || (!includeUnsupported && it.isUnsupported) }
                     .sortedByDescending { it.lastModified }
                     .take(RecentFileLimit)
             }
@@ -398,10 +430,15 @@ class ExplorerViewModel(
         }
     }
 
-    private fun buildFavoriteRows(nodes: List<FileNode>, order: SortOrder): List<TreeRow> =
-        nodes.sortedBy(order).map { node ->
-            TreeRow(node = node, depth = 0, isExpanded = false)
-        }
+    private fun buildFavoriteRows(nodes: List<FileNode>, order: SortOrder): List<TreeRow> {
+        val includeUnsupported = showUnsupportedFiles
+        return nodes
+            .filter { includeUnsupported || !it.isUnsupported }
+            .sortedBy(order)
+            .map { node ->
+                TreeRow(node = node, depth = 0, isExpanded = false)
+            }
+    }
 
     private fun toggleFavorite(node: FileNode) {
         val favorites = favorites ?: return
@@ -575,7 +612,10 @@ class ExplorerViewModel(
     private fun selectDualPaneFolder(path: FilePath) {
         viewModelScope.launch {
             val target = fileSystem ?: return@launch
-            val files = runCatching { target.listChildren(path) }.getOrElse { emptyList() }
+            val includeUnsupported = showUnsupportedFiles
+            val files = runCatching { target.listChildren(path) }
+                .getOrElse { emptyList() }
+                .filter { includeUnsupported || !it.isUnsupported }
             mutableState.value = mutableState.value.copy(
                 dualPaneSelectedFolder = path,
                 dualPaneFiles = files,
@@ -746,11 +786,7 @@ class ExplorerViewModel(
             selectedPath = node.path,
             autoRevealSelection = false,
         )
-        if (node.kind == FileKind.Other) {
-            openExternally(node)
-        } else {
-            mutableActions.tryEmit(ExplorerAction.OpenFile(node))
-        }
+        mutableActions.tryEmit(ExplorerAction.OpenFile(node))
     }
 
     private fun openInNewTab(node: FileNode) {
@@ -764,11 +800,7 @@ class ExplorerViewModel(
             selectedPath = node.path,
             autoRevealSelection = false,
         )
-        if (node.kind == FileKind.Other) {
-            openExternally(node)
-        } else {
-            mutableActions.tryEmit(ExplorerAction.OpenFileInNewTab(node))
-        }
+        mutableActions.tryEmit(ExplorerAction.OpenFileInNewTab(node))
     }
 
     private fun openExternally(node: FileNode) {
@@ -1356,7 +1388,9 @@ class ExplorerViewModel(
         output: MutableList<TreeRow>,
     ) {
         val nodes = children[parent] ?: return
+        val includeUnsupported = showUnsupportedFiles
         nodes.sortedBy(order).forEach { node ->
+            if (!includeUnsupported && node.isUnsupported) return@forEach
             val isExpanded = node.isDirectory && node.path in expanded
             output.add(TreeRow(node = node, depth = depth, isExpanded = isExpanded))
             if (isExpanded) appendRows(node.path, depth + 1, order, output)

@@ -125,8 +125,12 @@ import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
 import com.github.adibfara.verse.feature.editor.PastedLinkPrompt
 import com.github.adibfara.verse.feature.editor.TitleRevealOffset
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackEvent
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackUiState
+import com.github.adibfara.verse.feature.viewer.ui.AudioViewer
 import com.github.adibfara.verse.feature.viewer.ui.EmptyEditorPlaceholder
 import com.github.adibfara.verse.feature.viewer.ui.ImageViewer
+import com.github.adibfara.verse.feature.viewer.ui.PdfViewer
 import com.github.adibfara.verse.feature.viewer.ui.UnsupportedFileCard
 import kotlinx.coroutines.launch
 
@@ -183,6 +187,9 @@ fun EditorPane(
     platformClipboard: PlatformClipboard? = null,
     onCreateFileOfSelection: (() -> Unit)? = null,
     vimModeEnabled: Boolean = false,
+    onStartSlideshow: (() -> Unit)? = null,
+    audioState: AudioPlaybackUiState = AudioPlaybackUiState(),
+    onAudioEvent: (AudioPlaybackEvent) -> Unit = {},
 ) {
     val colors = VerseTheme.colors
     var findState by remember(state.path) { mutableStateOf<FindReplaceUiState?>(null) }
@@ -478,6 +485,9 @@ fun EditorPane(
                     centerBreadcrumb = centerBreadcrumb,
                     onOverflowAction = { action ->
                         when (action) {
+                            EditorOverflowAction.Slideshow -> onStartSlideshow?.invoke()
+                            EditorOverflowAction.OpenFile -> onOpenInDefaultApplication()
+                            EditorOverflowAction.OpenFolder -> onRevealInFileManager()
                             EditorOverflowAction.Find -> {
                                 openFindBar(showReplace = false)
                                 onEvent(EditorEvent.OpenFind(showReplace = false))
@@ -502,6 +512,8 @@ fun EditorPane(
                     onAdjustFontSize = onAdjustFontSize,
                     attachActions = if (state.kind == FileKind.Markdown && !state.isLocked) attachActions else null,
                     showShare = showShare,
+                    isEditable = state.kind.isEditable,
+                    isMarkdown = state.kind == FileKind.Markdown,
                     hasOutline = hasOutline,
                     onOpenOutline = { mobileOutlineOpen = true },
                 )
@@ -573,6 +585,15 @@ fun EditorPane(
                             )
 
                             state.kind == FileKind.Image -> ImageViewer(target = state.path?.value.orEmpty())
+                            state.kind == FileKind.Pdf -> PdfViewer(
+                                target = state.path?.value.orEmpty(),
+                                onOpenInDefaultApplication = onOpenInDefaultApplication,
+                                onRevealInFileManager = onRevealInFileManager,
+                            )
+                            state.kind == FileKind.Audio -> AudioViewer(
+                                state = audioState,
+                                onEvent = onAudioEvent,
+                            )
                             state.kind == FileKind.Other -> UnsupportedFileCard(
                                 fileName = state.path?.name.orEmpty(),
                                 onOpenInDefaultApplication = onOpenInDefaultApplication,
@@ -683,6 +704,9 @@ fun EditorPane(
                     modifier = Modifier.align(Alignment.TopCenter),
                     onOverflowAction = { action ->
                         when (action) {
+                            EditorOverflowAction.Slideshow -> onStartSlideshow?.invoke()
+                            EditorOverflowAction.OpenFile -> onOpenInDefaultApplication()
+                            EditorOverflowAction.OpenFolder -> onRevealInFileManager()
                             EditorOverflowAction.Find -> {
                                 openFindBar(showReplace = false)
                                 onEvent(EditorEvent.OpenFind(showReplace = false))
@@ -707,6 +731,8 @@ fun EditorPane(
                     onAdjustFontSize = onAdjustFontSize,
                     attachActions = if (state.kind == FileKind.Markdown && !state.isLocked) attachActions else null,
                     showShare = showShare,
+                    isEditable = state.kind.isEditable,
+                    isMarkdown = state.kind == FileKind.Markdown,
                     hasOutline = hasOutline,
                     onOpenOutline = { mobileOutlineOpen = true },
                 )

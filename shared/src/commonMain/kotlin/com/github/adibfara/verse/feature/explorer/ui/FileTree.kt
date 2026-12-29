@@ -112,6 +112,8 @@ fun FileTree(
     toggleSidebarShortcut: String? = null,
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
+    extraBottomPadding: Dp = 0.dp,
+    bottomOverlay: (@Composable () -> Unit)? = null,
     emptyAreaWrapper: (@Composable (@Composable () -> Unit) -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
@@ -127,7 +129,8 @@ fun FileTree(
     val rootNode = remember(state.spaceName) { spaceRootNode(state.spaceName) }
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val headerHeight = with(LocalDensity.current) { headerHeightPx.toDp() }
-    val footerPadding = if (showFooter) VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg else bottomContentPadding
+    val baseFooterPadding = if (showFooter) VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg else bottomContentPadding
+    val footerPadding = baseFooterPadding + extraBottomPadding
     val contentTopPadding = headerHeight + topContentPadding
     val contentPaddingPx = with(LocalDensity.current) {
         (VerseTheme.spacing.xs + contentTopPadding + VerseTheme.spacing.xs + footerPadding).roundToPx()
@@ -301,13 +304,23 @@ fun FileTree(
                 modifier = Modifier.align(Alignment.TopCenter),
             )
 
-            if (showFooter) {
-                SpaceFooter(
-                    onOpenDailyNote = onOpenDailyNote,
-                    onOpenSettings = onOpenSettings,
-                    onChangeJournalFolder = onChangeJournalFolder,
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                )
+            if (bottomOverlay != null || showFooter) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
+                ) {
+                    bottomOverlay?.invoke()
+                    if (showFooter) {
+                        SpaceFooter(
+                            onOpenDailyNote = onOpenDailyNote,
+                            onOpenSettings = onOpenSettings,
+                            onChangeJournalFolder = onChangeJournalFolder,
+                            modifier = Modifier.align(Alignment.End),
+                        )
+                    }
+                }
             }
         }
 

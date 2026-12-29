@@ -492,6 +492,9 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
 actual fun PlatformStatusBarStyle(isDarkTheme: Boolean) = Unit
 
 @Composable
+actual fun PlatformImmersiveMode(enabled: Boolean) = Unit
+
+@Composable
 actual fun PlatformFolderPickerOverlay() = Unit
 
 internal fun windowsRevealCommand(absolutePath: String): List<String> =

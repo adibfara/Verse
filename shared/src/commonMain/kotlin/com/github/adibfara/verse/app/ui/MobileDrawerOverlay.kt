@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +47,9 @@ import com.github.adibfara.verse.feature.explorer.ExplorerEvent
 import com.github.adibfara.verse.feature.explorer.ExplorerUiState
 import com.github.adibfara.verse.feature.explorer.ui.ExplorerToolbar
 import com.github.adibfara.verse.feature.explorer.ui.FileTree
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackEvent
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackUiState
+import com.github.adibfara.verse.feature.viewer.ui.AudioMiniPlayer
 import dev.chrisbanes.haze.HazeState
 
 @Composable
@@ -63,11 +67,20 @@ fun MobileDrawerPanel(
     onChangeJournalFolder: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
     colorFolderIcons: Boolean = false,
+    audioState: AudioPlaybackUiState = AudioPlaybackUiState(),
+    onAudioEvent: (AudioPlaybackEvent) -> Unit = {},
+    showAudioMiniPlayer: Boolean = false,
+    onOpenAudioTrack: () -> Unit = {},
 ) {
     var actionsOpen by remember { mutableStateOf(false) }
     var journalMenuOpen by remember { mutableStateOf(false) }
     val drawerHazeState = remember { HazeState() }
-    val footerPadding = VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg
+    val extraAudioPadding = if (showAudioMiniPlayer) {
+        VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg
+    } else {
+        0.dp
+    }
+    val footerPadding = VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg + extraAudioPadding
 
     Box(
         modifier = modifier
@@ -113,14 +126,31 @@ fun MobileDrawerPanel(
         )
 
         CompositionLocalProvider(LocalVerseHazeState provides drawerHazeState) {
-            DrawerFooter(
-                onNewNote = { onExplorerEvent(ExplorerEvent.RequestNewNote(null)) },
-                onNewFolder = { onExplorerEvent(ExplorerEvent.RequestNewFolder(null)) },
-                onOpenDailyNote = onOpenDailyNote,
-                onChangeJournalFolder = onChangeJournalFolder,
-                onRequestJournalMenu = { journalMenuOpen = true },
+            Column(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-            )
+                verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
+            ) {
+                if (showAudioMiniPlayer) {
+                    AudioMiniPlayer(
+                        state = audioState,
+                        onTogglePlayPause = { onAudioEvent(AudioPlaybackEvent.TogglePlayPause) },
+                        onSeekTo = { onAudioEvent(AudioPlaybackEvent.SeekTo(it)) },
+                        onClose = { onAudioEvent(AudioPlaybackEvent.CloseMiniPlayer) },
+                        onOpenTrack = onOpenAudioTrack,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = VerseTheme.spacing.sm),
+                    )
+                }
+                DrawerFooter(
+                    onNewNote = { onExplorerEvent(ExplorerEvent.RequestNewNote(null)) },
+                    onNewFolder = { onExplorerEvent(ExplorerEvent.RequestNewFolder(null)) },
+                    onOpenDailyNote = onOpenDailyNote,
+                    onChangeJournalFolder = onChangeJournalFolder,
+                    onRequestJournalMenu = { journalMenuOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 

@@ -270,4 +270,49 @@ class DesktopVimScenarioTest {
         typeText(" world")
         assertEditorText("Hello world")
     }
+
+    @Test
+    fun desktopVimOpenLineContinuesLists() = verseUiScenario(
+        name = "desktop-vim-open-line-lists",
+        profile = ShellProfile.Desktop,
+        configure = {
+            themeMode = ThemeMode.Dark
+            editorMode = EditorMode.Preview
+            vimMode = true
+            showStatusBar = true
+            sidebarVisible = false
+            file("Lists.md", "- Bullet one\n- [x] Task one\n1. Ordered one")
+            openTabs = listOf("Lists.md")
+            activeFile = "Lists.md"
+        },
+    ) {
+        tapEditor()
+        moveCaret(2)
+        assertVimStatus("NORMAL")
+
+        pressVimKeys("o")
+        assertVimStatus("INSERT")
+        typeText("Bullet two")
+        pressEscape()
+        assertVimStatus("NORMAL")
+        assertEditorText("- Bullet one\n- Bullet two\n- [x] Task one\n1. Ordered one")
+
+        pressVimKeys("j")
+        pressVimKeys("o")
+        assertVimStatus("INSERT")
+        typeText("Task two")
+        pressEscape()
+        assertVimStatus("NORMAL")
+        assertEditorText("- Bullet one\n- Bullet two\n- [x] Task one\n- [ ] Task two\n1. Ordered one")
+        assertTaskChecked(0, true)
+        assertTaskChecked(1, false)
+
+        pressVimKeys("j")
+        pressVimKeys("o")
+        assertVimStatus("INSERT")
+        typeText("Ordered two")
+        pressEscape()
+        assertVimStatus("NORMAL")
+        assertEditorText("- Bullet one\n- Bullet two\n- [x] Task one\n- [ ] Task two\n1. Ordered one\n2. Ordered two")
+    }
 }

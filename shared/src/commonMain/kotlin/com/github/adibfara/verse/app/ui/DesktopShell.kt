@@ -85,6 +85,9 @@ import com.github.adibfara.verse.feature.explorer.ui.FileTree
 import com.github.adibfara.verse.feature.tabs.TabsEvent
 import com.github.adibfara.verse.feature.tabs.TabsUiState
 import com.github.adibfara.verse.feature.tabs.ui.TabStrip
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackEvent
+import com.github.adibfara.verse.feature.viewer.AudioPlaybackUiState
+import com.github.adibfara.verse.feature.viewer.ui.AudioMiniPlayer
 
 private const val DualPaneSidebarMultiplier = 1.6f
 
@@ -134,6 +137,11 @@ fun DesktopShell(
     tableCellPasteSupport: TableCellPasteSupport? = null,
     platformClipboard: PlatformClipboard? = null,
     onCreateFileOfSelection: (() -> Unit)? = null,
+    onStartSlideshow: (() -> Unit)? = null,
+    audioState: AudioPlaybackUiState = AudioPlaybackUiState(),
+    onAudioEvent: (AudioPlaybackEvent) -> Unit = {},
+    showAudioMiniPlayer: Boolean = false,
+    onOpenAudioTrack: () -> Unit = {},
 ) {
     val colors = VerseTheme.colors
     val motion = VerseTheme.motion
@@ -213,6 +221,7 @@ fun DesktopShell(
                 onTabsEvent = onTabsEvent,
                 onEditorEvent = onEditorEvent,
                 onToggleTheme = onToggleTheme,
+                onOpenInDefaultApplication = onOpenInDefaultApplication,
                 onRevealInFileManager = onRevealInFileManager,
                 onEditorCopyPath = onEditorCopyPath,
                 onEditorRequestRename = onEditorRequestRename,
@@ -221,7 +230,30 @@ fun DesktopShell(
                 fontSize = fontSize,
                 onAdjustFontSize = onAdjustFontSize,
                 shortcutFor = shortcutFor,
+                onStartSlideshow = onStartSlideshow,
             )
+        }
+
+        val audioMiniPlayerOverlay: (@Composable () -> Unit)? = if (showAudioMiniPlayer) {
+            {
+                AudioMiniPlayer(
+                    state = audioState,
+                    onTogglePlayPause = { onAudioEvent(AudioPlaybackEvent.TogglePlayPause) },
+                    onSeekTo = { onAudioEvent(AudioPlaybackEvent.SeekTo(it)) },
+                    onClose = { onAudioEvent(AudioPlaybackEvent.CloseMiniPlayer) },
+                    onOpenTrack = onOpenAudioTrack,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = VerseTheme.spacing.sm),
+                )
+            }
+        } else {
+            null
+        }
+        val audioExtraBottomPadding = if (showAudioMiniPlayer) {
+            VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg
+        } else {
+            0.dp
         }
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -259,6 +291,8 @@ fun DesktopShell(
                                 isDualPane = true,
                                 colorFolderIcons = appState.settings.colorFolderIcons,
                                 toggleSidebarShortcut = shortcutFor(Commands.ToggleSidebar.id),
+                                extraBottomPadding = audioExtraBottomPadding,
+                                bottomOverlay = audioMiniPlayerOverlay,
                                 emptyAreaWrapper = windowChrome?.draggableArea,
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
@@ -280,6 +314,8 @@ fun DesktopShell(
                                 isDualPane = false,
                                 colorFolderIcons = appState.settings.colorFolderIcons,
                                 toggleSidebarShortcut = shortcutFor(Commands.ToggleSidebar.id),
+                                extraBottomPadding = audioExtraBottomPadding,
+                                bottomOverlay = audioMiniPlayerOverlay,
                                 emptyAreaWrapper = windowChrome?.draggableArea,
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
@@ -346,6 +382,9 @@ fun DesktopShell(
                         platformClipboard = platformClipboard,
                         onCreateFileOfSelection = onCreateFileOfSelection,
                         vimModeEnabled = appState.settings.vimMode,
+                        onStartSlideshow = onStartSlideshow,
+                        audioState = audioState,
+                        onAudioEvent = onAudioEvent,
                     )
                     if (!editorState.hasFile) {
                         Box(
@@ -461,7 +500,11 @@ fun DesktopShell(
                 horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
             ) {
                 VerseIcon(
-                    icon = if (node.kind == FileKind.Image) VerseIcons.Image else VerseIcons.FileText,
+                    icon = when (node.kind) {
+                        FileKind.Image -> VerseIcons.Image
+                        FileKind.Audio -> VerseIcons.Music
+                        else -> VerseIcons.FileText
+                    },
                     contentDescription = null,
                     tint = if (dropHighlighted) colors.accent else colors.textMuted,
                     size = VerseTheme.sizes.iconSmall,
@@ -558,6 +601,7 @@ private fun DesktopEditorActionBar(
     onTabsEvent: (TabsEvent) -> Unit,
     onEditorEvent: (EditorEvent) -> Unit,
     onToggleTheme: () -> Unit,
+    onOpenInDefaultApplication: () -> Unit,
     onRevealInFileManager: () -> Unit,
     onEditorCopyPath: () -> Unit,
     onEditorRequestRename: () -> Unit,
@@ -566,6 +610,7 @@ private fun DesktopEditorActionBar(
     fontSize: Float?,
     onAdjustFontSize: ((Float) -> Unit)?,
     shortcutFor: (CommandId) -> String?,
+    onStartSlideshow: (() -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     val shapes = VerseTheme.shapes
@@ -619,6 +664,20 @@ private fun DesktopEditorActionBar(
                 selectedIcon = VerseIcons.HeartFilled,
                 tooltip = if (editorState.isFavorite) "Remove from favorites" else "Add to favorites",
             )
+            if (editorState.hasFile && !editorState.kind.isEditable && editorState.kind != FileKind.Other) {
+                VerseGlassCircleButton(
+                    icon = VerseIcons.ExternalLink,
+                    contentDescription = "Open file",
+                    onClick = onOpenInDefaultApplication,
+                    tooltip = "Open in default app",
+                )
+                VerseGlassCircleButton(
+                    icon = VerseIcons.FolderOpen,
+                    contentDescription = "Open folder",
+                    onClick = onRevealInFileManager,
+                    tooltip = "Open folder",
+                )
+            }
             if (editorState.kind == FileKind.Markdown) {
                 val isRaw = editorState.mode == EditorMode.Raw
                 VerseGlassCircleButton(
@@ -646,8 +705,15 @@ private fun DesktopEditorActionBar(
             if (editorState.hasFile) {
                 add(
                     MenuEntry.Action(
-                        label = "Show in system explorer",
+                        label = "Open file",
                         icon = VerseIcons.ExternalLink,
+                        onClick = onOpenInDefaultApplication,
+                    ),
+                )
+                add(
+                    MenuEntry.Action(
+                        label = "Open folder",
+                        icon = VerseIcons.FolderOpen,
                         onClick = onRevealInFileManager,
                     ),
                 )
@@ -656,6 +722,9 @@ private fun DesktopEditorActionBar(
         EditorOverflowButton(
             onAction = { action ->
                 when (action) {
+                    EditorOverflowAction.Slideshow -> onStartSlideshow?.invoke()
+                    EditorOverflowAction.OpenFile -> onOpenInDefaultApplication()
+                    EditorOverflowAction.OpenFolder -> onRevealInFileManager()
                     EditorOverflowAction.Find -> onEditorEvent(EditorEvent.OpenFind(showReplace = false))
                     EditorOverflowAction.Replace -> onEditorEvent(EditorEvent.OpenFind(showReplace = true))
                     EditorOverflowAction.Rename -> onEditorRequestRename()
@@ -671,6 +740,7 @@ private fun DesktopEditorActionBar(
             onAdjustFontSize = onAdjustFontSize,
             showShare = false,
             hasFile = editorState.hasFile,
+            isMarkdown = editorState.kind == FileKind.Markdown,
             circularGlassTrigger = true,
         )
         if (editorState.hasFile) {

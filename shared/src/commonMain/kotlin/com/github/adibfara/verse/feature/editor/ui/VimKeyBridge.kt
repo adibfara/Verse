@@ -148,6 +148,7 @@ private fun fallbackCharForKey(key: Key, shifted: Boolean): Char? = when (key) {
 internal fun Modifier.vimKeys(
     enabled: Boolean,
     readOnly: Boolean,
+    continueLists: Boolean = false,
     vimStateOf: () -> VimState,
     valueOf: () -> TextFieldValue,
     onVimResult: (VimStepResult) -> Unit,
@@ -164,7 +165,7 @@ internal fun Modifier.vimKeys(
                     if (vimKey == VimKey.Escape) {
                         val value = valueOf()
                         val doc = vimDocumentStateFor(value)
-                        val result = VimEngine.handleKey(vimState, doc, vimKey, readOnly = readOnly)
+                        val result = VimEngine.handleKey(vimState, doc, vimKey, readOnly = readOnly, continueLists = continueLists)
                         onVimResult(result)
                         swallowedCodePoint = if (result.consumed && codePoint != 0) codePoint else null
                         return@onPreviewKeyEvent result.consumed
@@ -178,7 +179,7 @@ internal fun Modifier.vimKeys(
                     }
                     val value = valueOf()
                     val doc = vimDocumentStateFor(value)
-                    val result = VimEngine.handleKey(vimState, doc, vimKey, readOnly = readOnly)
+                    val result = VimEngine.handleKey(vimState, doc, vimKey, readOnly = readOnly, continueLists = continueLists)
                     onVimResult(result)
                     swallowedCodePoint = if (result.consumed && codePoint != 0) codePoint else null
                     result.consumed

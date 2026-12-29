@@ -42,6 +42,9 @@ import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 
 sealed interface EditorOverflowAction {
+    data object Slideshow : EditorOverflowAction
+    data object OpenFile : EditorOverflowAction
+    data object OpenFolder : EditorOverflowAction
     data object Find : EditorOverflowAction
     data object Replace : EditorOverflowAction
     data object Rename : EditorOverflowAction
@@ -61,6 +64,8 @@ fun EditorOverflowButton(
     onAdjustFontSize: ((Float) -> Unit)? = null,
     showShare: Boolean = true,
     hasFile: Boolean = true,
+    isEditable: Boolean = true,
+    isMarkdown: Boolean = false,
     mode: EditorMode? = null,
     onModeChange: ((EditorMode) -> Unit)? = null,
     isDarkTheme: Boolean = false,
@@ -95,20 +100,47 @@ fun EditorOverflowButton(
                     onToggleTheme != null
                 val sheetEntries = buildList {
                     if (hasFile) {
-                        add(
-                            MenuEntry.Action(
-                                label = "Find",
-                                icon = VerseIcons.Search,
-                                onClick = { act(EditorOverflowAction.Find) },
-                            ),
-                        )
-                        add(
-                            MenuEntry.Action(
-                                label = "Replace",
-                                icon = VerseIcons.Sliders,
-                                onClick = { act(EditorOverflowAction.Replace) },
-                            ),
-                        )
+                        if (!isEditable) {
+                            add(
+                                MenuEntry.Action(
+                                    label = "Open file",
+                                    icon = VerseIcons.ExternalLink,
+                                    onClick = { act(EditorOverflowAction.OpenFile) },
+                                ),
+                            )
+                            add(
+                                MenuEntry.Action(
+                                    label = "Open folder",
+                                    icon = VerseIcons.FolderOpen,
+                                    onClick = { act(EditorOverflowAction.OpenFolder) },
+                                ),
+                            )
+                        } else {
+                            if (isMarkdown) {
+                                add(
+                                    MenuEntry.Action(
+                                        label = "Slideshow",
+                                        icon = VerseIcons.Presentation,
+                                        onClick = { act(EditorOverflowAction.Slideshow) },
+                                    ),
+                                )
+                                add(MenuEntry.Separator)
+                            }
+                            add(
+                                MenuEntry.Action(
+                                    label = "Find",
+                                    icon = VerseIcons.Search,
+                                    onClick = { act(EditorOverflowAction.Find) },
+                                ),
+                            )
+                            add(
+                                MenuEntry.Action(
+                                    label = "Replace",
+                                    icon = VerseIcons.Sliders,
+                                    onClick = { act(EditorOverflowAction.Replace) },
+                                ),
+                            )
+                        }
                     }
                     if (leadingEntries.isNotEmpty()) {
                         addAll(leadingEntries)
@@ -232,6 +264,16 @@ fun EditorOverflowButton(
             } else {
                 val trailingEntries = if (hasFile) {
                     buildList {
+                        if (isMarkdown) {
+                            add(
+                                MenuEntry.Action(
+                                    label = "Slideshow",
+                                    icon = VerseIcons.Presentation,
+                                    onClick = { act(EditorOverflowAction.Slideshow) },
+                                ),
+                            )
+                            add(MenuEntry.Separator)
+                        }
                         add(
                             MenuEntry.Action(
                                 label = "Find",

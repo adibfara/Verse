@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.window.WindowDraggableArea
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -16,16 +17,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.github.adibfara.verse.app.AppRoot
@@ -46,6 +51,7 @@ import com.github.adibfara.verse.core.designsystem.theme.ThemeMode
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.designsystem.theme.resolveTheme
 import java.awt.Frame
+import java.awt.Rectangle
 import java.awt.SystemTray
 import java.awt.datatransfer.DataFlavor
 import java.awt.dnd.DnDConstants
@@ -301,7 +307,7 @@ fun main(args: Array<String>) {
 
             val isMaximized = windowState.placement == WindowPlacement.Maximized
             var isWindowFocused by remember { mutableStateOf(true) }
-            val chrome = remember(isMaximized, macOs, isWindowFocused) {
+            val chrome = remember(isMaximized, macOs, isWindowFocused, windowIcon) {
                 WindowChrome(
                     isMaximized = isMaximized,
                     onMinimize = { windowState.isMinimized = true },
@@ -321,6 +327,16 @@ fun main(args: Array<String>) {
                     },
                     controlsStyle = if (macOs) WindowControlsStyle.MacOs else WindowControlsStyle.Standard,
                     isWindowFocused = isWindowFocused,
+                    slideshowHost = { initialFullscreen, onExit, content ->
+                        DesktopSlideshowWindow(
+                            parentWindow = window,
+                            macOs = macOs,
+                            windowIcon = windowIcon,
+                            initialFullscreen = initialFullscreen,
+                            onExit = onExit,
+                            content = content,
+                        )
+                    },
                 )
             }
 
@@ -421,5 +437,74 @@ fun main(args: Array<String>) {
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun DesktopSlideshowWindow(
+    parentWindow: ComposeWindow,
+    macOs: Boolean,
+    windowIcon: Painter?,
+    initialFullscreen: Boolean,
+    onExit: () -> Unit,
+    content: @Composable (isFullscreen: Boolean, onSetFullscreen: (Boolean) -> Unit) -> Unit,
+) {
+    val monitorBounds = remember(parentWindow) {
+        parentWindow.graphicsConfiguration?.bounds ?: Rectangle(0, 0, 1280, 800)
+    }
+    val windowedSize = remember(monitorBounds) {
+        DpSize(
+            width = (monitorBounds.width * 0.82f).dp.coerceIn(720.dp, 1280.dp),
+            height = (monitorBounds.height * 0.82f).dp.coerceIn(520.dp, 820.dp),
+        )
+    }
+    val fullscreenPosition = remember(monitorBounds) {
+        WindowPosition.Absolute(monitorBounds.x.dp, monitorBounds.y.dp)
+    }
+    val fullscreenSize = remember(monitorBounds) {
+        DpSize(monitorBounds.width.dp, monitorBounds.height.dp)
+    }
+
+    var isFullscreen by remember { mutableStateOf(initialFullscreen) }
+    var initialized by remember { mutableStateOf(false) }
+
+    val slideWindowState = rememberWindowState(
+        placement = if (macOs && initialFullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating,
+        position = if (initialFullscreen && !macOs) fullscreenPosition else WindowPosition.Aligned(Alignment.Center),
+        size = if (initialFullscreen && !macOs) fullscreenSize else windowedSize,
+    )
+
+    LaunchedEffect(isFullscreen) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        if (macOs) {
+            slideWindowState.placement = if (isFullscreen) {
+                WindowPlacement.Fullscreen
+            } else {
+                WindowPlacement.Floating
+            }
+        } else if (isFullscreen) {
+            slideWindowState.placement = WindowPlacement.Floating
+            slideWindowState.position = fullscreenPosition
+            slideWindowState.size = fullscreenSize
+        } else {
+            slideWindowState.placement = WindowPlacement.Floating
+            slideWindowState.size = windowedSize
+            slideWindowState.position = WindowPosition.Aligned(Alignment.Center)
+        }
+    }
+
+    Window(
+        onCloseRequest = onExit,
+        state = slideWindowState,
+        title = "Verse — Slideshow",
+        icon = windowIcon,
+        undecorated = true,
+        transparent = false,
+        resizable = true,
+    ) {
+        content(isFullscreen) { enable -> isFullscreen = enable }
     }
 }

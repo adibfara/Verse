@@ -68,6 +68,7 @@ private val keyMap: Map<Key, ShortcutKey> = mapOf(
     Key.Spacebar to ShortcutKey.Space,
     Key.F2 to ShortcutKey.F2,
     Key.F3 to ShortcutKey.F3,
+    Key.F5 to ShortcutKey.F5,
     Key.F11 to ShortcutKey.F11,
     Key.DirectionUp to ShortcutKey.ArrowUp,
     Key.DirectionDown to ShortcutKey.ArrowDown,
@@ -79,6 +80,7 @@ private val standaloneKeys: Set<ShortcutKey> = setOf(
     ShortcutKey.Escape,
     ShortcutKey.F2,
     ShortcutKey.F3,
+    ShortcutKey.F5,
     ShortcutKey.F11,
 )
 

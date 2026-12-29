@@ -412,16 +412,19 @@ fun UnsupportedFileCard(
             style = VerseTheme.typography.uiBody,
             color = colors.textMuted,
         )
-        Column(
-            verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             VerseButton(
-                label = "Open in default app",
+                label = "Open",
                 onClick = onOpenInDefaultApplication,
                 primary = true,
             )
-            VerseButton(label = "Show in system explorer", onClick = onRevealInFileManager)
+            VerseButton(
+                label = "Open folder",
+                onClick = onRevealInFileManager,
+            )
         }
     }
 }

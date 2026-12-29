@@ -119,6 +119,12 @@ data class VerseSizes(
     val macTrafficLightSize: Dp = 12.dp,
     val macTrafficLightSpacing: Dp = 8.dp,
     val macTrafficLightBorderWidth: Dp = 0.5.dp,
+    val slideshowMaxWidth: Dp = 1120.dp,
+    val slideshowHorizontalPadding: Dp = 64.dp,
+    val slideshowVerticalPadding: Dp = 44.dp,
+    val slideshowProgressHeight: Dp = 3.dp,
+    val slideshowCalloutBarWidth: Dp = 4.dp,
+    val slideshowOverviewCardMinWidth: Dp = 220.dp,
 )
 
 const val MobileUiScale: Float = 1.2f
@@ -162,4 +168,7 @@ fun mobileSizes(): VerseSizes = VerseSizes(
     tableImageMinWidth = 120.dp,
     tableImageMaxHeight = 140.dp,
     tableControlSize = 28.dp,
+    slideshowHorizontalPadding = 22.dp,
+    slideshowVerticalPadding = 24.dp,
+    slideshowOverviewCardMinWidth = 152.dp,
 )

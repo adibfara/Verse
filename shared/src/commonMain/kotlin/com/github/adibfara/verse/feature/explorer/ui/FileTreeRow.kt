@@ -44,6 +44,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseIcon
 import com.github.adibfara.verse.core.designsystem.component.VerseIcons
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.itemActions
+import com.github.adibfara.verse.core.designsystem.theme.UnsupportedFileAlpha
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import com.github.adibfara.verse.core.designsystem.theme.folderIconColor
 import com.github.adibfara.verse.core.model.FileNode
@@ -239,21 +240,33 @@ fun FileTreeRow(
                         maxLines = 1,
                     )
                 } else {
+                    val isUnsupported = row.node.isUnsupported
+                    val iconTint = when {
+                        isUnsupported -> colors.textMuted.copy(alpha = UnsupportedFileAlpha)
+                        isSelected -> colors.textPrimary
+                        else -> colors.textMuted
+                    }
+                    val textColor = when {
+                        isUnsupported && (isSelected || hovered) -> colors.textSecondary.copy(alpha = UnsupportedFileAlpha)
+                        isUnsupported -> colors.textMuted.copy(alpha = UnsupportedFileAlpha)
+                        isSelected || hovered -> colors.textPrimary
+                        else -> colors.textSecondary
+                    }
                     NodeIcon(
                         customIcon = customIcon,
                         isDirectory = false,
                         kind = row.node.kind,
                         size = sizes.iconSmall,
-                        tint = if (isSelected) colors.textPrimary else colors.textMuted,
+                        tint = iconTint,
                     )
                     Spacer(modifier = Modifier.width(spacing.sm))
                     VerseText(
-                        text = row.node.path.nameWithoutExtension,
+                        text = if (isUnsupported) row.node.name else row.node.path.nameWithoutExtension,
                         modifier = Modifier.weight(1f),
                         style = VerseTheme.typography.treeItem.copy(
                             fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                         ),
-                        color = if (isSelected || hovered) colors.textPrimary else colors.textSecondary,
+                        color = textColor,
                         maxLines = 1,
                     )
                 }

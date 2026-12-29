@@ -34,7 +34,7 @@ enum class ShortcutKey {
     Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
     Comma, Period, Slash, Backslash, Backtick, Equals, Minus, Plus,
     Tab, Escape, Enter, Delete, Backspace, Space,
-    F2, F3, F11,
+    F2, F3, F5, F11,
     ArrowUp, ArrowDown, ArrowLeft, ArrowRight;
 
     val label: String
@@ -336,6 +336,13 @@ object Commands {
         category = CommandCategory.View,
     )
 
+    val StartSlideshow = Command(
+        id = CommandId("view.startSlideshow"),
+        title = "Start slideshow",
+        category = CommandCategory.View,
+        binding = KeyBinding(ShortcutKey.F5),
+    )
+
     val ToggleVimMode = Command(
         id = CommandId("view.toggleVimMode"),
         title = "Toggle Vim key bindings",
@@ -470,6 +477,7 @@ object Commands {
         ToggleTheme,
         ToggleLiquidGlass,
         ToggleFormattingToolbar,
+        StartSlideshow,
         ToggleVimMode,
         IncreaseFontSize,
         DecreaseFontSize,

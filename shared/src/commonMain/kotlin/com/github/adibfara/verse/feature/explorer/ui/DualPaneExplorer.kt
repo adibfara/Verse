@@ -52,6 +52,7 @@ import com.github.adibfara.verse.core.designsystem.component.VerseSplitter
 import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.component.itemActions
 import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
+import com.github.adibfara.verse.core.designsystem.theme.UnsupportedFileAlpha
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -88,13 +89,15 @@ fun DualPaneExplorer(
     isDualPane: Boolean = true,
     colorFolderIcons: Boolean = false,
     toggleSidebarShortcut: String? = null,
+    extraBottomPadding: Dp = 0.dp,
+    bottomOverlay: (@Composable () -> Unit)? = null,
     emptyAreaWrapper: (@Composable (@Composable () -> Unit) -> Unit)? = null,
 ) {
     val colors = VerseTheme.colors
     val isDesktop = currentPlatformKind() == PlatformKind.Desktop
     val selectedFolder = state.dualPaneSelectedFolder ?: FilePath.Root
     val sidebarHazeState = remember { HazeState() }
-    val footerPadding = VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg
+    val footerPadding = VerseTheme.sizes.floatingBarHeight + VerseTheme.spacing.lg + extraBottomPadding
     val rootNode = remember(state.spaceName) { spaceRootNode(state.spaceName) }
     var paneOrigin by remember { mutableStateOf(Offset.Zero) }
     var rootRowBounds by remember { mutableStateOf(Rect.Zero) }
@@ -245,12 +248,20 @@ fun DualPaneExplorer(
                 areaWrapper = emptyAreaWrapper,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
-            SpaceFooter(
-                onOpenDailyNote = onOpenDailyNote,
-                onOpenSettings = onOpenSettings,
-                onChangeJournalFolder = onChangeJournalFolder,
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),
+            ) {
+                bottomOverlay?.invoke()
+                SpaceFooter(
+                    onOpenDailyNote = onOpenDailyNote,
+                    onOpenSettings = onOpenSettings,
+                    onChangeJournalFolder = onChangeJournalFolder,
+                    modifier = Modifier.align(Alignment.End),
+                )
+            }
         }
 
         if (spaceMenuOpen && rootRowBounds != Rect.Zero) {
@@ -588,21 +599,33 @@ private fun DualPaneFileRow(
                     .padding(horizontal = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val isUnsupported = node.isUnsupported
+                val iconTint = when {
+                    isUnsupported -> colors.textMuted.copy(alpha = UnsupportedFileAlpha)
+                    isSelected -> colors.textPrimary
+                    else -> colors.textMuted
+                }
+                val textColor = when {
+                    isUnsupported && (isSelected || hovered) -> colors.textSecondary.copy(alpha = UnsupportedFileAlpha)
+                    isUnsupported -> colors.textMuted.copy(alpha = UnsupportedFileAlpha)
+                    isSelected || hovered -> colors.textPrimary
+                    else -> colors.textSecondary
+                }
                 NodeIcon(
                     customIcon = customIcon,
                     isDirectory = false,
                     kind = node.kind,
                     size = sizes.iconSmall,
-                    tint = if (isSelected) colors.textPrimary else colors.textMuted,
+                    tint = iconTint,
                 )
                 Spacer(modifier = Modifier.width(spacing.sm))
                 VerseText(
-                    text = node.path.nameWithoutExtension,
+                    text = if (isUnsupported) node.name else node.path.nameWithoutExtension,
                     modifier = Modifier.weight(1f),
                     style = VerseTheme.typography.treeItem.copy(
                         fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                     ),
-                    color = if (isSelected || hovered) colors.textPrimary else colors.textSecondary,
+                    color = textColor,
                     maxLines = 1,
                 )
                 if (hovered && onRevealInFileManager != null) {
