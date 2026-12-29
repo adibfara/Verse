@@ -15,4 +15,5 @@ object VerseTestTags {
     const val TableAddRow = "verse.editor.table_add_row"
     const val TableAddColumn = "verse.editor.table_add_column"
     const val TableOptions = "verse.editor.table_options"
+    const val VimStatusBadge = "verse.editor.vim_status_badge"
 }

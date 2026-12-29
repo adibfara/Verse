@@ -933,6 +933,11 @@ private fun WorkspaceScreen(
             Commands.ToggleFormattingToolbar.id -> workspaceViewModel.updateSettings {
                 it.copy(showFormattingToolbar = !it.showFormattingToolbar)
             }
+            Commands.ToggleVimMode.id -> if (currentPlatformKind().isDesktop) {
+                workspaceViewModel.updateSettings {
+                    it.copy(vimMode = !it.vimMode)
+                }
+            }
             Commands.IncreaseFontSize.id -> workspaceViewModel.updateSettings {
                 it.withAdjustedEditorFontSize(EditorFontSizeStep)
             }

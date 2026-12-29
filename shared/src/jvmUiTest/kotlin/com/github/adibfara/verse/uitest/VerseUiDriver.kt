@@ -7,8 +7,10 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
@@ -308,6 +310,28 @@ class VerseUiDriver(
         settle(100L)
     }
 
+    fun pressVimKeys(sequence: String) {
+        for (ch in sequence) {
+            val target = focusedInputNode() ?: uiTest.onAllNodesWithTag(VerseTestTags.EditorBody).onFirst()
+            val (key, shift) = vimCharToKey(ch)
+            target.performKeyInput {
+                if (shift) {
+                    withKeyDown(Key.ShiftLeft) { pressKey(key) }
+                } else {
+                    pressKey(key)
+                }
+            }
+            waitForIdle()
+        }
+        settle(100L)
+    }
+
+    fun assertVimStatus(expectedSubstring: String) {
+        uiTest.onNodeWithTag(VerseTestTags.VimStatusBadge)
+            .assertIsDisplayed()
+            .assertTextContains(expectedSubstring, substring = true)
+    }
+
     fun pressShortcut(
         key: Key,
         ctrl: Boolean = false,
@@ -466,6 +490,107 @@ class VerseUiDriver(
         } else {
             node.assertIsNotFocused()
         }
+    }
+
+    private fun vimCharToKey(ch: Char): Pair<Key, Boolean> = when (ch) {
+        'a' -> Key.A to false
+        'b' -> Key.B to false
+        'c' -> Key.C to false
+        'd' -> Key.D to false
+        'e' -> Key.E to false
+        'f' -> Key.F to false
+        'g' -> Key.G to false
+        'h' -> Key.H to false
+        'i' -> Key.I to false
+        'j' -> Key.J to false
+        'k' -> Key.K to false
+        'l' -> Key.L to false
+        'm' -> Key.M to false
+        'n' -> Key.N to false
+        'o' -> Key.O to false
+        'p' -> Key.P to false
+        'q' -> Key.Q to false
+        'r' -> Key.R to false
+        's' -> Key.S to false
+        't' -> Key.T to false
+        'u' -> Key.U to false
+        'v' -> Key.V to false
+        'w' -> Key.W to false
+        'x' -> Key.X to false
+        'y' -> Key.Y to false
+        'z' -> Key.Z to false
+        'A' -> Key.A to true
+        'B' -> Key.B to true
+        'C' -> Key.C to true
+        'D' -> Key.D to true
+        'E' -> Key.E to true
+        'F' -> Key.F to true
+        'G' -> Key.G to true
+        'H' -> Key.H to true
+        'I' -> Key.I to true
+        'J' -> Key.J to true
+        'K' -> Key.K to true
+        'L' -> Key.L to true
+        'M' -> Key.M to true
+        'N' -> Key.N to true
+        'O' -> Key.O to true
+        'P' -> Key.P to true
+        'Q' -> Key.Q to true
+        'R' -> Key.R to true
+        'S' -> Key.S to true
+        'T' -> Key.T to true
+        'U' -> Key.U to true
+        'V' -> Key.V to true
+        'W' -> Key.W to true
+        'X' -> Key.X to true
+        'Y' -> Key.Y to true
+        'Z' -> Key.Z to true
+        '0' -> Key.Zero to false
+        '1' -> Key.One to false
+        '2' -> Key.Two to false
+        '3' -> Key.Three to false
+        '4' -> Key.Four to false
+        '5' -> Key.Five to false
+        '6' -> Key.Six to false
+        '7' -> Key.Seven to false
+        '8' -> Key.Eight to false
+        '9' -> Key.Nine to false
+        '!' -> Key.One to true
+        '@' -> Key.Two to true
+        '#' -> Key.Three to true
+        '$' -> Key.Four to true
+        '%' -> Key.Five to true
+        '^' -> Key.Six to true
+        '&' -> Key.Seven to true
+        '*' -> Key.Eight to true
+        '(' -> Key.Nine to true
+        ')' -> Key.Zero to true
+        ' ' -> Key.Spacebar to false
+        '-' -> Key.Minus to false
+        '_' -> Key.Minus to true
+        '=' -> Key.Equals to false
+        '+' -> Key.Equals to true
+        '[' -> Key.LeftBracket to false
+        '{' -> Key.LeftBracket to true
+        ']' -> Key.RightBracket to false
+        '}' -> Key.RightBracket to true
+        '\\' -> Key.Backslash to false
+        '|' -> Key.Backslash to true
+        ';' -> Key.Semicolon to false
+        ':' -> Key.Semicolon to true
+        '\'' -> Key.Apostrophe to false
+        '"' -> Key.Apostrophe to true
+        '`' -> Key.Grave to false
+        '~' -> Key.Grave to true
+        ',' -> Key.Comma to false
+        '<' -> Key.Comma to true
+        '.' -> Key.Period to false
+        '>' -> Key.Period to true
+        '/' -> Key.Slash to false
+        '?' -> Key.Slash to true
+        '\n' -> Key.Enter to false
+        '\t' -> Key.Tab to false
+        else -> error("Unsupported Vim key character: '$ch'")
     }
 
     private fun focusedInputNode(): SemanticsNodeInteraction? {

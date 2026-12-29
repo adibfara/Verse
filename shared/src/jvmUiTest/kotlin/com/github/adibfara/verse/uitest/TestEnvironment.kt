@@ -406,6 +406,7 @@ class UiTestEnvironment(
                     defaultEditorMode = config.editorMode,
                     showStatusBar = config.showStatusBar,
                     showFormattingToolbar = config.showFormattingToolbar,
+                    vimMode = config.vimMode,
                 )
             }
             settingsStore.flush()

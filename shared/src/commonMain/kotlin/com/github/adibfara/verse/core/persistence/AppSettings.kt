@@ -96,6 +96,7 @@ data class AppSettings(
     val autoSuggestFileIcons: Boolean = true,
     val colorFolderIcons: Boolean = false,
     val journalFolder: String = DefaultJournalFolder,
+    val vimMode: Boolean = false,
 ) {
     val commandBindingOverrides: Map<CommandId, KeyBinding?>
         get() = keyBindingOverrides.mapKeys { (id, _) -> CommandId(id) }

@@ -117,6 +117,10 @@ import com.github.adibfara.verse.core.platform.PlatformClipboard
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.RichClipboardContent
 import com.github.adibfara.verse.core.platform.currentPlatformKind
+import com.github.adibfara.verse.core.vim.VimEffect
+import com.github.adibfara.verse.core.vim.VimEngine
+import com.github.adibfara.verse.core.vim.VimState
+import com.github.adibfara.verse.core.vim.VimStepResult
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
 import com.github.adibfara.verse.feature.editor.PastedLinkPrompt
@@ -178,6 +182,7 @@ fun EditorPane(
     onLongPressLink: ((String) -> Unit)? = null,
     platformClipboard: PlatformClipboard? = null,
     onCreateFileOfSelection: (() -> Unit)? = null,
+    vimModeEnabled: Boolean = false,
 ) {
     val colors = VerseTheme.colors
     var findState by remember(state.path) { mutableStateOf<FindReplaceUiState?>(null) }
@@ -186,6 +191,11 @@ fun EditorPane(
     val focusRequester = remember(state.path) { FocusRequester() }
     val findFocusRequester = remember(state.path) { FocusRequester() }
     val scrollPositions = remember { mutableStateMapOf<FilePath, Int>() }
+    var vimState by remember(state.path, vimModeEnabled) { mutableStateOf(VimState()) }
+    val latestValueRef = remember(state.path) { ValueRef(state.value) }
+    val latestVimStateRef = remember(state.path, vimModeEnabled) { ValueRef(vimState) }
+    latestValueRef.value = state.value
+    latestVimStateRef.value = vimState
     val clipboard = LocalClipboardManager.current
     val copyScope = rememberCoroutineScope()
     val writeRichClipboard: (String, String?, String?) -> Unit = { plain, html, markdown ->
@@ -245,6 +255,78 @@ fun EditorPane(
             matchCase = matchCase,
             selectFirst = false,
         )
+    }
+
+    fun handleVimResult(result: VimStepResult) {
+        vimState = result.state
+        latestVimStateRef.value = result.state
+        for (effect in result.effects) {
+            when (effect) {
+                is VimEffect.UpdateSelection -> {
+                    val updated = latestValueRef.value.copy(selection = TextRange(effect.start, effect.end))
+                    latestValueRef.value = updated
+                    onEvent(EditorEvent.TextChanged(updated))
+                }
+
+                is VimEffect.ReplaceText -> {
+                    val selection = TextRange(effect.caret)
+                    latestValueRef.value = TextFieldValue(text = effect.text, selection = selection)
+                    onEvent(EditorEvent.ReplaceText(text = effect.text, selection = selection))
+                }
+
+                is VimEffect.YankToClipboard -> {
+                    writeRichClipboard(effect.text, null, null)
+                }
+
+                VimEffect.Undo -> onEvent(EditorEvent.Undo)
+                VimEffect.Redo -> onEvent(EditorEvent.Redo)
+                VimEffect.OpenFind -> {
+                    openFindBar(showReplace = false)
+                    onEvent(EditorEvent.OpenFind(showReplace = false))
+                }
+
+                is VimEffect.EnterInsert -> {
+                    val selection = TextRange(effect.caret)
+                    if (effect.replaceText != null) {
+                        latestValueRef.value = TextFieldValue(text = effect.replaceText, selection = selection)
+                        onEvent(EditorEvent.ReplaceText(text = effect.replaceText, selection = selection))
+                    } else {
+                        val updated = latestValueRef.value.copy(selection = selection)
+                        latestValueRef.value = updated
+                        onEvent(EditorEvent.TextChanged(updated))
+                    }
+                }
+
+                is VimEffect.ExitInsert -> {
+                    val updated = latestValueRef.value.copy(selection = TextRange(effect.caret))
+                    latestValueRef.value = updated
+                    onEvent(EditorEvent.TextChanged(updated))
+                }
+            }
+        }
+    }
+
+    fun handleVimInsertTextDiff(before: String, after: String, caretBefore: Int, caretAfter: Int) {
+        var next = latestVimStateRef.value
+        if (!next.recordingChange) return
+        when {
+            after.length > before.length && caretAfter > caretBefore -> {
+                val insertedLen = after.length - before.length
+                val start = (caretAfter - insertedLen).coerceIn(0, after.length)
+                val end = caretAfter.coerceIn(start, after.length)
+                for (i in start until end) {
+                    next = VimEngine.recordInsertChar(next, after[i])
+                }
+            }
+
+            after.length == before.length - 1 && caretAfter == caretBefore - 1 -> {
+                next = VimEngine.recordInsertBackspace(next)
+            }
+        }
+        if (next != latestVimStateRef.value) {
+            vimState = next
+            latestVimStateRef.value = next
+        }
     }
 
     var previousFindOpen by remember(state.path) { mutableStateOf(false) }
@@ -525,6 +607,12 @@ fun EditorPane(
                                 platformClipboard = platformClipboard,
                                 attachActions = attachActions,
                                 onCreateFileOfSelection = onCreateFileOfSelection,
+                                vimEnabled = vimModeEnabled,
+                                vimState = if (vimModeEnabled) vimState else null,
+                                onVimResult = ::handleVimResult,
+                                onVimInsertTextDiff = ::handleVimInsertTextDiff,
+                                vimStateProvider = { latestVimStateRef.value },
+                                vimValueProvider = { latestValueRef.value },
                             )
                         }
                     }
@@ -682,6 +770,16 @@ fun EditorPane(
                         .onGloballyPositioned { formatToolbarBounds = it.boundsInRoot() },
                 )
             }
+
+            if (vimModeEnabled && state.hasFile && state.kind.isEditable) {
+                val statusBarInset = if (showStatusBar) VerseTheme.sizes.statusBarHeight else 0.dp
+                VimStatusBadge(
+                    vimState = vimState,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = VerseTheme.spacing.md, bottom = VerseTheme.spacing.md + statusBarInset),
+                )
+            }
         }
     }
 
@@ -764,6 +862,12 @@ private fun EditorContent(
     platformClipboard: PlatformClipboard? = null,
     attachActions: AttachActions? = null,
     onCreateFileOfSelection: (() -> Unit)? = null,
+    vimEnabled: Boolean = false,
+    vimState: VimState? = null,
+    onVimResult: ((VimStepResult) -> Unit)? = null,
+    onVimInsertTextDiff: ((before: String, after: String, caretBefore: Int, caretAfter: Int) -> Unit)? = null,
+    vimStateProvider: (() -> VimState)? = null,
+    vimValueProvider: (() -> TextFieldValue)? = null,
 ) {
     val path = state.path
     val scrollState = remember(path) {
@@ -970,6 +1074,12 @@ private fun EditorContent(
                             canUndo = state.canUndo && !readOnly,
                             canRedo = state.canRedo && !readOnly,
                             moreHighlighting = moreHighlighting,
+                            vimEnabled = vimEnabled,
+                            vimState = vimState,
+                            onVimResult = onVimResult,
+                            onVimInsertTextDiff = onVimInsertTextDiff,
+                            vimStateProvider = vimStateProvider,
+                            vimValueProvider = vimValueProvider,
                         )
                     } else {
                         val fullText = state.value.text
@@ -1323,6 +1433,68 @@ private fun EditorContent(
                                         canUndo = state.canUndo && !readOnly,
                                         canRedo = state.canRedo && !readOnly,
                                         moreHighlighting = moreHighlighting,
+                                        vimEnabled = vimEnabled,
+                                        vimState = vimState,
+                                        onVimResult = onVimResult?.let { dispatchResult ->
+                                            { localResult ->
+                                                val latestFull = vimValueProvider?.invoke()?.text ?: currentValue.text
+                                                val clampedStart = segStart.coerceIn(0, latestFull.length)
+                                                val clampedEnd = segEnd.coerceIn(clampedStart, latestFull.length)
+                                                val mappedEffects = localResult.effects.map { effect ->
+                                                    when (effect) {
+                                                        is VimEffect.UpdateSelection -> VimEffect.UpdateSelection(
+                                                            start = (clampedStart + effect.start).coerceIn(0, latestFull.length),
+                                                            end = (clampedStart + effect.end).coerceIn(0, latestFull.length),
+                                                        )
+
+                                                        is VimEffect.ReplaceText -> {
+                                                            val updatedFull = latestFull.replaceRange(clampedStart, clampedEnd, effect.text)
+                                                            VimEffect.ReplaceText(
+                                                                text = updatedFull,
+                                                                caret = (clampedStart + effect.caret).coerceIn(0, updatedFull.length),
+                                                                boundary = effect.boundary,
+                                                            )
+                                                        }
+
+                                                        is VimEffect.EnterInsert -> {
+                                                            val updatedFull = effect.replaceText?.let {
+                                                                latestFull.replaceRange(clampedStart, clampedEnd, it)
+                                                            }
+                                                            val maxLen = updatedFull?.length ?: latestFull.length
+                                                            VimEffect.EnterInsert(
+                                                                caret = (clampedStart + effect.caret).coerceIn(0, maxLen),
+                                                                replaceText = updatedFull,
+                                                            )
+                                                        }
+
+                                                        is VimEffect.ExitInsert -> VimEffect.ExitInsert(
+                                                            caret = (clampedStart + effect.caret).coerceIn(0, latestFull.length),
+                                                        )
+
+                                                        else -> effect
+                                                    }
+                                                }
+                                                dispatchResult(localResult.copy(effects = mappedEffects))
+                                            }
+                                        },
+                                        onVimInsertTextDiff = onVimInsertTextDiff,
+                                        vimStateProvider = vimStateProvider,
+                                        vimValueProvider = {
+                                            val latestGlobal = vimValueProvider?.invoke() ?: currentValue
+                                            val clampedStart = segStart.coerceIn(0, latestGlobal.text.length)
+                                            val clampedEnd = segEnd.coerceIn(clampedStart, latestGlobal.text.length)
+                                            val latestLocalText = latestGlobal.text.substring(clampedStart, clampedEnd)
+                                            val sel = latestGlobal.selection
+                                            val mappedSel = if (sel.min in clampedStart..clampedEnd && sel.max in clampedStart..clampedEnd) {
+                                                TextRange(
+                                                    start = (sel.start - clampedStart).coerceIn(0, latestLocalText.length),
+                                                    end = (sel.end - clampedStart).coerceIn(0, latestLocalText.length),
+                                                )
+                                            } else {
+                                                localSelection
+                                            }
+                                            TextFieldValue(text = latestLocalText, selection = mappedSel)
+                                        },
                                     )
                                 }
 
@@ -1454,6 +1626,12 @@ private fun EditorContent(
                         onCreateFileOfSelection = onCreateFileOfSelection,
                         canUndo = state.canUndo && !readOnly,
                         canRedo = state.canRedo && !readOnly,
+                        vimEnabled = vimEnabled,
+                        vimState = vimState,
+                        onVimResult = onVimResult,
+                        onVimInsertTextDiff = onVimInsertTextDiff,
+                        vimStateProvider = vimStateProvider,
+                        vimValueProvider = vimValueProvider,
                     )
                 }
             }
@@ -1503,6 +1681,8 @@ private fun EditorContent(
 private class CoordinatesHolder {
     var coordinates: LayoutCoordinates? = null
 }
+
+private class ValueRef<T>(var value: T)
 
 private fun Modifier.trackOffsetIn(
     origin: CoordinatesHolder,

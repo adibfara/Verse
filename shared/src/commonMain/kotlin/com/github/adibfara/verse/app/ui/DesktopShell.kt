@@ -345,6 +345,7 @@ fun DesktopShell(
                         onUpdateDropOffset = { dropOffset = it },
                         platformClipboard = platformClipboard,
                         onCreateFileOfSelection = onCreateFileOfSelection,
+                        vimModeEnabled = appState.settings.vimMode,
                     )
                     if (!editorState.hasFile) {
                         Box(

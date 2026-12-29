@@ -145,6 +145,9 @@ import com.github.adibfara.verse.core.platform.ListAwareImeInput
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.core.platform.rememberImeBottomPx
+import com.github.adibfara.verse.core.vim.VimMode
+import com.github.adibfara.verse.core.vim.VimState
+import com.github.adibfara.verse.core.vim.VimStepResult
 import com.github.adibfara.verse.feature.editor.PastedLinkPrompt
 import com.github.adibfara.verse.feature.editor.RevealRequest
 import com.github.adibfara.verse.feature.viewer.ui.LocalSpaceImageLoader
@@ -262,6 +265,12 @@ fun RenderedMarkdownField(
     canUndo: Boolean = false,
     canRedo: Boolean = false,
     moreHighlighting: Boolean = false,
+    vimEnabled: Boolean = false,
+    vimState: VimState? = null,
+    onVimResult: ((VimStepResult) -> Unit)? = null,
+    onVimInsertTextDiff: ((before: String, after: String, caretBefore: Int, caretAfter: Int) -> Unit)? = null,
+    vimStateProvider: (() -> VimState)? = null,
+    vimValueProvider: (() -> TextFieldValue)? = null,
 ) {
     MaskedMarkdownField(
         value = value,
@@ -303,6 +312,12 @@ fun RenderedMarkdownField(
         canUndo = canUndo,
         canRedo = canRedo,
         moreHighlighting = moreHighlighting,
+        vimEnabled = vimEnabled,
+        vimState = vimState,
+        onVimResult = onVimResult,
+        onVimInsertTextDiff = onVimInsertTextDiff,
+        vimStateProvider = vimStateProvider,
+        vimValueProvider = vimValueProvider,
     )
 }
 
@@ -348,6 +363,12 @@ private fun MaskedMarkdownField(
     canUndo: Boolean = false,
     canRedo: Boolean = false,
     moreHighlighting: Boolean = false,
+    vimEnabled: Boolean = false,
+    vimState: VimState? = null,
+    onVimResult: ((VimStepResult) -> Unit)? = null,
+    onVimInsertTextDiff: ((before: String, after: String, caretBefore: Int, caretAfter: Int) -> Unit)? = null,
+    vimStateProvider: (() -> VimState)? = null,
+    vimValueProvider: (() -> TextFieldValue)? = null,
 ) {
     val styles = rememberMarkdownStyles(moreHighlighting)
     val copyParser = remember { MarkdownParser() }
@@ -414,6 +435,11 @@ private fun MaskedMarkdownField(
     val currentActiveMatch = rememberUpdatedState(activeFindMatchIndex)
     val currentViewportTop = rememberUpdatedState(viewportTopPx)
     val currentInlineImages = rememberUpdatedState(loadedInlineImages)
+    val currentVimState = rememberUpdatedState(vimState)
+    val currentVimResult = rememberUpdatedState(onVimResult)
+    val currentVimInsertTextDiff = rememberUpdatedState(onVimInsertTextDiff)
+    val currentVimStateProvider = rememberUpdatedState(vimStateProvider)
+    val currentVimValueProvider = rememberUpdatedState(vimValueProvider)
 
     val overTarget = remember { mutableStateOf(false) }
     var hoveredTaskStart by remember { mutableStateOf<Int?>(null) }
@@ -644,6 +670,18 @@ private fun MaskedMarkdownField(
         editorBody.copy(color = colors.textPrimary)
     }
     val cursorBrush = remember(colors) { SolidColor(colors.caret) }
+    val invisibleCursorBrush = remember(colors) { SolidColor(colors.caret.copy(alpha = 0f)) }
+    val vimActive = vimEnabled && vimState != null
+    val vimBlocksDirectTyping = vimActive && vimState.mode != VimMode.Insert
+    val vimKeysModifier = remember(vimEnabled, readOnly) {
+        Modifier.vimKeys(
+            enabled = vimEnabled,
+            readOnly = readOnly,
+            vimStateOf = { currentVimStateProvider.value?.invoke() ?: currentVimState.value ?: VimState() },
+            valueOf = { currentVimValueProvider.value?.invoke() ?: currentValue.value },
+            onVimResult = { result -> currentVimResult.value?.invoke(result) },
+        )
+    }
 
     val caretMargin = with(density) { VerseTheme.spacing.xl.toPx() }
     val bodyLineHeightPx = editorBody.lineHeightPx(density)
@@ -831,6 +869,10 @@ private fun MaskedMarkdownField(
                     dragGuard.updateAnchorIfChanged(guarded.selection, snapped.selection)
                     tapCaret.value = null
                     lastCaret.value = snapped.selection.start
+                    val activeVim = currentVimState.value
+                    if (vimEnabled && activeVim != null && activeVim.mode == VimMode.Insert && activeVim.recordingChange && snapped.text != value.text) {
+                        currentVimInsertTextDiff.value?.invoke(value.text, snapped.text, value.selection.end, snapped.selection.end)
+                    }
                     if (imeMirror.applyingFixup) onImeFixup(snapped) else onValueChange(snapped)
                 },
                 modifier = Modifier
@@ -887,6 +929,15 @@ private fun MaskedMarkdownField(
                         toTransformed = { currentMasked.value.mask.originalToTransformed(it) },
                         color = colors.accent,
                     )
+                    .drawVimBlockCursor(
+                        enabled = vimActive,
+                        isFocused = isFocused,
+                        mode = vimState?.mode ?: VimMode.Normal,
+                        caretOf = { currentValue.value.selection.end },
+                        layoutOf = { layout.value },
+                        toTransformed = { currentMasked.value.mask.originalToTransformed(it) },
+                        color = colors.caret,
+                    )
                     .onPreviewKeyEvent { event ->
                         if (slashPopupOpen && event.type == KeyEventType.KeyDown) {
                             when (event.key) {
@@ -915,6 +966,7 @@ private fun MaskedMarkdownField(
                         }
                         false
                     }
+                    .then(vimKeysModifier)
                     .then(editingKeys)
                     .then(caretKeys)
                     .then(listKeys)
@@ -926,7 +978,7 @@ private fun MaskedMarkdownField(
                         false
                     },
                 textStyle = textStyle,
-                cursorBrush = cursorBrush,
+                cursorBrush = if (vimBlocksDirectTyping) invisibleCursorBrush else cursorBrush,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 visualTransformation = transformation,
                 onTextLayout = { result ->
@@ -954,7 +1006,7 @@ private fun MaskedMarkdownField(
                         isPointerDown = isPrimaryPointerDown.value,
                     )
                 },
-                readOnly = readOnly,
+                readOnly = readOnly || vimBlocksDirectTyping,
             )
         }
 
@@ -1335,6 +1387,12 @@ fun RawMarkdownField(
     onCreateFileOfSelection: (() -> Unit)? = null,
     canUndo: Boolean = false,
     canRedo: Boolean = false,
+    vimEnabled: Boolean = false,
+    vimState: VimState? = null,
+    onVimResult: ((VimStepResult) -> Unit)? = null,
+    onVimInsertTextDiff: ((before: String, after: String, caretBefore: Int, caretAfter: Int) -> Unit)? = null,
+    vimStateProvider: (() -> VimState)? = null,
+    vimValueProvider: (() -> TextFieldValue)? = null,
 ) {
     val colors = VerseTheme.colors
     val copyParser = remember { MarkdownParser() }
@@ -1357,6 +1415,24 @@ fun RawMarkdownField(
     val currentActiveMatch = rememberUpdatedState(activeFindMatchIndex)
     val currentViewportTop = rememberUpdatedState(viewportTopPx)
     val viewportPx = if (viewportHeight == Dp.Unspecified) 0f else with(density) { viewportHeight.toPx() }
+    val currentVimState = rememberUpdatedState(vimState)
+    val currentVimResult = rememberUpdatedState(onVimResult)
+    val currentVimInsertTextDiff = rememberUpdatedState(onVimInsertTextDiff)
+    val currentVimStateProvider = rememberUpdatedState(vimStateProvider)
+    val currentVimValueProvider = rememberUpdatedState(vimValueProvider)
+    val cursorBrush = remember(colors) { SolidColor(colors.caret) }
+    val invisibleCursorBrush = remember(colors) { SolidColor(colors.caret.copy(alpha = 0f)) }
+    val vimActive = vimEnabled && vimState != null
+    val vimBlocksDirectTyping = vimActive && vimState.mode != VimMode.Insert
+    val vimKeysModifier = remember(vimEnabled, readOnly) {
+        Modifier.vimKeys(
+            enabled = vimEnabled,
+            readOnly = readOnly,
+            vimStateOf = { currentVimStateProvider.value?.invoke() ?: currentVimState.value ?: VimState() },
+            valueOf = { currentVimValueProvider.value?.invoke() ?: currentValue.value },
+            onVimResult = { result -> currentVimResult.value?.invoke(result) },
+        )
+    }
     val currentViewportPx = rememberUpdatedState(viewportPx)
 
     val editingKeys = remember(readOnly) {
@@ -1536,6 +1612,10 @@ fun RawMarkdownField(
                         lastPointerTap.value = false
                         contextMenu = null
                     }
+                    val activeVim = currentVimState.value
+                    if (vimEnabled && activeVim != null && activeVim.mode == VimMode.Insert && activeVim.recordingChange && guarded.text != value.text) {
+                        currentVimInsertTextDiff.value?.invoke(value.text, guarded.text, value.selection.end, guarded.selection.end)
+                    }
                     if (imeMirror.applyingFixup) onImeFixup(guarded) else onValueChange(guarded)
                 },
                 modifier = Modifier
@@ -1576,6 +1656,15 @@ fun RawMarkdownField(
                     toTransformed = { it },
                     color = colors.accent,
                 )
+                .drawVimBlockCursor(
+                    enabled = vimActive,
+                    isFocused = isFocused,
+                    mode = vimState?.mode ?: VimMode.Normal,
+                    caretOf = { currentValue.value.selection.end },
+                    layoutOf = { layout.value },
+                    toTransformed = { it },
+                    color = colors.caret,
+                )
                 .onPreviewKeyEvent { event ->
                     handlePlainCopyKey(
                         event = event,
@@ -1586,6 +1675,7 @@ fun RawMarkdownField(
                         onFormat = onFormat,
                     )
                 }
+                .then(vimKeysModifier)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .then(editingKeys)
                 .then(listKeys)
@@ -1597,7 +1687,7 @@ fun RawMarkdownField(
                     false
                 },
             textStyle = VerseTheme.typography.editorRaw.copy(color = colors.textPrimary),
-            cursorBrush = SolidColor(colors.caret),
+            cursorBrush = if (vimBlocksDirectTyping) invisibleCursorBrush else cursorBrush,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             visualTransformation = rawTransformation,
             onTextLayout = { result ->
@@ -1623,7 +1713,7 @@ fun RawMarkdownField(
                     isPointerDown = isPrimaryPointerDown.value,
                 )
             },
-            readOnly = readOnly,
+            readOnly = readOnly || vimBlocksDirectTyping,
         )
         }
         contextMenu?.let { menuState ->

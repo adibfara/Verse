@@ -15,6 +15,7 @@ data class ScenarioConfig(
     val editorFontSize: Float = AppSettings().editorFontSize,
     val showFormattingToolbar: Boolean = true,
     val showStatusBar: Boolean = true,
+    val vimMode: Boolean = false,
     val sidebarVisible: Boolean = true,
     val spaceName: String = "Workspace",
     val files: Map<String, String> = emptyMap(),
@@ -42,6 +43,7 @@ class ScenarioConfigBuilder(initialProfile: ShellProfile) {
     var editorFontSize: Float = AppSettings().editorFontSize
     var showFormattingToolbar: Boolean = true
     var showStatusBar: Boolean = true
+    var vimMode: Boolean = false
     var sidebarVisible: Boolean = true
     var spaceName: String = "Workspace"
     private val mutableFiles = linkedMapOf<String, String>()
@@ -88,6 +90,7 @@ class ScenarioConfigBuilder(initialProfile: ShellProfile) {
             editorFontSize = editorFontSize,
             showFormattingToolbar = showFormattingToolbar,
             showStatusBar = showStatusBar,
+            vimMode = vimMode,
             sidebarVisible = sidebarVisible,
             spaceName = spaceName,
             files = mutableFiles.toMap(),

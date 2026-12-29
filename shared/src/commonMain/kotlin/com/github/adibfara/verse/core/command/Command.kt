@@ -2,7 +2,9 @@ package com.github.adibfara.verse.core.command
 
 import com.github.adibfara.verse.core.platform.GlassBackdropKind
 import com.github.adibfara.verse.core.platform.LiquidGlassSupport
+import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentLiquidGlassSupport
+import com.github.adibfara.verse.core.platform.currentPlatformKind
 import kotlin.jvm.JvmInline
 import kotlinx.serialization.Serializable
 
@@ -334,6 +336,12 @@ object Commands {
         category = CommandCategory.View,
     )
 
+    val ToggleVimMode = Command(
+        id = CommandId("view.toggleVimMode"),
+        title = "Toggle Vim key bindings",
+        category = CommandCategory.Edit,
+    )
+
     val IncreaseFontSize = Command(
         id = CommandId("view.increaseFontSize"),
         title = "Increase editor font size",
@@ -462,6 +470,7 @@ object Commands {
         ToggleTheme,
         ToggleLiquidGlass,
         ToggleFormattingToolbar,
+        ToggleVimMode,
         IncreaseFontSize,
         DecreaseFontSize,
         ResetFontSize,
@@ -469,15 +478,25 @@ object Commands {
         CloseSpace,
     ) + headings + jumpToTab
 
-    fun available(support: LiquidGlassSupport = currentLiquidGlassSupport()): List<Command> = when {
-        !support.isSupported -> all.filterNot { it.id == ToggleLiquidGlass.id }
-        support.kind == GlassBackdropKind.WindowsAcrylic -> all.map { command ->
-            if (command.id == ToggleLiquidGlass.id) {
-                command.copy(title = "Toggle glass effect")
-            } else {
-                command
-            }
+    fun available(
+        support: LiquidGlassSupport = currentLiquidGlassSupport(),
+        platform: PlatformKind = currentPlatformKind(),
+    ): List<Command> {
+        val base = if (platform == PlatformKind.Mobile) {
+            all.filterNot { it.id == ToggleVimMode.id }
+        } else {
+            all
         }
-        else -> all
+        return when {
+            !support.isSupported -> base.filterNot { it.id == ToggleLiquidGlass.id }
+            support.kind == GlassBackdropKind.WindowsAcrylic -> base.map { command ->
+                if (command.id == ToggleLiquidGlass.id) {
+                    command.copy(title = "Toggle glass effect")
+                } else {
+                    command
+                }
+            }
+            else -> base
+        }
     }
 }

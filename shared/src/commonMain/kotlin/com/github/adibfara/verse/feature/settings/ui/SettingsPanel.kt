@@ -1192,6 +1192,14 @@ private fun EditingSettings(
             stacked = true,
             onSelect = { style -> onSettingsChange { it.copy(linkPasteStyle = style) } },
         )
+        if (!isMobile) {
+            SwitchSettingRow(
+                label = "Vim key bindings",
+                description = "Navigate and edit notes using Vim motions (Normal, Insert, Visual)",
+                checked = settings.vimMode,
+                onCheckedChange = { enabled -> onSettingsChange { it.copy(vimMode = enabled) } },
+            )
+        }
     }
 }
 
