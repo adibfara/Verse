@@ -485,6 +485,12 @@ actual fun currentLiquidGlassSupport(): LiquidGlassSupport =
         osVersion = System.getProperty("os.version").orEmpty(),
     )
 
+internal fun defaultSlideshowAutoFullscreenForOs(osName: String): Boolean =
+    !osName.lowercase().startsWith("windows")
+
+actual fun defaultSlideshowAutoFullscreen(): Boolean =
+    defaultSlideshowAutoFullscreenForOs(System.getProperty("os.name").orEmpty())
+
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
 

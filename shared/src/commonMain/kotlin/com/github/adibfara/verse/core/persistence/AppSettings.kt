@@ -9,6 +9,7 @@ import com.github.adibfara.verse.core.model.RecentSpace
 import com.github.adibfara.verse.core.model.SortOrder
 import com.github.adibfara.verse.core.model.SpaceId
 import com.github.adibfara.verse.core.platform.LiquidGlassSupport
+import com.github.adibfara.verse.core.platform.defaultSlideshowAutoFullscreen
 import kotlinx.serialization.Serializable
 
 const val EditorFontSizeStep = 1f
@@ -115,7 +116,7 @@ data class AppSettings(
     val autoSaveDelayMillis: Long = 5000L,
     val showStatusBar: Boolean = true,
     val showFormattingToolbar: Boolean = true,
-    val moreHighlighting: Boolean = false,
+    val moreHighlighting: Boolean = true,
     val lockBehavior: LockBehavior = LockBehavior.RememberPerFile,
     val rememberLocked: Boolean = false,
     val keyBindingOverrides: Map<String, KeyBinding?> = emptyMap(),
@@ -124,7 +125,7 @@ data class AppSettings(
     val linkPasteStyle: LinkPasteStyle = LinkPasteStyle.TitleUrl,
     val fileOpenBehavior: FileOpenBehavior = FileOpenBehavior.CurrentTab,
     val autoSuggestFileIcons: Boolean = true,
-    val colorFolderIcons: Boolean = false,
+    val colorFolderIcons: Boolean = true,
     val showUnsupportedFiles: Boolean = false,
     val journalFolder: String = DefaultJournalFolder,
     val vimMode: Boolean = false,
@@ -134,7 +135,7 @@ data class AppSettings(
     val slideshowShowSlideNumbers: Boolean = true,
     val slideshowShowProgressBar: Boolean = true,
     val slideshowShowTimer: Boolean = false,
-    val slideshowAutoFullscreen: Boolean = true,
+    val slideshowAutoFullscreen: Boolean = defaultSlideshowAutoFullscreen(),
     val slideshowShowFrontmatter: Boolean = false,
     val backgroundAudioPlay: Boolean = true,
 ) {

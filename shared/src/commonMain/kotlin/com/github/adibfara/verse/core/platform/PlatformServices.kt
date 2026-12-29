@@ -106,6 +106,8 @@ expect fun currentPlatformKind(): PlatformKind
 
 expect fun currentLiquidGlassSupport(): LiquidGlassSupport
 
+expect fun defaultSlideshowAutoFullscreen(): Boolean
+
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
