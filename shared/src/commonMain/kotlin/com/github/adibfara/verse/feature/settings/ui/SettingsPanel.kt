@@ -112,6 +112,9 @@ import com.github.adibfara.verse.core.platform.LiquidGlassSupport
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.core.platform.currentLiquidGlassSupport
 import com.github.adibfara.verse.core.platform.currentPlatformKind
+import com.github.adibfara.verse.feature.update.UpdateEvent
+import com.github.adibfara.verse.feature.update.UpdateStatus
+import com.github.adibfara.verse.feature.update.UpdateUiState
 import kotlin.math.roundToInt
 
 internal fun clampSettingsPanelOffset(
@@ -134,6 +137,7 @@ private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     Files("Files", VerseIcons.Folder),
     Keybindings("Keybindings", VerseIcons.Sliders),
     Spaces("Spaces", VerseIcons.Layers),
+    Updates("Updates", VerseIcons.FileDown),
 }
 
 private val RecordableStandaloneKeys = setOf(
@@ -213,6 +217,8 @@ fun SettingsPanel(
     onCloseSpace: (() -> Unit)?,
     onDismiss: () -> Unit,
     onChangeJournalFolder: (() -> Unit)? = null,
+    updateState: UpdateUiState? = null,
+    onUpdateEvent: ((UpdateEvent) -> Unit)? = null,
 ) {
     val isMobile = currentPlatformKind() == PlatformKind.Mobile
     val liquidGlassSupport = remember { currentLiquidGlassSupport() }
@@ -359,6 +365,8 @@ fun SettingsPanel(
                                 onAddSpace = onAddSpace,
                                 onCloseSpace = onCloseSpace,
                                 onChangeJournalFolder = onChangeJournalFolder,
+                                updateState = updateState,
+                                onUpdateEvent = onUpdateEvent,
                             )
                         }
                         VerseVerticalScrollbar(
@@ -477,6 +485,8 @@ fun SettingsPanel(
                                             onAddSpace = onAddSpace,
                                             onCloseSpace = onCloseSpace,
                                             onChangeJournalFolder = onChangeJournalFolder,
+                                            updateState = updateState,
+                                            onUpdateEvent = onUpdateEvent,
                                         )
                                     }
                                     VerseVerticalScrollbar(
@@ -796,6 +806,8 @@ private fun SettingsCategoryContent(
     onAddSpace: () -> Unit,
     onCloseSpace: (() -> Unit)?,
     onChangeJournalFolder: (() -> Unit)?,
+    updateState: UpdateUiState?,
+    onUpdateEvent: ((UpdateEvent) -> Unit)?,
 ) {
     when (category) {
         SettingsCategory.Appearance -> AppearanceSettings(
@@ -846,6 +858,13 @@ private fun SettingsCategoryContent(
             onSettingsChange = onSettingsChange,
             onAddSpace = onAddSpace,
             onCloseSpace = onCloseSpace,
+        )
+
+        SettingsCategory.Updates -> UpdatesSettings(
+            settings = settings,
+            updateState = updateState,
+            onSettingsChange = onSettingsChange,
+            onUpdateEvent = onUpdateEvent,
         )
     }
 }
@@ -1562,6 +1581,224 @@ private fun SpacesSettings(
 }
 
 @Composable
+private fun UpdatesSettings(
+    settings: AppSettings,
+    updateState: UpdateUiState?,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    onUpdateEvent: ((UpdateEvent) -> Unit)?,
+) {
+    val spacing = VerseTheme.spacing
+    val colors = VerseTheme.colors
+
+    SettingsGroup(title = "Application") {
+        val versionText = updateState?.currentVersion?.takeIf { it.isNotBlank() }?.let { "Version $it" } ?: "Version"
+        VerseText(
+            text = versionText,
+            style = VerseTheme.typography.uiBody,
+            color = colors.textPrimary,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+            ) {
+                VerseText(
+                    text = "Check for updates automatically",
+                    style = VerseTheme.typography.uiBody,
+                    color = colors.textPrimary,
+                )
+                VerseText(
+                    text = "Check GitHub Releases when Verse starts.",
+                    style = VerseTheme.typography.uiSmall,
+                    color = colors.textMuted,
+                )
+            }
+            VerseSwitch(
+                checked = settings.autoCheckUpdates,
+                onCheckedChange = { enabled ->
+                    onSettingsChange { it.copy(autoCheckUpdates = enabled) }
+                },
+            )
+        }
+    }
+
+    if (updateState != null && onUpdateEvent != null) {
+        VerseDivider()
+
+        SettingsGroup(title = "Update status") {
+            val triggerManualCheck: () -> Unit = {
+                if (settings.skippedUpdateVersion != null) {
+                    onSettingsChange { it.copy(skippedUpdateVersion = null) }
+                }
+                onUpdateEvent(UpdateEvent.CheckForUpdates(manual = true))
+            }
+
+            when (val status = updateState.status) {
+                UpdateStatus.Idle -> {
+                    VerseButton(
+                        label = "Check for updates",
+                        onClick = triggerManualCheck,
+                        primary = true,
+                    )
+                }
+
+                UpdateStatus.Checking -> {
+                    VerseText(
+                        text = "Checking for updates\u2026",
+                        style = VerseTheme.typography.uiBody,
+                        color = colors.textSecondary,
+                    )
+                }
+
+                is UpdateStatus.UpToDate -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        VerseText(
+                            text = "Verse is up to date.",
+                            style = VerseTheme.typography.uiBody,
+                            color = colors.statusSaved,
+                        )
+                        VerseButton(
+                            label = "Check for updates",
+                            onClick = triggerManualCheck,
+                        )
+                    }
+                }
+
+                is UpdateStatus.Error -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        VerseText(
+                            text = status.message,
+                            style = VerseTheme.typography.uiSmall,
+                            color = colors.danger,
+                        )
+                        VerseButton(
+                            label = "Check for updates",
+                            onClick = triggerManualCheck,
+                            primary = true,
+                        )
+                    }
+                }
+
+                is UpdateStatus.Available -> {
+                    val update = status.update
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        VerseText(
+                            text = "Verse ${update.version} is available.",
+                            style = VerseTheme.typography.uiBody,
+                            color = colors.textPrimary,
+                        )
+                        if (update.releaseNotes.isNotBlank()) {
+                            VerseText(
+                                text = update.releaseNotes.trim(),
+                                style = VerseTheme.typography.uiSmall,
+                                color = colors.textSecondary,
+                                maxLines = 6,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                            VerseButton(
+                                label = "Update to v${update.version}",
+                                onClick = { onUpdateEvent(UpdateEvent.DownloadAndInstall) },
+                                primary = true,
+                            )
+                            VerseButton(
+                                label = "View on GitHub",
+                                onClick = { onUpdateEvent(UpdateEvent.OpenReleasePage) },
+                            )
+                        }
+                    }
+                }
+
+                is UpdateStatus.Downloading -> {
+                    val progress = status.progressFraction
+                    val subtitle = buildString {
+                        if (progress != null) {
+                            append("${(progress * 100f).roundToInt()}%")
+                            append(" · ")
+                        }
+                        append(formatUpdateByteSize(status.downloadedBytes))
+                        status.totalBytes?.takeIf { it > 0L }?.let { total ->
+                            append(" / ")
+                            append(formatUpdateByteSize(total))
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                        VerseText(
+                            text = "Downloading Verse ${status.update.version}\u2026",
+                            style = VerseTheme.typography.uiBody,
+                            color = colors.textPrimary,
+                        )
+                        VerseText(
+                            text = subtitle,
+                            style = VerseTheme.typography.uiSmall,
+                            color = colors.textMuted,
+                        )
+                        UpdateProgressBar(progress = progress ?: 0f)
+                    }
+                }
+
+                is UpdateStatus.ReadyToInstall -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        VerseText(
+                            text = "Verse ${status.update.version} is ready to install.",
+                            style = VerseTheme.typography.uiBody,
+                            color = colors.textPrimary,
+                        )
+                        VerseButton(
+                            label = "Install v${status.update.version}",
+                            onClick = { onUpdateEvent(UpdateEvent.InstallDownloaded) },
+                            primary = true,
+                        )
+                    }
+                }
+
+                is UpdateStatus.PermissionRequired -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        VerseText(
+                            text = "Allow Verse to install updates in system settings, then retry.",
+                            style = VerseTheme.typography.uiSmall,
+                            color = colors.textSecondary,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                            VerseButton(
+                                label = "Open install settings",
+                                onClick = { onUpdateEvent(UpdateEvent.OpenInstallPermissionSettings) },
+                                primary = true,
+                            )
+                            VerseButton(
+                                label = "Retry install",
+                                onClick = { onUpdateEvent(UpdateEvent.InstallDownloaded) },
+                            )
+                        }
+                    }
+                }
+
+                is UpdateStatus.Installing -> {
+                    VerseText(
+                        text = "Installing\u2026",
+                        style = VerseTheme.typography.uiBody,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+
+            settings.skippedUpdateVersion?.let { skipped ->
+                VerseText(
+                    text = "Skipped version: v$skipped",
+                    style = VerseTheme.typography.uiSmall,
+                    color = colors.textMuted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
     val spacing = VerseTheme.spacing
     Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
@@ -1985,4 +2222,45 @@ private fun KeybindingRow(
             }
         }
     }
+}
+
+@Composable
+private fun UpdateProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(VerseTheme.sizes.slideshowProgressHeight)
+            .clip(VerseTheme.shapes.round)
+            .background(VerseTheme.colors.surfaceHover),
+    ) {
+        if (clamped > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(clamped)
+                    .fillMaxHeight()
+                    .background(VerseTheme.colors.accent),
+            )
+        }
+    }
+}
+
+private fun formatUpdateByteSize(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return "${formatOneDecimal(kb)} KB"
+    val mb = kb / 1024.0
+    if (mb < 1024.0) return "${formatOneDecimal(mb)} MB"
+    val gb = mb / 1024.0
+    return "${formatOneDecimal(gb)} GB"
+}
+
+private fun formatOneDecimal(value: Double): String {
+    val tenths = (value * 10.0).roundToInt()
+    val whole = tenths / 10
+    val frac = tenths % 10
+    return "$whole.$frac"
 }

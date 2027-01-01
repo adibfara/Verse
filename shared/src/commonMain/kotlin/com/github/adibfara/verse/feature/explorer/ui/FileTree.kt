@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -105,6 +106,9 @@ fun FileTree(
     onOpenDailyNote: (() -> Unit)? = null,
     onChangeJournalFolder: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
+    onUpdateAction: (() -> Unit)? = null,
+    updateTooltip: String? = null,
+    isUpdateReady: Boolean = false,
     dragCallbacks: FileDragCallbacks? = null,
     onToggleSidebar: (() -> Unit)? = null,
     isDualPane: Boolean = false,
@@ -317,6 +321,9 @@ fun FileTree(
                             onOpenDailyNote = onOpenDailyNote,
                             onOpenSettings = onOpenSettings,
                             onChangeJournalFolder = onChangeJournalFolder,
+                            onUpdateAction = onUpdateAction,
+                            updateTooltip = updateTooltip,
+                            isUpdateReady = isUpdateReady,
                             modifier = Modifier.align(Alignment.End),
                         )
                     }
@@ -445,6 +452,7 @@ internal fun ExplorerTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verseTopBarSurface()
+                    .then(if (isMobile) Modifier.statusBarsPadding() else Modifier)
                     .onGloballyPositioned { onHeightChanged(it.size.height) },
             ) {
                 if (toolbar != null) {
@@ -573,9 +581,12 @@ internal fun SpaceFooter(
     onOpenDailyNote: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
     onChangeJournalFolder: (() -> Unit)? = null,
+    onUpdateAction: (() -> Unit)? = null,
+    updateTooltip: String? = null,
+    isUpdateReady: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    if (onOpenDailyNote == null && onOpenSettings == null) return
+    if (onOpenDailyNote == null && onOpenSettings == null && onUpdateAction == null) return
     val spacing = VerseTheme.spacing
     Row(
         modifier = modifier
@@ -608,6 +619,15 @@ internal fun SpaceFooter(
                     )
                 }
             }
+        }
+        if (onUpdateAction != null) {
+            VerseIconButton(
+                icon = VerseIcons.Download,
+                contentDescription = updateTooltip ?: "Update Verse",
+                tooltip = updateTooltip,
+                selected = isUpdateReady,
+                onClick = onUpdateAction,
+            )
         }
         if (onOpenSettings != null) {
             VerseIconButton(

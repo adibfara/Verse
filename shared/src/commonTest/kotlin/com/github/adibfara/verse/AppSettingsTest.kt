@@ -185,15 +185,15 @@ class AppSettingsTest {
     }
 
     @Test
-    fun highlightingAndFolderColorTogglesDefaultOffAndRoundTrip() {
+    fun highlightingAndFolderColorTogglesDefaultOnAndRoundTrip() {
         val defaults = AppSettings()
-        assertFalse(defaults.moreHighlighting)
-        assertFalse(defaults.colorFolderIcons)
+        assertTrue(defaults.moreHighlighting)
+        assertTrue(defaults.colorFolderIcons)
 
-        val encoded = VerseJson.encodeToString(AppSettings(moreHighlighting = true, colorFolderIcons = true))
+        val encoded = VerseJson.encodeToString(AppSettings(moreHighlighting = false, colorFolderIcons = false))
         val decoded = VerseJson.decodeFromString<AppSettings>(encoded)
-        assertTrue(decoded.moreHighlighting)
-        assertTrue(decoded.colorFolderIcons)
+        assertFalse(decoded.moreHighlighting)
+        assertFalse(decoded.colorFolderIcons)
     }
 
     @Test

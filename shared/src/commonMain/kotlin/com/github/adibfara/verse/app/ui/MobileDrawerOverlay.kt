@@ -13,11 +13,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -29,6 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.github.adibfara.verse.core.designsystem.component.LocalBottomSheetDismiss
 import com.github.adibfara.verse.core.designsystem.component.MenuEntry
@@ -71,6 +79,9 @@ fun MobileDrawerPanel(
     onAudioEvent: (AudioPlaybackEvent) -> Unit = {},
     showAudioMiniPlayer: Boolean = false,
     onOpenAudioTrack: () -> Unit = {},
+    onUpdateAction: (() -> Unit)? = null,
+    updateTooltip: String? = null,
+    isUpdateReady: Boolean = false,
 ) {
     var actionsOpen by remember { mutableStateOf(false) }
     var journalMenuOpen by remember { mutableStateOf(false) }
@@ -85,7 +96,11 @@ fun MobileDrawerPanel(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .safeDrawingPadding(),
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                ),
+            ),
     ) {
         FileTree(
             state = explorerState,
@@ -148,6 +163,9 @@ fun MobileDrawerPanel(
                     onOpenDailyNote = onOpenDailyNote,
                     onChangeJournalFolder = onChangeJournalFolder,
                     onRequestJournalMenu = { journalMenuOpen = true },
+                    onUpdateAction = onUpdateAction,
+                    updateTooltip = updateTooltip,
+                    isUpdateReady = isUpdateReady,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -235,26 +253,34 @@ private fun DrawerFooter(
     onOpenDailyNote: (() -> Unit)?,
     onChangeJournalFolder: (() -> Unit)?,
     onRequestJournalMenu: () -> Unit,
+    onUpdateAction: (() -> Unit)? = null,
+    updateTooltip: String? = null,
+    isUpdateReady: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val spacing = VerseTheme.spacing
+    val compact = onUpdateAction != null
     Row(
         modifier = modifier
             .verseGlassSurface(shape = RectangleShape, elevated = true)
             .padding(horizontal = spacing.xs, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (compact) Arrangement.SpaceEvenly else Arrangement.Start,
     ) {
+        val actionModifier = if (compact) Modifier else Modifier.weight(1f)
         DrawerFooterAction(
             icon = VerseIcons.FilePlus,
             label = "File",
             onClick = onNewNote,
-            modifier = Modifier.weight(1f),
+            compact = compact,
+            modifier = actionModifier,
         )
         DrawerFooterAction(
             icon = VerseIcons.FolderPlus,
             label = "Folder",
             onClick = onNewFolder,
-            modifier = Modifier.weight(1f),
+            compact = compact,
+            modifier = actionModifier,
         )
         if (onOpenDailyNote != null) {
             DrawerFooterAction(
@@ -262,9 +288,59 @@ private fun DrawerFooter(
                 label = "Today",
                 onClick = onOpenDailyNote,
                 onLongClick = if (onChangeJournalFolder != null) onRequestJournalMenu else null,
-                modifier = Modifier.weight(1f),
+                compact = compact,
+                modifier = actionModifier,
             )
         }
+        if (onUpdateAction != null) {
+            DrawerFooterIconAction(
+                icon = VerseIcons.Download,
+                contentDescription = updateTooltip ?: "Update Verse",
+                highlighted = isUpdateReady,
+                onClick = onUpdateAction,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerFooterIconAction(
+    icon: ImageVector,
+    contentDescription: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = VerseTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val background by animateColorAsState(
+        targetValue = if (pressed) colors.surfaceSelected else colors.surfaceHover.copy(alpha = 0f),
+        animationSpec = tween(VerseTheme.motion.fastMillis),
+    )
+    Box(
+        modifier = modifier
+            .height(VerseTheme.sizes.touchTarget)
+            .clip(VerseTheme.shapes.small)
+            .background(background, VerseTheme.shapes.small)
+            .semantics {
+                this.contentDescription = contentDescription
+                this.role = Role.Button
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = VerseTheme.spacing.sm),
+        contentAlignment = Alignment.Center,
+    ) {
+        VerseIcon(
+            icon = icon,
+            contentDescription = null,
+            tint = if (highlighted) colors.accent else colors.textSecondary,
+            size = VerseTheme.sizes.iconLarge,
+        )
     }
 }
 
@@ -275,6 +351,7 @@ private fun DrawerFooterAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    compact: Boolean = false,
 ) {
     val colors = VerseTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -294,9 +371,12 @@ private fun DrawerFooterAction(
                 onClick = onClick,
                 onLongClick = { onLongClick?.invoke() },
             )
-            .padding(horizontal = VerseTheme.spacing.sm),
+            .padding(horizontal = if (compact) VerseTheme.spacing.xs else VerseTheme.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(
+            if (compact) VerseTheme.spacing.xxs else VerseTheme.spacing.xs,
+            Alignment.CenterHorizontally,
+        ),
     ) {
         VerseIcon(
             icon = icon,

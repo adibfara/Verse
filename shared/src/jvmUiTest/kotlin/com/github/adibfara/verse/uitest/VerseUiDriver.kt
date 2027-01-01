@@ -35,9 +35,7 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.Density
 import com.github.adibfara.verse.app.AppUiState
-import com.github.adibfara.verse.app.LaunchArguments
 import com.github.adibfara.verse.core.designsystem.component.VerseTestTags
 import com.github.adibfara.verse.core.markdown.MdRange
 import com.github.adibfara.verse.core.markdown.TaskBoxPlaceholder
@@ -45,86 +43,17 @@ import com.github.adibfara.verse.core.markdown.lineRangeAt
 import com.github.adibfara.verse.core.markdown.maskDocument
 import com.github.adibfara.verse.core.markdown.maskEditsFor
 import com.github.adibfara.verse.core.model.EditorMode
-import com.github.adibfara.verse.core.platform.JvmPlatformOverride
+import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.platform.PlatformKind
 import com.github.adibfara.verse.feature.editor.EditorEvent
 import com.github.adibfara.verse.feature.editor.EditorUiState
 import com.github.adibfara.verse.feature.explorer.ExplorerUiState
+import com.github.adibfara.verse.feature.tabs.TabsEvent
 import com.github.adibfara.verse.feature.tabs.TabsUiState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
-fun verseUiScenario(
-    name: String,
-    profile: ShellProfile = ShellProfile.Desktop,
-    configure: ScenarioConfigBuilder.() -> Unit = {},
-    block: VerseUiDriver.() -> Unit,
-) {
-    val config = ScenarioConfigBuilder(profile).apply(configure).build()
-    val env = UiTestEnvironment(config)
-    val previousPlatform = JvmPlatformOverride.platformKind
-    JvmPlatformOverride.platformKind = config.viewport.platformKind
-    Dispatchers.setMain(env.dispatchers.main)
-
-    try {
-        env.seedInitialState()
-        env.lifecycleOwner.start()
-        val keyboardState = SimulatedKeyboardState(initialOpen = config.initialKeyboardOpen)
-        val recorder = StepCaptureRecorder(
-            scenarioName = name,
-            env = env,
-            keyboardState = keyboardState,
-        )
-
-        val widthPx = (config.viewport.widthDp * config.viewport.density).toInt().coerceAtLeast(1)
-        val heightPx = (config.viewport.heightDp * config.viewport.density).toInt().coerceAtLeast(1)
-
-        runTest {
-            val uiTestHost = DesktopComposeUiTest(
-                width = widthPx,
-                height = heightPx,
-                density = Density(config.viewport.density),
-                useStandardTestDispatcherForComposition = false,
-            )
-            uiTestHost.runTest {
-                uiTestHost.setContent {
-                    VerseScenarioHost(
-                        env = env,
-                        keyboardState = keyboardState,
-                        launchArguments = LaunchArguments(),
-                    )
-                }
-                val driver = VerseUiDriver(
-                    uiTest = uiTestHost,
-                    env = env,
-                    keyboardState = keyboardState,
-                    recorder = recorder,
-                )
-                driver.settleInitialMount()
-                try {
-                    driver.block()
-                } finally {
-                    recorder.finish()
-                }
-            }
-        }
-    } finally {
-        try {
-            env.tearDown()
-        } finally {
-            Dispatchers.resetMain()
-            JvmPlatformOverride.platformKind = previousPlatform
-        }
-    }
-}
-
-@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalTestApi::class)
 class VerseUiDriver(
     val uiTest: DesktopComposeUiTest,
     val env: UiTestEnvironment,
@@ -137,6 +66,8 @@ class VerseUiDriver(
     val explorerState: ExplorerUiState get() = env.explorerViewModel.state.value
     val editorText: String get() = editorState.value.text
     val isMobile: Boolean get() = env.config.viewport.platformKind == PlatformKind.Mobile
+    val captureDir: java.io.File get() = recorder.outputDir
+    val scenarioName: String get() = recorder.scenarioName
 
     internal fun settleInitialMount() {
         settle(150L)
@@ -393,6 +324,27 @@ class VerseUiDriver(
     fun setEditorMode(mode: EditorMode) {
         env.editorViewModel.onEvent(EditorEvent.SetMode(mode))
         settle(100L)
+    }
+
+    fun openFile(path: String) {
+        env.tabsViewModel.onEvent(TabsEvent.OpenPath(FilePath(path)))
+        settle(150L)
+    }
+
+    fun switchToTab(path: String) {
+        val tab = tabsState.tabs.firstOrNull { it.path.value == path }
+            ?: error("No open tab for path '$path'; open tabs: ${tabsState.tabs.map { it.path.value }}")
+        env.tabsViewModel.onEvent(TabsEvent.Activate(tab.id))
+        settle(150L)
+    }
+
+    fun assertActiveFile(path: String) {
+        assertEquals(path, tabsState.activeTab?.path?.value)
+    }
+
+    fun assertTabOpen(path: String, expected: Boolean = true) {
+        val open = tabsState.tabs.any { it.path.value == path }
+        assertEquals(expected, open, "Expected tab '$path' open=$expected; open tabs: ${tabsState.tabs.map { it.path.value }}")
     }
 
     fun tapToolbar(contentDescription: String) {

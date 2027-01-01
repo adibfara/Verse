@@ -32,6 +32,8 @@ data class ScenarioConfig(
     val cameraSupported: Boolean = false,
     val includeWindowChrome: Boolean = true,
     val windowControlsStyle: WindowControlsStyle = WindowControlsStyle.Standard,
+    val autoCheckUpdates: Boolean = false,
+    val updateReleaseJson: String? = null,
 )
 
 class ScenarioConfigBuilder(initialProfile: ShellProfile) {
@@ -60,6 +62,8 @@ class ScenarioConfigBuilder(initialProfile: ShellProfile) {
     var cameraSupported: Boolean = false
     var includeWindowChrome: Boolean = true
     var windowControlsStyle: WindowControlsStyle = WindowControlsStyle.Standard
+    var autoCheckUpdates: Boolean = false
+    var updateReleaseJson: String? = null
 
     fun files(entries: Map<String, String>) {
         mutableFiles.clear()
@@ -107,6 +111,8 @@ class ScenarioConfigBuilder(initialProfile: ShellProfile) {
             cameraSupported = cameraSupported,
             includeWindowChrome = includeWindowChrome,
             windowControlsStyle = windowControlsStyle,
+            autoCheckUpdates = autoCheckUpdates,
+            updateReleaseJson = updateReleaseJson,
         )
     }
 }

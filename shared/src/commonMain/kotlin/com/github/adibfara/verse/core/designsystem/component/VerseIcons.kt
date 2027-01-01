@@ -1328,4 +1328,20 @@ object VerseIcons {
             curveTo(22.97f, 8.83f, 22.97f, 15.17f, 19.07f, 19.07f)
         }
     }
+
+    val Download: ImageVector by lazy {
+        strokeIcon("Download") {
+            moveTo(21f, 15f)
+            verticalLineTo(19f)
+            arcTo(2f, 2f, 0f, false, true, 19f, 21f)
+            horizontalLineTo(5f)
+            arcTo(2f, 2f, 0f, false, true, 3f, 19f)
+            verticalLineTo(15f)
+            moveTo(7f, 10f)
+            lineTo(12f, 15f)
+            lineTo(17f, 10f)
+            moveTo(12f, 15f)
+            verticalLineTo(3f)
+        }
+    }
 }

@@ -22,6 +22,21 @@ dependencies {
     androidTestImplementation(libs.koin.core)
 }
 
+val appVersion = providers.environmentVariable("VERSE_VERSION")
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+    .orNull ?: "1.0.0"
+
+val appVersionCode = appVersion
+    .split('.')
+    .mapNotNull { it.toIntOrNull() }
+    .let { parts ->
+        val major = parts.getOrElse(0) { 1 }
+        val minor = parts.getOrElse(1) { 0 }
+        val patch = parts.getOrElse(2) { 0 }
+        (major * 10000 + minor * 100 + patch).coerceAtLeast(1)
+    }
+
 android {
     namespace = "com.github.adibfara.verse"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -37,8 +52,8 @@ android {
         applicationId = "com.github.adibfara.verse"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     androidResources {

@@ -56,7 +56,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val RecentFileLimit = 200
+private const val RecentFileLimit = 20
 private const val DefaultDualPaneFolderWidth = 160f
 private const val MinDualPaneFolderWidth = 110f
 private const val MaxDualPaneFolderWidth = 360f

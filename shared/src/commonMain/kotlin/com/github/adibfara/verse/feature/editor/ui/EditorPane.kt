@@ -161,6 +161,7 @@ fun EditorPane(
     centerBreadcrumb: Boolean = false,
     emptyStateTitle: String? = null,
     contentHorizontalPadding: Dp = VerseTheme.sizes.editorHorizontalPadding,
+    topContentPadding: Dp = 0.dp,
     compactHeader: Boolean = false,
     showFormatPopup: Boolean = true,
     onOpenSettings: (() -> Unit)? = null,
@@ -552,7 +553,11 @@ fun EditorPane(
                             icon = state.icon,
                             onPickIcon = if (state.isLocked) null else onPickIcon,
                             trailing = titleTrailing,
-                            modifier = if (pinTitleBar) Modifier.padding(top = VerseTheme.spacing.sm) else Modifier,
+                            modifier = when {
+                                pinTitleBar -> Modifier.padding(top = VerseTheme.spacing.sm)
+                                topContentPadding > 0.dp -> Modifier.padding(top = topContentPadding)
+                                else -> Modifier
+                            },
                         )
                     }
                     if (pinTitleBar) {
@@ -617,7 +622,7 @@ fun EditorPane(
                                 titleTrailing = if (pinTitleBar) null else titleTrailing,
                                 showTitleBar = !pinTitleBar,
                                 titleHighlight = titleHighlight,
-                                topContentPadding = if (compactHeader) VerseTheme.sizes.mobileTopBarHeight else 0.dp,
+                                topContentPadding = topContentPadding + if (compactHeader) VerseTheme.sizes.mobileTopBarHeight else 0.dp,
                                 onVerticalScrollDelta = onVerticalScrollDelta,
                                 onPaste = onPaste,
                                 tableCellPasteSupport = tableCellPasteSupport,
@@ -681,7 +686,9 @@ fun EditorPane(
                     leading = headerLeading,
                     title = emptyStateTitle.orEmpty(),
                     compact = true,
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topContentPadding),
                 )
             }
             if (compactHeader && showHeader && state.hasFile) {
@@ -701,7 +708,9 @@ fun EditorPane(
                     showRevealAction = showRevealAction,
                     onVoiceInput = onVoiceInput,
                     centerBreadcrumb = centerBreadcrumb,
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topContentPadding),
                     onOverflowAction = { action ->
                         when (action) {
                             EditorOverflowAction.Slideshow -> onStartSlideshow?.invoke()
@@ -767,7 +776,7 @@ fun EditorPane(
                     focusNonce = state.findFocusNonce + localFindFocusNonce,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = if (compactHeader) VerseTheme.sizes.mobileTopBarHeight else VerseTheme.spacing.xs),
+                        .padding(top = topContentPadding + if (compactHeader) VerseTheme.sizes.mobileTopBarHeight else VerseTheme.spacing.xs),
                 )
             }
 

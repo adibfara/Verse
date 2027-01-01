@@ -144,20 +144,23 @@ data class ScenarioManifestDto(
 
 @OptIn(ExperimentalTestApi::class)
 class StepCaptureRecorder(
-    private val scenarioName: String,
+    val scenarioName: String,
     private val env: UiTestEnvironment,
     private val keyboardState: SimulatedKeyboardState,
+    outputDir: File? = null,
 ) {
-    private val safeScenario = sanitizeSegment(scenarioName)
-    val outputDir: File = resolveOutputDir(safeScenario)
+    val outputDir: File = outputDir ?: File(resolveCapturesRoot(), sanitizeSegment(scenarioName))
     private val manifestEntries = mutableListOf<ManifestEntryDto>()
+    private val capturedSnapshots = mutableListOf<StepSnapshotDto>()
     private var stepCounter = 0
 
+    val snapshots: List<StepSnapshotDto> get() = capturedSnapshots.toList()
+
     init {
-        if (outputDir.exists()) {
-            outputDir.listFiles()?.forEach { it.deleteRecursively() }
+        if (this.outputDir.exists()) {
+            this.outputDir.listFiles()?.forEach { it.deleteRecursively() }
         }
-        outputDir.mkdirs()
+        this.outputDir.mkdirs()
     }
 
     fun capture(label: String, uiTest: DesktopComposeUiTest): StepSnapshotDto {
@@ -185,6 +188,7 @@ class StepCaptureRecorder(
             selectionEnd = snapshot.editor.selectionEnd,
         )
         writeManifest()
+        capturedSnapshots += snapshot
         return snapshot
     }
 
@@ -333,15 +337,22 @@ class StepCaptureRecorder(
         file.writeBytes(encoded.bytes)
     }
 
-    private fun resolveOutputDir(scenarioSegment: String): File {
-        val configured = System.getProperty("verse.uiCapturesDir")?.takeIf { it.isNotBlank() }
-            ?: "build/ui-captures"
-        return File(configured, scenarioSegment)
-    }
-
-    private fun sanitizeSegment(raw: String): String =
-        raw.lowercase()
-            .replace(Regex("[^a-z0-9._-]+"), "-")
-            .trim('-')
-            .ifEmpty { "step" }
 }
+
+internal fun resolveCapturesRoot(): File {
+    val configured = System.getProperty("verse.uiCapturesDir")?.takeIf { it.isNotBlank() }
+        ?: "build/ui-captures"
+    return File(configured)
+}
+
+internal fun resolveParityRoot(): File {
+    val configured = System.getProperty("verse.uiParityDir")?.takeIf { it.isNotBlank() }
+        ?: File(resolveCapturesRoot().parentFile ?: File("build"), "ui-parity").path
+    return File(configured)
+}
+
+internal fun sanitizeSegment(raw: String): String =
+    raw.lowercase()
+        .replace(Regex("[^a-z0-9._-]+"), "-")
+        .trim('-')
+        .ifEmpty { "step" }

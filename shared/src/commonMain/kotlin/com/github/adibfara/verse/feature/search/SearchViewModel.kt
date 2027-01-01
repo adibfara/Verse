@@ -7,10 +7,13 @@ import com.github.adibfara.verse.core.command.CommandId
 import com.github.adibfara.verse.core.command.CommandRegistry
 import com.github.adibfara.verse.core.command.fuzzyMatch
 import com.github.adibfara.verse.core.common.DispatcherProvider
+import com.github.adibfara.verse.core.model.FileKind
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
 import com.github.adibfara.verse.core.persistence.SettingsStore
 import com.github.adibfara.verse.core.persistence.WorkspaceSessionRepository
+import com.github.adibfara.verse.core.platform.PlatformKind
+import com.github.adibfara.verse.core.platform.currentPlatformKind
 import com.github.adibfara.verse.feature.explorer.usecase.CreateNote
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import kotlinx.coroutines.Job
@@ -58,12 +61,14 @@ enum class SearchMode {
 
 sealed interface SearchEvent {
     data class SwitchMode(val mode: SearchMode) : SearchEvent
+    data class RemoveRecentSearch(val path: FilePath) : SearchEvent
 }
 
 sealed interface SearchResult {
     data class File(
         val node: FileNode,
         val matchedIndices: List<Int> = emptyList(),
+        val removable: Boolean = false,
     ) : SearchResult
 
     data class Match(
@@ -101,6 +106,8 @@ sealed interface SearchAction {
 }
 
 private const val MaxQuickOpenResults = 50
+private const val MaxMobileBlankQuickOpenResults = 20
+private const val MaxRecentSearchFiles = 20
 private const val MaxContentMatches = 200
 private const val SearchDebounceMillis = 120L
 private const val PathOnlyMatchPenalty = 500
@@ -115,6 +122,7 @@ class SearchViewModel(
     private val dispatchers: DispatcherProvider,
     private val sessionRepository: WorkspaceSessionRepository? = null,
     private val settingsStore: SettingsStore? = null,
+    private val platformKind: () -> PlatformKind = ::currentPlatformKind,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(SearchUiState())
@@ -137,6 +145,7 @@ class SearchViewModel(
     fun onEvent(event: SearchEvent) {
         when (event) {
             is SearchEvent.SwitchMode -> switchMode(event.mode)
+            is SearchEvent.RemoveRecentSearch -> removeRecentSearch(event.path)
         }
     }
 
@@ -213,11 +222,19 @@ class SearchViewModel(
     }
 
     fun activate(result: SearchResult) {
+        val queryWasBlank = mutableState.value.query.isBlank()
         when (result) {
-            is SearchResult.File -> mutableActions.tryEmit(SearchAction.OpenFile(result.node.path))
-            is SearchResult.Match -> mutableActions.tryEmit(
-                SearchAction.OpenFile(result.path, result.lineNumber),
-            )
+            is SearchResult.File -> {
+                recordRecentSearch(result.node.path, queryWasBlank = queryWasBlank)
+                mutableActions.tryEmit(SearchAction.OpenFile(result.node.path))
+            }
+
+            is SearchResult.Match -> {
+                recordRecentSearch(result.path, queryWasBlank = queryWasBlank)
+                mutableActions.tryEmit(
+                    SearchAction.OpenFile(result.path, result.lineNumber),
+                )
+            }
 
             is SearchResult.CommandItem -> mutableActions.tryEmit(SearchAction.RunCommand(result.command.id))
             is SearchResult.CreateNote -> {
@@ -226,6 +243,34 @@ class SearchViewModel(
             }
         }
         close()
+    }
+
+    private fun recordRecentSearch(path: FilePath, queryWasBlank: Boolean) {
+        val repo = sessionRepository ?: return
+        repo.update { current ->
+            val existing = current.recentSearchFiles
+            if (queryWasBlank && path !in existing) {
+                current
+            } else {
+                val updated = (listOf(path) + existing.filterNot { it == path }).take(MaxRecentSearchFiles)
+                current.copy(recentSearchFiles = updated)
+            }
+        }
+    }
+
+    private fun removeRecentSearch(path: FilePath) {
+        sessionRepository?.update { current ->
+            val updated = current.recentSearchFiles.filterNot { it == path }
+            if (updated.size == current.recentSearchFiles.size) {
+                current
+            } else {
+                current.copy(recentSearchFiles = updated)
+            }
+        }
+        val current = mutableState.value
+        if (current.mode == SearchMode.QuickOpen && current.query.isBlank()) {
+            runSearch(current.query)
+        }
     }
 
     private fun createNote(name: String) {
@@ -248,6 +293,14 @@ class SearchViewModel(
     private fun runSearch(query: String) {
         val mode = mutableState.value.mode ?: return
         searchJob?.cancel()
+        if (mode == SearchMode.QuickOpen && query.isBlank() && platformKind() == PlatformKind.Mobile) {
+            mutableState.value = mutableState.value.copy(
+                results = instantMobileBlankQuickOpen(),
+                isSearching = false,
+                selectedIndex = 0,
+            )
+            return
+        }
         searchJob = viewModelScope.launch {
             if (query.isNotEmpty()) delay(SearchDebounceMillis)
             mutableState.value = mutableState.value.copy(isSearching = true)
@@ -364,6 +417,37 @@ class SearchViewModel(
         }
         return ranked
     }
+
+    private fun instantMobileBlankQuickOpen(): List<SearchResult.File> {
+        val session = sessionRepository?.session?.value ?: return emptyList()
+        val includeUnsupported = settingsStore?.settings?.value?.showUnsupportedFiles ?: false
+        val seen = HashSet<FilePath>(MaxMobileBlankQuickOpenResults)
+        val results = ArrayList<SearchResult.File>(MaxMobileBlankQuickOpenResults)
+        session.recentSearchFiles.forEach { path ->
+            if (results.size >= MaxMobileBlankQuickOpenResults) return results
+            val node = fileNodeFromPath(path)
+            if ((includeUnsupported || !node.isUnsupported) && seen.add(path)) {
+                results.add(SearchResult.File(node = node, removable = true))
+            }
+        }
+        session.recentFiles.forEach { recent ->
+            if (results.size >= MaxMobileBlankQuickOpenResults) return results
+            val node = recent.toFileNode()
+            if ((includeUnsupported || !node.isUnsupported) && seen.add(node.path)) {
+                results.add(SearchResult.File(node = node, removable = false))
+            }
+        }
+        return results
+    }
+
+    private fun fileNodeFromPath(path: FilePath): FileNode = FileNode(
+        path = path,
+        name = path.name,
+        isDirectory = false,
+        kind = FileKind.fromExtension(path.extension),
+        lastModified = 0L,
+        size = 0L,
+    )
 
     private suspend fun searchContents(query: String): List<SearchResult> {
         if (query.isBlank()) return emptyList()

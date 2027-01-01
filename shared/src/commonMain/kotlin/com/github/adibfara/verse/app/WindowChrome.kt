@@ -23,4 +23,5 @@ class WindowChrome(
         onExit: () -> Unit,
         content: @Composable (isFullscreen: Boolean, onSetFullscreen: (Boolean) -> Unit) -> Unit,
     ) -> Unit)? = null,
+    val onQuit: (() -> Unit)? = null,
 )

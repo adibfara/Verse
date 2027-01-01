@@ -337,6 +337,7 @@ fun main(args: Array<String>) {
                             content = content,
                         )
                     },
+                    onQuit = quitApplication,
                 )
             }
 

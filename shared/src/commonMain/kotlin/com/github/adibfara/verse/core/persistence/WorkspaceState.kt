@@ -53,6 +53,7 @@ data class WorkspaceState(
     val dualPaneFolderWidth: Float = 160f,
     val favoritesFilterEnabled: Boolean = false,
     val recentFiles: List<RecentFileEntry> = emptyList(),
+    val recentSearchFiles: List<FilePath> = emptyList(),
 ) {
     val activeTab: WorkspaceTab?
         get() = tabs.getOrNull(activeTabIndex)

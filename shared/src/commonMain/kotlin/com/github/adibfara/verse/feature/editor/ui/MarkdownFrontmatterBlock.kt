@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -98,19 +99,19 @@ fun MarkdownFrontmatterBlock(
                 style = typography.uiSmall,
                 color = colors.textMuted,
             )
-            if (showEditAction) {
-                VerseIconButton(
-                    icon = VerseIcons.Pencil,
-                    contentDescription = "Edit frontmatter",
-                    tooltip = "Edit YAML",
-                    onClick = {
-                        draftYaml = rawYaml
-                        isEditing = true
-                        expanded = true
-                    },
-                    iconSize = sizes.iconSmall,
-                )
-            }
+            VerseIconButton(
+                icon = VerseIcons.Pencil,
+                contentDescription = "Edit frontmatter",
+                tooltip = if (showEditAction) "Edit YAML" else null,
+                enabled = showEditAction,
+                onClick = {
+                    draftYaml = rawYaml
+                    isEditing = true
+                    expanded = true
+                },
+                iconSize = sizes.iconSmall,
+                modifier = Modifier.alpha(if (showEditAction) 1f else 0f),
+            )
         }
 
         if (isEditing && !readOnly) {

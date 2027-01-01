@@ -38,6 +38,13 @@ import com.github.adibfara.verse.core.platform.RichClipboardContent
 import com.github.adibfara.verse.core.platform.SpeechRecognition
 import com.github.adibfara.verse.core.platform.StoragePermission
 import com.github.adibfara.verse.core.platform.SystemOpener
+import com.github.adibfara.verse.core.update.AppUpdateRepository
+import com.github.adibfara.verse.core.update.InstallResult
+import com.github.adibfara.verse.core.update.ReleaseHttpClient
+import com.github.adibfara.verse.core.update.UpdateArch
+import com.github.adibfara.verse.core.update.UpdateEnvironment
+import com.github.adibfara.verse.core.update.UpdateInstaller
+import com.github.adibfara.verse.core.update.UpdateOs
 import com.github.adibfara.verse.feature.editor.EditorViewModel
 import com.github.adibfara.verse.feature.explorer.ExplorerViewModel
 import com.github.adibfara.verse.feature.favorites.FavoritesRepository
@@ -46,6 +53,7 @@ import com.github.adibfara.verse.feature.references.ReferencesStore
 import com.github.adibfara.verse.feature.search.SearchViewModel
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import com.github.adibfara.verse.feature.tabs.TabsViewModel
+import com.github.adibfara.verse.feature.update.UpdateViewModel
 import com.github.adibfara.verse.feature.viewer.AudioPlaybackViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -307,6 +315,25 @@ class UiTestEnvironment(
                 single { CommandRegistry() }
                 single { ExternalOpenRequests() }
                 single { AppLifecycleFlusher() }
+                single<ReleaseHttpClient> {
+                    UiTestReleaseHttpClient(config.updateReleaseJson)
+                }
+                single<UpdateInstaller> {
+                    UiTestUpdateInstaller(
+                        os = if (config.profile == ShellProfile.Mobile || config.profile == ShellProfile.MobileSmall) {
+                            UpdateOs.Android
+                        } else {
+                            UpdateOs.Windows
+                        },
+                    )
+                }
+                single {
+                    AppUpdateRepository(
+                        httpClient = get(),
+                        installer = get(),
+                        dispatchers = get(),
+                    )
+                }
 
                 viewModel { workspaceViewModel }
                 viewModel { explorerViewModel }
@@ -314,6 +341,7 @@ class UiTestEnvironment(
                 viewModel { searchViewModel }
                 viewModel { editorViewModel }
                 viewModel { audioViewModel }
+                viewModel { updateViewModel }
             },
         )
     }
@@ -373,6 +401,13 @@ class UiTestEnvironment(
         )
     }
 
+    val updateViewModel: UpdateViewModel by lazy {
+        UpdateViewModel(
+            repository = koin.get<AppUpdateRepository>(),
+            systemOpener = koin.get(),
+        )
+    }
+
     fun seedInitialState() {
         runBlocking(dispatchers.main) {
             config.binaryFiles.forEach { (rawPath, bytes) ->
@@ -420,6 +455,7 @@ class UiTestEnvironment(
                     showStatusBar = config.showStatusBar,
                     showFormattingToolbar = config.showFormattingToolbar,
                     vimMode = config.vimMode,
+                    autoCheckUpdates = config.autoCheckUpdates,
                 )
             }
             settingsStore.flush()
@@ -466,4 +502,35 @@ private class NoOpPlatformAudioPlayer : PlatformAudioPlayer {
     override fun setSpeed(speed: Float) = Unit
     override fun setOnCompletionListener(listener: () -> Unit) = Unit
     override fun release() = Unit
+}
+
+private class UiTestReleaseHttpClient(
+    private val releaseJson: String?,
+) : ReleaseHttpClient {
+    override suspend fun fetchLatestReleaseJson(owner: String, repo: String): String =
+        releaseJson ?: error("No mock release configured")
+
+    override suspend fun downloadFile(
+        url: String,
+        destinationPath: String,
+        onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+    ) {
+        onProgress(12_500_000L, 25_000_000L)
+        onProgress(25_000_000L, 25_000_000L)
+    }
+}
+
+private class UiTestUpdateInstaller(
+    os: UpdateOs,
+) : UpdateInstaller {
+    override val currentEnvironment: UpdateEnvironment = UpdateEnvironment(
+        currentVersion = "1.0.0",
+        os = os,
+        arch = if (os == UpdateOs.Android) UpdateArch.Arm64 else UpdateArch.X64,
+    )
+
+    override val downloadsDirectory: String = "memory://updates"
+
+    override suspend fun install(downloadedFilePath: String, releaseUrl: String): InstallResult =
+        InstallResult.Launched(shouldExitApp = false)
 }

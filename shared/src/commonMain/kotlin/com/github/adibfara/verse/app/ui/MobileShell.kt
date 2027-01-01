@@ -17,15 +17,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +64,9 @@ import com.github.adibfara.verse.core.designsystem.component.VerseText
 import com.github.adibfara.verse.core.designsystem.theme.LocalVerseHazeState
 import com.github.adibfara.verse.core.designsystem.theme.VerseTheme
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import com.github.adibfara.verse.core.model.FileNode
 import com.github.adibfara.verse.core.model.FilePath
@@ -143,6 +154,9 @@ fun MobileShell(
     onAudioEvent: (AudioPlaybackEvent) -> Unit = {},
     showAudioMiniPlayer: Boolean = false,
     onOpenAudioTrack: () -> Unit = {},
+    onUpdateAction: (() -> Unit)? = null,
+    updateTooltip: String? = null,
+    isUpdateReady: Boolean = false,
 ) {
     var screen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
     var previousScreen: MobileScreen by remember { mutableStateOf(MobileScreen.Note) }
@@ -259,11 +273,20 @@ fun MobileShell(
                         screen = MobileScreen.Note
                         onOpenAudioTrack()
                     },
+                    onUpdateAction = onUpdateAction?.let { action ->
+                        {
+                            drawerOpen = false
+                            action()
+                        }
+                    },
+                    updateTooltip = updateTooltip,
+                    isUpdateReady = isUpdateReady,
                     modifier = Modifier.fillMaxWidth(0.8f).align(Alignment.CenterStart),
                 )
             }
 
             val mobileBodyHazeState = remember { HazeState() }
+            val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -273,7 +296,11 @@ fun MobileShell(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .safeDrawingPadding()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                                ),
+                            )
                             .hazeSource(mobileBodyHazeState),
                     ) {
                         when (screen) {
@@ -322,6 +349,7 @@ fun MobileShell(
                                     onVoiceInput = onVoiceInput,
                                     emptyStateTitle = explorerState.spaceName,
                                     contentHorizontalPadding = VerseTheme.spacing.lg,
+                                    topContentPadding = statusBarTopPadding,
                                     compactHeader = true,
                                     showFormatPopup = false,
                                     onOpenSettings = onOpenSettings,
@@ -375,6 +403,21 @@ fun MobileShell(
                             }
                         }
                     }
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .windowInsetsTopHeight(WindowInsets.statusBars)
+                            .hazeEffect(
+                                state = mobileBodyHazeState,
+                                style = HazeStyle(
+                                    backgroundColor = VerseTheme.colors.surface,
+                                    tint = HazeTint(VerseTheme.colors.surface.copy(alpha = 0.65f)),
+                                    blurRadius = 20.dp,
+                                ),
+                            ),
+                    )
 
                     val motion = VerseTheme.motion
                     if (screen == MobileScreen.Note && !drawerOpen) {
@@ -615,8 +658,9 @@ private fun MobileTabsTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(VerseTheme.sizes.mobileTopBarHeight)
             .background(VerseTheme.colors.sidebar)
+            .statusBarsPadding()
+            .height(VerseTheme.sizes.mobileTopBarHeight)
             .padding(horizontal = VerseTheme.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(VerseTheme.spacing.xs),

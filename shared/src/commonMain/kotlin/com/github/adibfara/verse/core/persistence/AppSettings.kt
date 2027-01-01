@@ -138,6 +138,8 @@ data class AppSettings(
     val slideshowAutoFullscreen: Boolean = defaultSlideshowAutoFullscreen(),
     val slideshowShowFrontmatter: Boolean = false,
     val backgroundAudioPlay: Boolean = true,
+    val autoCheckUpdates: Boolean = true,
+    val skippedUpdateVersion: String? = null,
 ) {
     val commandBindingOverrides: Map<CommandId, KeyBinding?>
         get() = keyBindingOverrides.mapKeys { (id, _) -> CommandId(id) }

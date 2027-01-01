@@ -70,6 +70,141 @@ class RtlPerLineScenarioTest {
         assertDirectionalLayout("Raw", editorTextLayout())
     }
 
+    @Test
+    fun desktopRtlCursorAlignsWithEditedOffsetOnNewlineTerminatedLines() {
+        val singleLineNoNl = "ابزارها. (بخوانید: این یک متن آزمایشی است)"
+        val targetOffset = "ابزارها".length
+        var baselineCursorX = 0f
+
+        verseUiScenario(
+            name = "desktop-rtl-cursor-baseline",
+            profile = ShellProfile.Desktop,
+            configure = {
+                viewport = com.github.adibfara.verse.uitest.ViewportSpec(
+                    widthDp = 1280,
+                    heightDp = 800,
+                    density = 1.25f,
+                    platformKind = com.github.adibfara.verse.core.platform.PlatformKind.Desktop,
+                )
+                themeMode = ThemeMode.Dark
+                editorMode = EditorMode.Preview
+                editorFontSize = 13.5f
+                sidebarVisible = false
+                file("Baseline.md", singleLineNoNl)
+                openTabs = listOf("Baseline.md")
+                activeFile = "Baseline.md"
+            },
+        ) {
+            settle(150L)
+            tapEditor()
+            moveCaret(targetOffset)
+            settle(16L)
+            val layout = editorTextLayout()
+            baselineCursorX = layout.getCursorRect(targetOffset).left
+            assertTrue(
+                kotlin.math.abs(layout.getCursorRect(0).left - layout.getLineRight(0)) < 1f,
+                "Baseline RTL line start cursor should sit on lineRight",
+            )
+        }
+
+        val multiParagraphDoc = listOf(
+            singleLineNoNl,
+            "",
+            "در دنیای امروز از انتخاب IDE و جنگ\u200Cهای همیشگی برنامه\u200Cنویسی، تا شخصی\u200Cسازی کامل محیط کار و انتخاب بهترین و سریع\u200Cترین... ابزارها. (بخوانید: این یک متن آزمایشی طولانی است و همه برای تولید محتوا استفاده می\u200Cشود)",
+            "",
+            "# عنوان فارسی آزمایشی.",
+            "",
+            "English paragraph below.",
+        ).joinToString("\n")
+
+        verseUiScenario(
+            name = "desktop-rtl-cursor-multiline",
+            profile = ShellProfile.Desktop,
+            configure = {
+                viewport = com.github.adibfara.verse.uitest.ViewportSpec(
+                    widthDp = 1280,
+                    heightDp = 800,
+                    density = 1.25f,
+                    platformKind = com.github.adibfara.verse.core.platform.PlatformKind.Desktop,
+                )
+                themeMode = ThemeMode.Dark
+                editorMode = EditorMode.Preview
+                editorFontSize = 13.5f
+                sidebarVisible = false
+                file("Multi.md", multiParagraphDoc)
+                openTabs = listOf("Multi.md")
+                activeFile = "Multi.md"
+            },
+        ) {
+            settle(150L)
+            tapEditor()
+            moveCaret(targetOffset)
+            settle(16L)
+            step("01-preview-rtl-cursor-after-abzarha")
+
+            val previewLayout = editorTextLayout()
+            val previewLine0Shift = kotlin.math.abs(previewLayout.getCursorRect(0).left - previewLayout.getLineRight(0))
+            assertTrue(
+                previewLine0Shift < 1f,
+                "Preview RTL line ending with newline should not shift cursor past lineRight, got shift=$previewLine0Shift",
+            )
+            val previewWordCursorX = previewLayout.getCursorRect(targetOffset).left
+            assertTrue(
+                kotlin.math.abs(previewWordCursorX - baselineCursorX) < 1f,
+                "Preview RTL cursor after 'ابزارها' ($previewWordCursorX) should match no-newline baseline ($baselineCursorX)",
+            )
+            val previewHitOffset = previewLayout.getOffsetForPosition(
+                androidx.compose.ui.geometry.Offset(
+                    baselineCursorX,
+                    (previewLayout.getLineTop(0) + previewLayout.getLineBottom(0)) / 2f,
+                ),
+            )
+            assertEquals(
+                targetOffset,
+                previewHitOffset,
+                "Clicking at visual position after 'ابزارها' should hit offset $targetOffset",
+            )
+
+            val wrappedStart = previewLayout.layoutInput.text.text.indexOf("در دنیای امروز")
+            val wrappedLastLine = previewLayout.getLineForOffset(
+                previewLayout.layoutInput.text.text.indexOf("استفاده می\u200Cشود)"),
+            )
+            val wrappedLastLineStart = previewLayout.getLineStart(wrappedLastLine)
+            val wrappedShift = kotlin.math.abs(
+                previewLayout.getCursorRect(wrappedLastLineStart).left - previewLayout.getLineRight(wrappedLastLine),
+            )
+            assertTrue(
+                wrappedShift < 1f,
+                "Wrapped RTL paragraph's final line should not shift cursor past lineRight, got shift=$wrappedShift",
+            )
+            assertTrue(
+                wrappedStart > 0 && previewLayout.getLineBottom(1) - previewLayout.getLineTop(1) > 10f,
+                "Blank line after RTL line should preserve its line height",
+            )
+
+            val headingOffset = previewLayout.layoutInput.text.text.indexOf("عنوان فارسی")
+            val headingLine = previewLayout.getLineForOffset(headingOffset)
+            assertTrue(
+                previewLayout.getLineBottom(headingLine) - previewLayout.getLineTop(headingLine) > 30f,
+                "RTL heading line should preserve its heading height",
+            )
+
+            setEditorMode(EditorMode.Raw)
+            settle(150L)
+            tapEditor()
+            moveCaret(targetOffset)
+            settle(16L)
+            step("02-raw-rtl-cursor-after-abzarha")
+
+            val rawLayout = editorTextLayout()
+            val rawLine0Shift = kotlin.math.abs(rawLayout.getCursorRect(0).left - rawLayout.getLineRight(0))
+            assertTrue(
+                rawLine0Shift < 1f,
+                "Raw mode RTL line ending with newline should not shift cursor past lineRight, got shift=$rawLine0Shift",
+            )
+        }
+    }
+
     private fun assertDirectionalLayout(modeLabel: String, layout: TextLayoutResult) {
         val paragraphs = layout.layoutInput.text.paragraphStyles
         assertTrue(

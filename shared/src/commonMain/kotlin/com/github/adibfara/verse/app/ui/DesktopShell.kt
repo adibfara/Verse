@@ -142,6 +142,9 @@ fun DesktopShell(
     onAudioEvent: (AudioPlaybackEvent) -> Unit = {},
     showAudioMiniPlayer: Boolean = false,
     onOpenAudioTrack: () -> Unit = {},
+    onUpdateAction: (() -> Unit)? = null,
+    updateTooltip: String? = null,
+    isUpdateReady: Boolean = false,
 ) {
     val colors = VerseTheme.colors
     val motion = VerseTheme.motion
@@ -286,6 +289,9 @@ fun DesktopShell(
                                 onOpenDailyNote = onOpenDailyNote,
                                 onChangeJournalFolder = onChangeJournalFolder,
                                 onOpenSettings = onOpenSettings,
+                                onUpdateAction = onUpdateAction,
+                                updateTooltip = updateTooltip,
+                                isUpdateReady = isUpdateReady,
                                 dragCallbacks = dragCallbacks,
                                 onToggleSidebar = onToggleSidebar,
                                 isDualPane = true,
@@ -309,6 +315,9 @@ fun DesktopShell(
                                 onOpenDailyNote = onOpenDailyNote,
                                 onChangeJournalFolder = onChangeJournalFolder,
                                 onOpenSettings = onOpenSettings,
+                                onUpdateAction = onUpdateAction,
+                                updateTooltip = updateTooltip,
+                                isUpdateReady = isUpdateReady,
                                 dragCallbacks = dragCallbacks,
                                 onToggleSidebar = onToggleSidebar,
                                 isDualPane = false,

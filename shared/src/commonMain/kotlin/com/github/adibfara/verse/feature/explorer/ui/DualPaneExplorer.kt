@@ -84,6 +84,9 @@ fun DualPaneExplorer(
     onOpenDailyNote: (() -> Unit)? = null,
     onChangeJournalFolder: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
+    onUpdateAction: (() -> Unit)? = null,
+    updateTooltip: String? = null,
+    isUpdateReady: Boolean = false,
     dragCallbacks: FileDragCallbacks? = null,
     onToggleSidebar: (() -> Unit)? = null,
     isDualPane: Boolean = true,
@@ -259,6 +262,9 @@ fun DualPaneExplorer(
                     onOpenDailyNote = onOpenDailyNote,
                     onOpenSettings = onOpenSettings,
                     onChangeJournalFolder = onChangeJournalFolder,
+                    onUpdateAction = onUpdateAction,
+                    updateTooltip = updateTooltip,
+                    isUpdateReady = isUpdateReady,
                     modifier = Modifier.align(Alignment.End),
                 )
             }

@@ -2,12 +2,14 @@ package com.github.adibfara.verse.feature.editor.ui
 
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.sp
 import com.github.adibfara.verse.core.markdown.MarkerMask
 import com.github.adibfara.verse.core.markdown.MaskedDocument
 import com.github.adibfara.verse.core.markdown.MdRange
@@ -47,6 +49,7 @@ fun buildStyledMarkdownString(
     return buildAnnotatedString {
         append(transformedText)
         var lastListLineStart = -1
+        var styledNewlineOffsets: MutableSet<Int>? = null
         masked.styles.forEach { styled ->
             val start = mask.originalToTransformed(styled.range.start).coerceIn(0, textLength)
             val end = mask.originalToTransformed(styled.range.end).coerceIn(start, textLength)
@@ -77,6 +80,7 @@ fun buildStyledMarkdownString(
                 addStyle(spanStyle, start, end)
                 if (styled.kind.isHeading && end < textLength && transformedText[end] == '\n') {
                     addStyle(styles.headingStrutSpan(styled.kind.headingLevel), end, end + 1)
+                    (styledNewlineOffsets ?: mutableSetOf<Int>().also { styledNewlineOffsets = it }).add(end)
                 }
                 if (isListMarkerKind(styled.kind)) {
                     val origLineStart = lineStartAt(originalText, styled.range.start)
@@ -124,6 +128,7 @@ fun buildStyledMarkdownString(
             applyLineParagraphStyles(
                 text = transformedText,
                 codeRanges = transformedCodeRanges,
+                styledNewlineOffsets = styledNewlineOffsets.orEmpty(),
                 alignmentAtLine = { lineStart, contentEnd ->
                     alignmentCovering(transformedAlignments, lineStart, contentEnd)
                 },
@@ -208,9 +213,12 @@ private data class ParagraphRun(
     val spec: LineParagraphSpec,
 )
 
+private val RtlNewlineBreakSpan = SpanStyle(fontSize = 0.01.sp)
+
 private fun AnnotatedString.Builder.applyLineParagraphStyles(
     text: String,
     codeRanges: List<MdRange>,
+    styledNewlineOffsets: Set<Int> = emptySet(),
     alignmentAtLine: (lineStart: Int, contentEnd: Int) -> TextAlignment?,
 ) {
     val textLength = text.length
@@ -275,6 +283,14 @@ private fun AnnotatedString.Builder.applyLineParagraphStyles(
             currentRun.spec.direction
         } else {
             lineDirections[index]
+        }
+        if (direction == TextDirection.Rtl &&
+            !isEmpty &&
+            contentEnd < textLength &&
+            text[contentEnd] == '\n' &&
+            contentEnd !in styledNewlineOffsets
+        ) {
+            addStyle(RtlNewlineBreakSpan, contentEnd, contentEnd + 1)
         }
         val textAlign = resolveTextAlign(explicitAlign, direction)
         val spec = LineParagraphSpec(direction = direction, align = textAlign)

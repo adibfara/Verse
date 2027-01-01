@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -117,11 +119,15 @@ import com.github.adibfara.verse.feature.space.SpaceRepository
 import com.github.adibfara.verse.feature.space.ui.SpacePickerScreen
 import com.github.adibfara.verse.feature.tabs.TabsEvent
 import com.github.adibfara.verse.feature.tabs.TabsViewModel
+import com.github.adibfara.verse.feature.update.UpdateEvent
+import com.github.adibfara.verse.feature.update.UpdateUiState
+import com.github.adibfara.verse.feature.update.UpdateViewModel
 import com.github.adibfara.verse.feature.viewer.AudioPlaybackEvent
 import com.github.adibfara.verse.feature.viewer.AudioPlaybackViewModel
 import com.github.adibfara.verse.feature.viewer.ui.LocalSpaceImageLoader
 import com.github.adibfara.verse.feature.viewer.ui.LocalSpacePdfLoader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
@@ -139,7 +145,9 @@ fun AppRoot(
     onFirstContentDrawn: (() -> Unit)? = null,
 ) {
     val workspaceViewModel: WorkspaceViewModel = koinViewModel()
+    val updateViewModel: UpdateViewModel = koinViewModel()
     val appState by workspaceViewModel.state.collectAsStateWithLifecycle()
+    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     val firstContentDrawnCallback by rememberUpdatedState(onFirstContentDrawn)
     val theme = resolveTheme(appState.themeMode, appState.themeId)
     val liquidGlassSupport = remember { currentLiquidGlassSupport() }
@@ -157,13 +165,31 @@ fun AppRoot(
         available.associate { it.id to snapshot.bindingFor(it.id) }
     }
 
+    val isMobile = currentPlatformKind() == PlatformKind.Mobile
+
     LaunchedEffect(Unit) { workspaceViewModel.start(launchArguments) }
+    LaunchedEffect(appState.isReady) {
+        if (appState.isReady && appState.settings.autoCheckUpdates) {
+            delay(4_000L)
+            updateViewModel.onEvent(
+                UpdateEvent.CheckForUpdates(
+                    manual = false,
+                    skippedVersion = appState.settings.skippedUpdateVersion,
+                    autoDownload = !isMobile,
+                ),
+            )
+        }
+    }
+    LaunchedEffect(updateViewModel, windowChrome) {
+        updateViewModel.exitRequests.collect {
+            windowChrome?.onQuit?.invoke()
+        }
+    }
     val windowTintArgb = theme.colors.window.toArgb()
     LaunchedEffect(windowChrome, liquidGlassActive, theme.isDark, windowTintArgb) {
         windowChrome?.onLiquidGlassStateChanged?.invoke(liquidGlassActive, theme.isDark, windowTintArgb)
     }
 
-    val isMobile = currentPlatformKind() == PlatformKind.Mobile
     LaunchedEffect(appState.hasSpace) {
         if (isMobile && !appState.hasSpace) workspaceViewModel.refreshStorageAccess()
     }
@@ -298,6 +324,8 @@ fun AppRoot(
                                     },
                                     onCloseSpace = null,
                                     onDismiss = { settingsVisible = false },
+                                    updateState = updateState,
+                                    onUpdateEvent = updateViewModel::onEvent,
                                 )
                             }
                         }
@@ -316,6 +344,8 @@ fun AppRoot(
                                 menuBridge = menuBridge,
                                 appHazeState = appHazeState,
                                 onFirstContentDrawn = onFirstContentDrawn,
+                                updateState = updateState,
+                                onUpdateEvent = updateViewModel::onEvent,
                             )
                         }
                     }
@@ -350,6 +380,8 @@ private fun WorkspaceScreen(
     menuBridge: DesktopMenuBridge?,
     appHazeState: HazeState,
     onFirstContentDrawn: (() -> Unit)?,
+    updateState: UpdateUiState,
+    onUpdateEvent: (UpdateEvent) -> Unit,
 ) {
     val explorerViewModel: ExplorerViewModel = koinViewModel()
     val tabsViewModel: TabsViewModel = koinViewModel()
@@ -1223,6 +1255,13 @@ private fun WorkspaceScreen(
                 onAudioEvent = audioViewModel::onEvent,
                 showAudioMiniPlayer = showAudioMiniPlayer,
                 onOpenAudioTrack = onOpenAudioTrack,
+                onUpdateAction = if (updateState.hasMenuUpdateAction) {
+                    { onUpdateEvent(UpdateEvent.TriggerUpdateAction) }
+                } else {
+                    null
+                },
+                updateTooltip = updateState.menuUpdateTooltip,
+                isUpdateReady = updateState.isReadyToInstall,
             )
             } else {
             MobileShell(
@@ -1282,6 +1321,13 @@ private fun WorkspaceScreen(
                 onAudioEvent = audioViewModel::onEvent,
                 showAudioMiniPlayer = showAudioMiniPlayer,
                 onOpenAudioTrack = onOpenAudioTrack,
+                onUpdateAction = if (updateState.hasMenuUpdateAction) {
+                    { onUpdateEvent(UpdateEvent.TriggerUpdateAction) }
+                } else {
+                    null
+                },
+                updateTooltip = updateState.menuUpdateTooltip,
+                isUpdateReady = updateState.isReadyToInstall,
             )
             }
         }
@@ -1310,6 +1356,8 @@ private fun WorkspaceScreen(
                 onChangeJournalFolder = {
                     explorerViewModel.onEvent(ExplorerEvent.RequestChangeJournalFolder)
                 },
+                updateState = updateState,
+                onUpdateEvent = onUpdateEvent,
             )
         }
 

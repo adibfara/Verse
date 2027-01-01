@@ -32,11 +32,17 @@ import com.github.adibfara.verse.core.platform.createPlatformClipboard
 import com.github.adibfara.verse.core.platform.createSpeechRecognition
 import com.github.adibfara.verse.core.platform.createStoragePermission
 import com.github.adibfara.verse.core.platform.createSystemOpener
+import com.github.adibfara.verse.core.update.AppUpdateRepository
+import com.github.adibfara.verse.core.update.ReleaseHttpClient
+import com.github.adibfara.verse.core.update.UpdateInstaller
+import com.github.adibfara.verse.core.update.createReleaseHttpClient
+import com.github.adibfara.verse.core.update.createUpdateInstaller
 import com.github.adibfara.verse.feature.editor.EditorViewModel
 import com.github.adibfara.verse.feature.explorer.ExplorerViewModel
 import com.github.adibfara.verse.feature.search.SearchViewModel
 import com.github.adibfara.verse.feature.space.SpaceRepository
 import com.github.adibfara.verse.feature.tabs.TabsViewModel
+import com.github.adibfara.verse.feature.update.UpdateViewModel
 import com.github.adibfara.verse.feature.viewer.AudioPlaybackViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -59,6 +65,15 @@ val appModule = module {
     factory<PlatformAudioPlayer> { createPlatformAudioPlayer() }
     single<FileStorage> { createFileStorage() }
     single<SpaceFileSystemFactory> { createSpaceFileSystemFactory() }
+    single<ReleaseHttpClient> { createReleaseHttpClient() }
+    single<UpdateInstaller> { createUpdateInstaller() }
+    single {
+        AppUpdateRepository(
+            httpClient = get(),
+            installer = get(),
+            dispatchers = get(),
+        )
+    }
 
     single(ApplicationScopeQualifier) {
         CoroutineScope(SupervisorJob() + get<DispatcherProvider>().default)
@@ -163,6 +178,13 @@ val appModule = module {
             spaceRepository = get(),
             player = get(),
             dispatchers = get(),
+        )
+    }
+
+    viewModel {
+        UpdateViewModel(
+            repository = get<AppUpdateRepository>(),
+            systemOpener = get(),
         )
     }
 }

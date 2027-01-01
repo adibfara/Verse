@@ -351,6 +351,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.SpotlightContent(
                         result = result,
                         isSelected = index == state.selectedIndex,
                         onClick = { onActivate(result) },
+                        onRemove = if (isMobile && result is SearchResult.File && result.removable) {
+                            { onEvent(SearchEvent.RemoveRecentSearch(result.node.path)) }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -604,6 +609,7 @@ private fun SearchResultRow(
     result: SearchResult,
     isSelected: Boolean,
     onClick: () -> Unit,
+    onRemove: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -665,6 +671,13 @@ private fun SearchResultRow(
                         style = VerseTheme.typography.uiSmall,
                         color = colors.textMuted,
                         maxLines = 1,
+                    )
+                }
+                if (onRemove != null) {
+                    VerseIconButton(
+                        icon = VerseIcons.Close,
+                        contentDescription = "Remove from search history",
+                        onClick = onRemove,
                     )
                 }
             }

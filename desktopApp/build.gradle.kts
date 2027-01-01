@@ -167,6 +167,8 @@ compose.desktop {
     application {
         mainClass = "com.github.adibfara.verse.MainKt"
 
+        jvmArgs("-Dverse.version=$appVersion")
+
         if (isWindowsHost) {
             jvmArgs(
                 "-Xshare:auto",
