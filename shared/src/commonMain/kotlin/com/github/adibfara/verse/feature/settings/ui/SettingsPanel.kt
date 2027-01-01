@@ -1597,33 +1597,23 @@ private fun UpdatesSettings(
             style = VerseTheme.typography.uiBody,
             color = colors.textPrimary,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.md),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
-            ) {
-                VerseText(
-                    text = "Check for updates automatically",
-                    style = VerseTheme.typography.uiBody,
-                    color = colors.textPrimary,
-                )
-                VerseText(
-                    text = "Check GitHub Releases when Verse starts.",
-                    style = VerseTheme.typography.uiSmall,
-                    color = colors.textMuted,
-                )
-            }
-            VerseSwitch(
-                checked = settings.autoCheckUpdates,
-                onCheckedChange = { enabled ->
-                    onSettingsChange { it.copy(autoCheckUpdates = enabled) }
-                },
-            )
-        }
+        SwitchSettingRow(
+            label = "Check for updates automatically",
+            description = "Check GitHub Releases when Verse starts.",
+            checked = settings.autoCheckUpdates,
+            onCheckedChange = { enabled ->
+                onSettingsChange { it.copy(autoCheckUpdates = enabled) }
+            },
+        )
+        SwitchSettingRow(
+            label = "Download updates automatically",
+            description = "Download new versions in the background when found.",
+            checked = settings.autoDownloadUpdates,
+            enabled = settings.autoCheckUpdates,
+            onCheckedChange = { enabled ->
+                onSettingsChange { it.copy(autoDownloadUpdates = enabled) }
+            },
+        )
     }
 
     if (updateState != null && onUpdateEvent != null) {
@@ -1990,6 +1980,7 @@ private fun SwitchSettingRow(
     description: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
 ) {
     val spacing = VerseTheme.spacing
     val colors = VerseTheme.colors
@@ -2005,7 +1996,7 @@ private fun SwitchSettingRow(
             VerseText(
                 text = label,
                 style = VerseTheme.typography.uiBody,
-                color = colors.textPrimary,
+                color = if (enabled) colors.textPrimary else colors.textMuted,
             )
             VerseText(
                 text = description,
@@ -2016,6 +2007,7 @@ private fun SwitchSettingRow(
         VerseSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
         )
     }
 }

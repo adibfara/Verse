@@ -139,6 +139,7 @@ data class AppSettings(
     val slideshowShowFrontmatter: Boolean = false,
     val backgroundAudioPlay: Boolean = true,
     val autoCheckUpdates: Boolean = true,
+    val autoDownloadUpdates: Boolean = false,
     val skippedUpdateVersion: String? = null,
 ) {
     val commandBindingOverrides: Map<CommandId, KeyBinding?>

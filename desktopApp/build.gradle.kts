@@ -60,7 +60,7 @@ abstract class ExtractWindowsJnaTask : DefaultTask() {
 abstract class GenerateWindowsAppCdsTask : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val releaseJarsDir: DirectoryProperty
+    abstract val releaseJars: ConfigurableFileCollection
 
     @get:Internal
     abstract val appImageDir: DirectoryProperty
@@ -185,11 +185,9 @@ compose.desktop {
         }
 
         buildTypes.release.proguard {
-            version.set("7.6.1")
-            isEnabled.set(true)
+            isEnabled.set(false)
             obfuscate.set(false)
             optimize.set(false)
-            configurationFiles.from(project.file("proguard-rules.pro"))
         }
 
         nativeDistributions {
@@ -206,6 +204,7 @@ compose.desktop {
 
             windows {
                 iconFile.set(project.file("icons/verse.ico"))
+                upgradeUuid = "9B3C4E8A-7F12-4D6B-A8E5-3C91F20D4A67"
             }
             macOS {
                 bundleID = "io.github.adibfara.verse"
@@ -235,7 +234,7 @@ compose.desktop {
 val releaseAppImageDir = layout.buildDirectory.dir("compose/binaries/main-release/app/Verse")
 
 val generateWindowsAppCds by tasks.registering(GenerateWindowsAppCdsTask::class) {
-    releaseJarsDir.set(layout.buildDirectory.dir("compose/tmp/main-release/proguard"))
+    releaseJars.from(configurations.runtimeClasspath, tasks.named("jar"))
     appImageDir.set(releaseAppImageDir)
     cdsWorkDir.set(layout.buildDirectory.dir("cds"))
     preparedResourcesDir.set(layout.buildDirectory.dir("compose/tmp/prepareAppResources"))

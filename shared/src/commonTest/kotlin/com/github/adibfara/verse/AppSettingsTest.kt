@@ -197,6 +197,16 @@ class AppSettingsTest {
     }
 
     @Test
+    fun autoDownloadUpdatesDefaultsFalseAndRoundTrips() {
+        assertFalse(AppSettings().autoDownloadUpdates)
+
+        val enabled = VerseJson.decodeFromString<AppSettings>(
+            VerseJson.encodeToString(AppSettings(autoDownloadUpdates = true)),
+        )
+        assertTrue(enabled.autoDownloadUpdates)
+    }
+
+    @Test
     fun folderIconColorIsDeterministicAndThemed() {
         assertEquals(10, LightFolderIconColors.size)
         assertEquals(10, DarkFolderIconColors.size)

@@ -175,7 +175,7 @@ fun AppRoot(
                 UpdateEvent.CheckForUpdates(
                     manual = false,
                     skippedVersion = appState.settings.skippedUpdateVersion,
-                    autoDownload = !isMobile,
+                    autoDownload = appState.settings.autoDownloadUpdates,
                 ),
             )
         }

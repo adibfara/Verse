@@ -43,6 +43,7 @@ class UpdateViewModelTest {
         var downloadResult: Result<String> = Result.success("/tmp/verse-1.2.0.msi")
         var downloadProgressSteps: List<Pair<Long, Long?>> = emptyList()
         var installResults: ArrayDeque<InstallResult> = ArrayDeque(listOf(InstallResult.Launched(shouldExitApp = true)))
+        var downloadCalls = 0
         var installCalls = 0
         var permissionSettingsOpened = 0
 
@@ -52,6 +53,7 @@ class UpdateViewModelTest {
             update: AvailableUpdate,
             onProgress: (Long, Long?) -> Unit,
         ): Result<String> {
+            downloadCalls++
             downloadProgressSteps.forEach { (downloaded, total) ->
                 onProgress(downloaded, total)
             }
@@ -124,6 +126,42 @@ class UpdateViewModelTest {
         assertEquals("Rate limit exceeded", error.message)
         assertTrue(error.isManualCheck)
         assertFalse(viewModel.state.value.hasMenuUpdateAction)
+    }
+
+    @Test
+    fun backgroundCheckWithoutAutoDownloadShowsAvailableAndTriggerDownloadsAndInstalls() = runTest {
+        val repository = FakeUpdateRepository().apply {
+            checkResult = UpdateCheckResult.UpdateAvailable(sampleUpdate)
+            downloadProgressSteps = listOf(500L to 1000L, 1000L to 1000L)
+            downloadResult = Result.success("/tmp/Verse-1.2.0.msi")
+            installResults = ArrayDeque(listOf(InstallResult.Launched(shouldExitApp = true)))
+        }
+        val viewModel = UpdateViewModel(repository, FakeSystemOpener(), nowMillis = { 100L })
+        var exitCount = 0
+        val job = launch {
+            viewModel.exitRequests.collect { exitCount++ }
+        }
+
+        viewModel.onEvent(UpdateEvent.CheckForUpdates(manual = false))
+        advanceUntilIdle()
+
+        val available = assertIs<UpdateStatus.Available>(viewModel.state.value.status)
+        assertEquals(sampleUpdate, available.update)
+        assertTrue(viewModel.state.value.hasMenuUpdateAction)
+        assertTrue(viewModel.state.value.isReadyToInstall)
+        assertEquals("Update to Verse 1.2.0", viewModel.state.value.menuUpdateTooltip)
+        assertEquals(0, repository.downloadCalls)
+        assertEquals(0, repository.installCalls)
+        assertEquals(0, exitCount)
+
+        viewModel.onEvent(UpdateEvent.TriggerUpdateAction)
+        advanceUntilIdle()
+
+        assertEquals(1, repository.downloadCalls)
+        assertEquals(1, repository.installCalls)
+        assertEquals(1, exitCount)
+        assertIs<UpdateStatus.Installing>(viewModel.state.value.status)
+        job.cancel()
     }
 
     @Test

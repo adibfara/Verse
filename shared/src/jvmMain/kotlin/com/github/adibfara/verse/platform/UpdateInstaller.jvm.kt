@@ -53,14 +53,11 @@ private class JvmUpdateInstaller : UpdateInstaller {
         val lowerName = file.name.lowercase()
         if (lowerName.endsWith(".msi")) {
             val packagedExe = findPackagedWindowsExecutable()
-            if (packagedExe != null) {
-                val msiPath = file.absolutePath
-                val exePath = packagedExe.absolutePath
-                val command = "ping 127.0.0.1 -n 3 >nul & msiexec /i \"$msiPath\" /passive /norestart & start \"\" \"$exePath\""
-                ProcessBuilder("cmd.exe", "/c", command).start()
-                return InstallResult.Launched(shouldExitApp = true)
-            }
-            ProcessBuilder("msiexec", "/i", file.absolutePath).start()
+            val script = createWindowsMsiUpdateScript(
+                msiFile = file,
+                fallbackExe = packagedExe,
+            )
+            ProcessBuilder("cmd.exe", "/c", script.absolutePath).start()
             return InstallResult.Launched(shouldExitApp = true)
         }
         if (lowerName.endsWith(".exe")) {
@@ -68,6 +65,46 @@ private class JvmUpdateInstaller : UpdateInstaller {
             return InstallResult.Launched(shouldExitApp = true)
         }
         return InstallResult.Failed("Unsupported Windows installer: ${file.name}")
+    }
+
+    private fun createWindowsMsiUpdateScript(
+        msiFile: File,
+        fallbackExe: File?,
+    ): File {
+        val updatesDir = File(downloadsDirectory).also { it.mkdirs() }
+        val scriptFile = File(updatesDir, "apply-update-${System.currentTimeMillis()}.cmd")
+        val msiPath = msiFile.absolutePath
+        val fallbackPath = fallbackExe?.absolutePath.orEmpty()
+        val preferFallbackFirst = fallbackExe != null && isInstalledWindowsLocation(fallbackExe)
+        val scriptContent = buildString {
+            appendLine("@echo off")
+            appendLine("ping 127.0.0.1 -n 3 >nul")
+            appendLine("msiexec /i \"$msiPath\" /passive /norestart")
+            appendLine("set \"TARGET=\"")
+            if (preferFallbackFirst) {
+                appendLine("if exist \"$fallbackPath\" set \"TARGET=$fallbackPath\"")
+            }
+            appendLine("if not defined TARGET if exist \"%ProgramFiles%\\Verse\\Verse.exe\" set \"TARGET=%ProgramFiles%\\Verse\\Verse.exe\"")
+            appendLine("if not defined TARGET if exist \"%ProgramFiles(x86)%\\Verse\\Verse.exe\" set \"TARGET=%ProgramFiles(x86)%\\Verse\\Verse.exe\"")
+            appendLine("if not defined TARGET if exist \"%LocalAppData%\\Verse\\Verse.exe\" set \"TARGET=%LocalAppData%\\Verse\\Verse.exe\"")
+            if (!preferFallbackFirst && fallbackPath.isNotEmpty()) {
+                appendLine("if not defined TARGET if exist \"$fallbackPath\" set \"TARGET=$fallbackPath\"")
+            }
+            appendLine("if defined TARGET start \"\" \"%TARGET%\"")
+            appendLine("del \"%~f0\" >nul 2>&1")
+        }
+        scriptFile.writeText(scriptContent)
+        return scriptFile
+    }
+
+    private fun isInstalledWindowsLocation(exe: File): Boolean {
+        val normalized = exe.absolutePath.lowercase()
+        val roots = listOfNotNull(
+            System.getenv("ProgramFiles"),
+            System.getenv("ProgramFiles(x86)"),
+            System.getenv("LocalAppData"),
+        ).map { it.trimEnd('\\', '/').lowercase() + "\\" }
+        return roots.any { normalized.startsWith(it) }
     }
 
     private fun findPackagedWindowsExecutable(): File? {
